@@ -1,6 +1,13 @@
-//! Core simulation types — tick loop configuration, state tracking, and metrics.
+//! Core simulation — deterministic tick loop, headless mode, time scaling, and metrics.
 
 use serde::{Deserialize, Serialize};
+
+use crate::error::{JoshuaError, Result};
+use crate::world::World;
+
+// ---------------------------------------------------------------------------
+// SimulationConfig
+// ---------------------------------------------------------------------------
 
 /// Configuration for a simulation session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,7 +43,72 @@ impl SimulationConfig {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Set the tick rate.
+    #[must_use]
+    pub fn with_tick_rate_hz(mut self, tick_rate_hz: u32) -> Self {
+        self.tick_rate_hz = tick_rate_hz;
+        self
+    }
+
+    /// Set the maximum ticks.
+    #[must_use]
+    pub fn with_max_ticks(mut self, max_ticks: Option<u64>) -> Self {
+        self.max_ticks = max_ticks;
+        self
+    }
+
+    /// Set headless mode.
+    #[must_use]
+    pub fn with_headless(mut self, headless: bool) -> Self {
+        self.headless = headless;
+        self
+    }
+
+    /// Set the RNG seed.
+    #[must_use]
+    pub fn with_seed(mut self, seed: u64) -> Self {
+        self.seed = seed;
+        self
+    }
+
+    /// Set the time scale.
+    #[must_use]
+    pub fn with_time_scale(mut self, time_scale: f64) -> Self {
+        self.time_scale = time_scale;
+        self
+    }
+
+    /// Validate the configuration. Returns an error if any values are invalid.
+    pub fn validate(&self) -> Result<()> {
+        if self.tick_rate_hz == 0 {
+            return Err(JoshuaError::InvalidParameter(
+                "tick_rate_hz must be > 0".into(),
+            ));
+        }
+        if self.time_scale <= 0.0 {
+            return Err(JoshuaError::InvalidParameter(
+                "time_scale must be > 0.0".into(),
+            ));
+        }
+        if !self.time_scale.is_finite() {
+            return Err(JoshuaError::InvalidParameter(
+                "time_scale must be finite".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Seconds per tick at the configured tick rate and time scale.
+    #[must_use]
+    pub fn dt(&self) -> f64 {
+        self.time_scale / f64::from(self.tick_rate_hz)
+    }
 }
+
+// ---------------------------------------------------------------------------
+// SimulationState
+// ---------------------------------------------------------------------------
 
 /// Current state of a simulation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,6 +124,10 @@ pub enum SimulationState {
     Complete,
 }
 
+// ---------------------------------------------------------------------------
+// SimulationMetrics
+// ---------------------------------------------------------------------------
+
 /// Runtime metrics for a simulation session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -66,9 +142,269 @@ pub struct SimulationMetrics {
     pub npc_count: usize,
 }
 
+// ---------------------------------------------------------------------------
+// TickEvent
+// ---------------------------------------------------------------------------
+
+/// An event produced during a single simulation tick.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum TickEvent {
+    /// An entity was spawned.
+    EntitySpawned {
+        /// Entity identifier.
+        entity_id: crate::world::EntityId,
+    },
+    /// An entity was despawned.
+    EntityDespawned {
+        /// Entity identifier.
+        entity_id: crate::world::EntityId,
+    },
+    /// An NPC performed an action.
+    NpcAction {
+        /// NPC identifier.
+        npc_id: crate::npc::NpcId,
+        /// The action taken.
+        action: crate::npc::NpcAction,
+    },
+    /// A custom event with an arbitrary payload.
+    Custom {
+        /// Event kind tag.
+        kind: String,
+        /// JSON payload.
+        payload: serde_json::Value,
+    },
+}
+
+// ---------------------------------------------------------------------------
+// TickResult
+// ---------------------------------------------------------------------------
+
+/// Result of executing a single simulation tick.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct TickResult {
+    /// The tick number that was executed.
+    pub tick: u64,
+    /// Simulation time (dt-accumulated) after this tick.
+    pub sim_time: f64,
+    /// Events that occurred during this tick.
+    pub events: Vec<TickEvent>,
+}
+
+// ---------------------------------------------------------------------------
+// Simulation
+// ---------------------------------------------------------------------------
+
+/// The simulation runtime — owns the world and drives the deterministic tick loop.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Simulation {
+    config: SimulationConfig,
+    state: SimulationState,
+    world: World,
+    tick_count: u64,
+    sim_time: f64,
+}
+
+impl Simulation {
+    /// Create a new simulation with the given config.
+    pub fn new(config: SimulationConfig) -> Result<Self> {
+        config.validate()?;
+        Ok(Self {
+            config,
+            state: SimulationState::Idle,
+            world: World::new(),
+            tick_count: 0,
+            sim_time: 0.0,
+        })
+    }
+
+    /// Create a simulation with default config.
+    pub fn with_defaults() -> Result<Self> {
+        Self::new(SimulationConfig::default())
+    }
+
+    /// The simulation's configuration.
+    #[must_use]
+    pub fn config(&self) -> &SimulationConfig {
+        &self.config
+    }
+
+    /// The current simulation state.
+    #[must_use]
+    pub fn state(&self) -> SimulationState {
+        self.state
+    }
+
+    /// The current tick count.
+    #[must_use]
+    pub fn tick_count(&self) -> u64 {
+        self.tick_count
+    }
+
+    /// The accumulated simulation time in seconds.
+    #[must_use]
+    pub fn sim_time(&self) -> f64 {
+        self.sim_time
+    }
+
+    /// The simulation's seed.
+    #[must_use]
+    pub fn seed(&self) -> u64 {
+        self.config.seed
+    }
+
+    /// Whether the simulation is running in headless mode.
+    #[must_use]
+    pub fn is_headless(&self) -> bool {
+        self.config.headless
+    }
+
+    /// Immutable access to the world.
+    #[must_use]
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// Mutable access to the world (for spawning entities, etc.).
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    /// Start the simulation. Transitions from `Idle` to `Running`.
+    pub fn start(&mut self) -> Result<()> {
+        match self.state {
+            SimulationState::Idle => {
+                self.state = SimulationState::Running;
+                Ok(())
+            }
+            other => Err(JoshuaError::SimulationError(format!(
+                "cannot start from state {other:?}"
+            ))),
+        }
+    }
+
+    /// Pause the simulation. Transitions from `Running` to `Paused`.
+    pub fn pause(&mut self) -> Result<()> {
+        match self.state {
+            SimulationState::Running => {
+                self.state = SimulationState::Paused;
+                Ok(())
+            }
+            other => Err(JoshuaError::SimulationError(format!(
+                "cannot pause from state {other:?}"
+            ))),
+        }
+    }
+
+    /// Resume the simulation. Transitions from `Paused` to `Running`.
+    pub fn resume(&mut self) -> Result<()> {
+        match self.state {
+            SimulationState::Paused => {
+                self.state = SimulationState::Running;
+                Ok(())
+            }
+            other => Err(JoshuaError::SimulationError(format!(
+                "cannot resume from state {other:?}"
+            ))),
+        }
+    }
+
+    /// Stop the simulation. Transitions to `Complete` from any running state.
+    pub fn stop(&mut self) -> Result<()> {
+        match self.state {
+            SimulationState::Running | SimulationState::Paused => {
+                self.state = SimulationState::Complete;
+                Ok(())
+            }
+            other => Err(JoshuaError::SimulationError(format!(
+                "cannot stop from state {other:?}"
+            ))),
+        }
+    }
+
+    /// Reset the simulation to `Idle`, clearing tick count and sim time but keeping the world.
+    pub fn reset(&mut self) {
+        self.state = SimulationState::Idle;
+        self.tick_count = 0;
+        self.sim_time = 0.0;
+    }
+
+    /// Execute a single tick. The simulation must be in `Running` state.
+    ///
+    /// Returns a `TickResult` describing what happened. If `max_ticks` is reached,
+    /// the simulation transitions to `Complete`.
+    pub fn step(&mut self) -> Result<TickResult> {
+        if self.state != SimulationState::Running {
+            return Err(JoshuaError::SimulationError(format!(
+                "cannot step in state {:?}",
+                self.state
+            )));
+        }
+
+        let dt = self.config.dt();
+        self.tick_count += 1;
+        self.sim_time += dt;
+
+        let result = TickResult {
+            tick: self.tick_count,
+            sim_time: self.sim_time,
+            events: Vec::new(),
+        };
+
+        // Auto-stop at max_ticks.
+        if let Some(max) = self.config.max_ticks
+            && self.tick_count >= max
+        {
+            self.state = SimulationState::Complete;
+        }
+
+        Ok(result)
+    }
+
+    /// Run N ticks, collecting all tick results. Stops early if the simulation completes.
+    pub fn run_ticks(&mut self, n: u64) -> Result<Vec<TickResult>> {
+        let mut results = Vec::with_capacity(n.min(10_000) as usize);
+        for _ in 0..n {
+            if self.state != SimulationState::Running {
+                break;
+            }
+            results.push(self.step()?);
+        }
+        Ok(results)
+    }
+
+    /// Run until the simulation completes (hits `max_ticks`).
+    /// Returns an error if `max_ticks` is `None` (would run forever).
+    pub fn run_to_completion(&mut self) -> Result<Vec<TickResult>> {
+        let max = self.config.max_ticks.ok_or_else(|| {
+            JoshuaError::SimulationError("cannot run_to_completion without max_ticks".into())
+        })?;
+        let remaining = max.saturating_sub(self.tick_count);
+        self.run_ticks(remaining)
+    }
+
+    /// Collect current runtime metrics.
+    #[must_use]
+    pub fn metrics(&self) -> SimulationMetrics {
+        let npc_count = self.world.query_kind(&crate::world::EntityKind::Npc).len();
+        SimulationMetrics {
+            tick_count: self.tick_count,
+            elapsed_secs: self.sim_time,
+            entity_count: self.world.entity_count(),
+            npc_count,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::{Entity, EntityKind};
 
     #[test]
     fn default_config() {
@@ -78,6 +414,58 @@ mod tests {
         assert_eq!(cfg.seed, 0);
         assert!((cfg.time_scale - 1.0).abs() < f64::EPSILON);
         assert!(cfg.max_ticks.is_none());
+    }
+
+    #[test]
+    fn config_validate_ok() {
+        assert!(SimulationConfig::default().validate().is_ok());
+    }
+
+    #[test]
+    fn config_validate_zero_tick_rate() {
+        let cfg = SimulationConfig {
+            tick_rate_hz: 0,
+            ..Default::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn config_validate_bad_time_scale() {
+        let cfg = SimulationConfig {
+            time_scale: 0.0,
+            ..Default::default()
+        };
+        assert!(cfg.validate().is_err());
+
+        let cfg = SimulationConfig {
+            time_scale: -1.0,
+            ..Default::default()
+        };
+        assert!(cfg.validate().is_err());
+
+        let cfg = SimulationConfig {
+            time_scale: f64::INFINITY,
+            ..Default::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn config_dt() {
+        let cfg = SimulationConfig {
+            tick_rate_hz: 60,
+            time_scale: 1.0,
+            ..Default::default()
+        };
+        assert!((cfg.dt() - 1.0 / 60.0).abs() < 1e-12);
+
+        let cfg2 = SimulationConfig {
+            tick_rate_hz: 30,
+            time_scale: 2.0,
+            ..Default::default()
+        };
+        assert!((cfg2.dt() - 2.0 / 30.0).abs() < 1e-12);
     }
 
     #[test]
@@ -117,5 +505,164 @@ mod tests {
         let back: SimulationMetrics = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tick_count, 500);
         assert_eq!(back.npc_count, 12);
+    }
+
+    #[test]
+    fn simulation_lifecycle() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        assert_eq!(sim.state(), SimulationState::Idle);
+
+        sim.start().unwrap();
+        assert_eq!(sim.state(), SimulationState::Running);
+
+        sim.pause().unwrap();
+        assert_eq!(sim.state(), SimulationState::Paused);
+
+        sim.resume().unwrap();
+        assert_eq!(sim.state(), SimulationState::Running);
+
+        sim.stop().unwrap();
+        assert_eq!(sim.state(), SimulationState::Complete);
+    }
+
+    #[test]
+    fn simulation_invalid_transitions() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        assert!(sim.pause().is_err()); // can't pause from Idle
+        assert!(sim.resume().is_err()); // can't resume from Idle
+        assert!(sim.stop().is_err()); // can't stop from Idle
+
+        sim.start().unwrap();
+        assert!(sim.start().is_err()); // can't start twice
+    }
+
+    #[test]
+    fn simulation_step() {
+        let cfg = SimulationConfig {
+            tick_rate_hz: 60,
+            time_scale: 1.0,
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(cfg).unwrap();
+        sim.start().unwrap();
+
+        let result = sim.step().unwrap();
+        assert_eq!(result.tick, 1);
+        assert_eq!(sim.tick_count(), 1);
+        assert!(sim.sim_time() > 0.0);
+    }
+
+    #[test]
+    fn simulation_step_requires_running() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        assert!(sim.step().is_err()); // Idle
+    }
+
+    #[test]
+    fn simulation_max_ticks_auto_stop() {
+        let cfg = SimulationConfig {
+            max_ticks: Some(5),
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(cfg).unwrap();
+        sim.start().unwrap();
+
+        let results = sim.run_ticks(100).unwrap();
+        assert_eq!(results.len(), 5);
+        assert_eq!(sim.state(), SimulationState::Complete);
+        assert_eq!(sim.tick_count(), 5);
+    }
+
+    #[test]
+    fn simulation_run_to_completion() {
+        let cfg = SimulationConfig {
+            max_ticks: Some(10),
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(cfg).unwrap();
+        sim.start().unwrap();
+
+        let results = sim.run_to_completion().unwrap();
+        assert_eq!(results.len(), 10);
+        assert_eq!(sim.state(), SimulationState::Complete);
+    }
+
+    #[test]
+    fn simulation_run_to_completion_requires_max_ticks() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        sim.start().unwrap();
+        assert!(sim.run_to_completion().is_err());
+    }
+
+    #[test]
+    fn simulation_reset() {
+        let cfg = SimulationConfig {
+            max_ticks: Some(5),
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(cfg).unwrap();
+        sim.start().unwrap();
+        sim.run_to_completion().unwrap();
+
+        sim.reset();
+        assert_eq!(sim.state(), SimulationState::Idle);
+        assert_eq!(sim.tick_count(), 0);
+        assert!((sim.sim_time()).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn simulation_world_access() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        let e = Entity::new("test_npc", EntityKind::Npc);
+        sim.world_mut().spawn(e);
+        assert_eq!(sim.world().entity_count(), 1);
+    }
+
+    #[test]
+    fn simulation_metrics() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        sim.world_mut().spawn(Entity::new("npc", EntityKind::Npc));
+        sim.world_mut().spawn(Entity::new("prop", EntityKind::Prop));
+
+        let m = sim.metrics();
+        assert_eq!(m.entity_count, 2);
+        assert_eq!(m.npc_count, 1);
+    }
+
+    #[test]
+    fn simulation_serde_roundtrip() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        sim.world_mut().spawn(Entity::new("npc", EntityKind::Npc));
+        sim.start().unwrap();
+        sim.step().unwrap();
+
+        let json = serde_json::to_string(&sim).unwrap();
+        let back: Simulation = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.tick_count(), 1);
+        assert_eq!(back.state(), SimulationState::Running);
+        assert_eq!(back.world().entity_count(), 1);
+    }
+
+    #[test]
+    fn tick_event_serde_roundtrip() {
+        let event = TickEvent::Custom {
+            kind: "test".into(),
+            payload: serde_json::json!({"foo": "bar"}),
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        let back: TickEvent = serde_json::from_str(&json).unwrap();
+        assert!(matches!(back, TickEvent::Custom { kind, .. } if kind == "test"));
+    }
+
+    #[test]
+    fn tick_result_serde_roundtrip() {
+        let result = TickResult {
+            tick: 42,
+            sim_time: 0.7,
+            events: vec![],
+        };
+        let json = serde_json::to_string(&result).unwrap();
+        let back: TickResult = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.tick, 42);
     }
 }

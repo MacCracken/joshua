@@ -18,18 +18,40 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
-pub mod error;
-pub mod simulation;
-pub mod npc;
-pub mod world;
-pub mod replay;
 pub mod editor;
+pub mod engine;
+pub mod error;
+pub mod multiplayer;
+pub mod npc;
+pub mod physics;
+pub mod replay;
 pub mod scene;
 pub mod script;
+pub mod simulation;
+pub mod world;
 
 #[cfg(feature = "logging")]
 pub mod logging;
 
+pub use editor::{EditorCommand, EditorMode, EditorState, InspectorPanel, Selection};
+pub use engine::{EngineConfig, EngineEntityMapping, RenderHint};
 pub use error::{JoshuaError, Result};
-pub use simulation::{SimulationConfig, SimulationState, SimulationMetrics};
-pub use npc::{NpcId, NpcConfig, NpcAction};
+pub use multiplayer::{
+    NetMessage, PlayerId, PlayerInfo, Session, SessionConfig, SessionId, SessionState,
+};
+pub use npc::{
+    MemoryEntry, Npc, NpcAction, NpcConfig, NpcId, NpcMemory, NpcRule, PerceivedEntity, Perception,
+    ReasoningStrategy,
+};
+pub use physics::{
+    BodyType, ColliderShape, PhysicsConfig, PhysicsEvent, PhysicsMaterial, RigidBodyDesc,
+};
+pub use replay::{FrameRecord, InputEntry, Recording, ReplayHeader, ReplayPlayer, ReplayRecorder};
+pub use scene::{EntityTemplate, SceneDefinition, SceneEntity, SceneNpcConfig};
+pub use script::{
+    ScriptConfig, ScriptEvent, ScriptHandle, ScriptId, ScriptLanguage, ScriptRegistry, ScriptState,
+};
+pub use simulation::{
+    Simulation, SimulationConfig, SimulationMetrics, SimulationState, TickEvent, TickResult,
+};
+pub use world::{Entity, EntityId, EntityKind, World, WorldSnapshot};

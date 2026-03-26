@@ -1,4 +1,133 @@
-use criterion::{criterion_group, criterion_main, Criterion};
-fn bench_placeholder(c: &mut Criterion) { c.bench_function("placeholder", |b| b.iter(|| 1 + 1)); }
-criterion_group!(benches, bench_placeholder);
+use criterion::{Criterion, criterion_group, criterion_main};
+use joshua::*;
+
+fn bench_world_spawn(c: &mut Criterion) {
+    c.bench_function("world_spawn_100", |b| {
+        b.iter(|| {
+            let mut world = World::new();
+            for i in 0..100 {
+                world.spawn(Entity::new(format!("entity_{i}"), EntityKind::Npc));
+            }
+        });
+    });
+}
+
+fn bench_world_query_radius(c: &mut Criterion) {
+    let mut world = World::new();
+    for i in 0..1000 {
+        let mut e = Entity::new(format!("e_{i}"), EntityKind::Npc);
+        e.position = [(i % 100) as f64, ((i / 100) % 10) as f64, 0.0];
+        world.spawn(e);
+    }
+    c.bench_function("world_query_radius_1000", |b| {
+        b.iter(|| {
+            let _ = world.query_radius(hisab::DVec3::new(50.0, 5.0, 0.0), 10.0);
+        });
+    });
+}
+
+fn bench_simulation_step(c: &mut Criterion) {
+    c.bench_function("simulation_step", |b| {
+        let cfg = SimulationConfig::new();
+        let mut sim = Simulation::new(cfg).unwrap();
+        sim.start().unwrap();
+        b.iter(|| {
+            sim.step().unwrap();
+        });
+    });
+}
+
+fn bench_simulation_100_ticks(c: &mut Criterion) {
+    c.bench_function("simulation_100_ticks", |b| {
+        b.iter(|| {
+            let cfg = SimulationConfig::new().with_max_ticks(Some(100));
+            let mut sim = Simulation::new(cfg).unwrap();
+            sim.start().unwrap();
+            sim.run_to_completion().unwrap();
+        });
+    });
+}
+
+fn bench_npc_tick(c: &mut Criterion) {
+    let mut world = World::new();
+    let mut npc_entity = Entity::new("npc", EntityKind::Npc);
+    npc_entity.position = [0.0; 3];
+    let npc_eid = npc_entity.id;
+    world.spawn(npc_entity);
+
+    for i in 0..50 {
+        let mut e = Entity::new(format!("target_{i}"), EntityKind::Prop);
+        e.position = [(i as f64) * 2.0, 0.0, 0.0];
+        world.spawn(e);
+    }
+
+    let cfg = NpcConfig::new("npc")
+        .with_perception_radius(50.0)
+        .with_memory_capacity(100);
+    let mut npc = Npc::new(cfg, npc_eid, ReasoningStrategy::Random);
+
+    c.bench_function("npc_tick", |b| {
+        b.iter(|| {
+            npc.tick(&world, npc.ticks_alive + 1).unwrap();
+        });
+    });
+}
+
+fn bench_world_snapshot(c: &mut Criterion) {
+    let mut world = World::new();
+    for i in 0..500 {
+        let mut e = Entity::new(format!("e_{i}"), EntityKind::Prop);
+        e.position = [i as f64, 0.0, 0.0];
+        world.spawn(e);
+    }
+    c.bench_function("world_snapshot_500", |b| {
+        b.iter(|| {
+            let _ = world.snapshot(1);
+        });
+    });
+}
+
+fn bench_replay_record(c: &mut Criterion) {
+    c.bench_function("replay_record_100_frames", |b| {
+        b.iter(|| {
+            let mut world = World::new();
+            world.spawn(Entity::new("e", EntityKind::Npc));
+            let mut recorder = ReplayRecorder::new(42, 60, 1.0);
+            recorder.set_initial_snapshot(world.snapshot(0));
+            for tick in 1..=100 {
+                recorder.record(tick, tick as f64 / 60.0, Vec::new(), Vec::new());
+            }
+            recorder.finish().unwrap();
+        });
+    });
+}
+
+fn bench_scene_spawn(c: &mut Criterion) {
+    let mut scene = SceneDefinition::new("bench");
+    for i in 0..100 {
+        scene.entities.push(
+            SceneEntity::new(format!("e_{i}"), EntityKind::Prop)
+                .with_position([i as f64, 0.0, 0.0]),
+        );
+    }
+
+    c.bench_function("scene_spawn_100", |b| {
+        b.iter(|| {
+            let mut world = World::new();
+            scene.spawn_into(&mut world).unwrap();
+        });
+    });
+}
+
+criterion_group!(
+    benches,
+    bench_world_spawn,
+    bench_world_query_radius,
+    bench_simulation_step,
+    bench_simulation_100_ticks,
+    bench_npc_tick,
+    bench_world_snapshot,
+    bench_replay_record,
+    bench_scene_spawn,
+);
 criterion_main!(benches);
