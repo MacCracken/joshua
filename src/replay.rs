@@ -4,6 +4,7 @@
 //! exact playback of a simulation. Seed verification ensures determinism.
 
 use serde::{Deserialize, Serialize};
+use tracing::{debug, trace};
 
 use crate::error::{JoshuaError, Result};
 use crate::simulation::TickEvent;
@@ -110,6 +111,7 @@ impl Recording {
 
 /// Records simulation frames for later playback.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReplayRecorder {
     seed: u64,
     tick_rate_hz: u32,
@@ -175,6 +177,11 @@ impl ReplayRecorder {
         let initial_snapshot = self.initial_snapshot.ok_or_else(|| {
             JoshuaError::ReplayError("no initial snapshot set on recorder".into())
         })?;
+        debug!(
+            seed = self.seed,
+            frames = self.frames.len(),
+            "replay recording finalized"
+        );
 
         Ok(Recording {
             header: ReplayHeader {
@@ -197,6 +204,7 @@ impl ReplayRecorder {
 
 /// Plays back a recorded simulation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReplayPlayer {
     recording: Recording,
     current_tick: u64,
@@ -259,6 +267,7 @@ impl ReplayPlayer {
 
     /// Seek to a specific tick. Returns an error if out of range.
     pub fn seek(&mut self, tick: u64) -> Result<()> {
+        trace!(tick, "replay seek");
         if tick > self.recording.frame_count() {
             return Err(JoshuaError::ReplayError(format!(
                 "tick {tick} out of range (max {})",

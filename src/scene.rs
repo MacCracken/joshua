@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use tracing::{debug, instrument};
 
 use crate::error::{JoshuaError, Result};
 use crate::npc::{NpcConfig, NpcId, ReasoningStrategy};
@@ -198,10 +199,12 @@ impl SceneDefinition {
     ///
     /// Returns a list of `(EntityId, Option<NpcConfig>)` for each spawned entity.
     /// Entities referencing a template inherit the template's defaults.
+    #[instrument(skip(self, world), fields(scene = %self.name, entity_count = self.entities.len()))]
     pub fn spawn_into(
         &self,
         world: &mut World,
     ) -> Result<Vec<(crate::world::EntityId, Option<NpcConfig>)>> {
+        debug!("spawning scene into world");
         let mut results = Vec::with_capacity(self.entities.len());
 
         for scene_entity in &self.entities {

@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use tracing::{debug, trace};
+
 use hisab::DVec3;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -145,6 +147,7 @@ pub struct WorldSnapshot {
 
 /// The game world — owns all entities and supports spatial queries.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct World {
     entities: HashMap<EntityId, Entity>,
 }
@@ -167,13 +170,18 @@ impl World {
     /// Spawn an entity into the world. Returns the entity's ID.
     pub fn spawn(&mut self, entity: Entity) -> EntityId {
         let id = entity.id;
+        trace!(entity_id = %id, name = %entity.name, kind = ?entity.kind, "entity spawned");
         self.entities.insert(id, entity);
         id
     }
 
     /// Despawn (remove) an entity by ID. Returns the entity if it existed.
     pub fn despawn(&mut self, id: EntityId) -> Option<Entity> {
-        self.entities.remove(&id)
+        let removed = self.entities.remove(&id);
+        if removed.is_some() {
+            debug!(entity_id = %id, "entity despawned");
+        }
+        removed
     }
 
     /// Get an immutable reference to an entity.

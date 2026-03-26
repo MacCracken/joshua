@@ -205,6 +205,7 @@ pub enum NetMessage {
 
 /// A multiplayer session — manages players and state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Session {
     /// Session ID.
     pub id: SessionId,

@@ -4,6 +4,8 @@
 use std::collections::VecDeque;
 use std::fmt;
 
+use tracing::{debug, trace};
+
 use hisab::DVec3;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -230,6 +232,7 @@ impl MemoryEntry {
 
 /// Ring-buffer memory for an NPC — oldest entries are evicted when capacity is reached.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NpcMemory {
     capacity: usize,
     entries: VecDeque<MemoryEntry>,
@@ -333,6 +336,7 @@ pub struct NpcRule {
 
 /// A live NPC instance in the simulation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Npc {
     /// Configuration.
     pub config: NpcConfig,
@@ -402,11 +406,11 @@ impl Npc {
                 let idx = (self.ticks_alive as usize) % actions.len();
                 actions[idx].clone()
             }
-            ReasoningStrategy::RuleBased { rules } if !rules.is_empty() => {
-                let mut sorted: Vec<&NpcRule> = rules.iter().collect();
-                sorted.sort_by(|a, b| b.priority.cmp(&a.priority));
-                sorted[0].action.clone()
-            }
+            ReasoningStrategy::RuleBased { rules } if !rules.is_empty() => rules
+                .iter()
+                .max_by_key(|r| r.priority)
+                .map(|r| r.action.clone())
+                .unwrap_or(NpcAction::Wait),
             _ => NpcAction::Wait,
         }
     }
@@ -414,6 +418,7 @@ impl Npc {
     /// Advance the NPC by one tick: perceive, record memory, select action.
     pub fn tick(&mut self, world: &World, tick: u64) -> Result<NpcAction> {
         self.ticks_alive += 1;
+        trace!(npc = %self.config.name, tick, ticks_alive = self.ticks_alive, "npc tick");
 
         let perception = self.perceive(world, tick)?;
         if !perception.visible_entities.is_empty() {
@@ -430,6 +435,7 @@ impl Npc {
         }
 
         let action = self.select_action();
+        debug!(npc = %self.config.name, tick, action = ?action, "npc action selected");
         self.memory.push(MemoryEntry::Acted {
             tick,
             action: action.clone(),

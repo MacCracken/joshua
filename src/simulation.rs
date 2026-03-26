@@ -1,6 +1,7 @@
 //! Core simulation — deterministic tick loop, headless mode, time scaling, and metrics.
 
 use serde::{Deserialize, Serialize};
+use tracing::{debug, instrument, trace};
 
 use crate::error::{JoshuaError, Result};
 use crate::world::World;
@@ -198,6 +199,7 @@ pub struct TickResult {
 
 /// The simulation runtime — owns the world and drives the deterministic tick loop.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Simulation {
     config: SimulationConfig,
     state: SimulationState,
@@ -272,9 +274,15 @@ impl Simulation {
     }
 
     /// Start the simulation. Transitions from `Idle` to `Running`.
+    #[instrument(skip(self), fields(seed = self.config.seed))]
     pub fn start(&mut self) -> Result<()> {
         match self.state {
             SimulationState::Idle => {
+                debug!(
+                    tick_rate_hz = self.config.tick_rate_hz,
+                    headless = self.config.headless,
+                    "simulation started"
+                );
                 self.state = SimulationState::Running;
                 Ok(())
             }
@@ -314,6 +322,7 @@ impl Simulation {
     pub fn stop(&mut self) -> Result<()> {
         match self.state {
             SimulationState::Running | SimulationState::Paused => {
+                debug!(tick_count = self.tick_count, "simulation stopped");
                 self.state = SimulationState::Complete;
                 Ok(())
             }
@@ -345,6 +354,7 @@ impl Simulation {
         let dt = self.config.dt();
         self.tick_count += 1;
         self.sim_time += dt;
+        trace!(tick = self.tick_count, sim_time = self.sim_time, "tick");
 
         let result = TickResult {
             tick: self.tick_count,

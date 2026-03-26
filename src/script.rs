@@ -166,6 +166,7 @@ pub enum ScriptState {
 
 /// A handle to a loaded script — tracks its config and runtime state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ScriptHandle {
     /// Configuration.
     pub config: ScriptConfig,
@@ -193,6 +194,7 @@ impl ScriptHandle {
 
 /// Registry of loaded scripts.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ScriptRegistry {
     scripts: HashMap<ScriptId, ScriptHandle>,
 }
