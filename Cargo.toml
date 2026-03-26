@@ -1,0 +1,71 @@
+[package]
+name = "joshua"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-only"
+description = "Joshua — AI-native game manager and simulation runtime for training agents in virtual environments"
+homepage = "https://github.com/MacCracken/joshua"
+repository = "https://github.com/MacCracken/joshua"
+readme = "README.md"
+documentation = "https://docs.rs/joshua"
+keywords = ["simulation", "game-manager", "npc", "ai-agents", "replay"]
+categories = ["game-engines", "simulation"]
+publish = false
+exclude = [".claude/", ".github/", "docs/", "scripts/"]
+
+[features]
+default = []
+logging = ["dep:tracing-subscriber"]
+engine = ["dep:kiran"]
+physics = ["dep:impetus"]
+npc = ["dep:agnosai", "dep:bhava"]
+multiplayer = ["dep:majra"]
+sandbox = ["dep:kavach"]
+audit = ["dep:libro"]
+media = ["dep:tarang"]
+security = ["dep:t-ron"]
+full = ["logging", "engine", "physics", "npc", "multiplayer", "sandbox", "audit", "media", "security"]
+
+[dependencies]
+hisab = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Optional — logging
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
+
+# Optional — engine
+kiran = { path = "../kiran", optional = true }
+
+# Optional — physics
+impetus = { path = "../impetus", optional = true }
+
+# Optional — NPC AI
+agnosai = { version = "0.21", optional = true }
+bhava = { version = "1", optional = true }
+
+# Optional — multiplayer
+majra = { version = "0.22", optional = true }
+
+# Optional — script sandbox
+kavach = { version = "0.22", optional = true }
+
+# Optional — audit trail
+libro = { version = "0.22", optional = true }
+
+# Optional — media (video replay)
+tarang = { version = "0.21", optional = true }
+
+# Optional — security
+t-ron = { path = "../t-ron", optional = true }
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[[bench]]
+name = "benchmarks"
+harness = false
