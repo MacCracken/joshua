@@ -18,10 +18,12 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod creature;
 pub mod editor;
 pub mod engine;
 pub mod error;
 pub mod multiplayer;
+pub mod navigation;
 pub mod npc;
 pub mod physics;
 pub mod replay;
@@ -33,12 +35,21 @@ pub mod world;
 #[cfg(feature = "logging")]
 pub mod logging;
 
+#[cfg(feature = "creature")]
+pub use creature::{CreatureState, DriveLevel, Instinct, InstinctType, SocialRole, SurvivalState};
 pub use editor::{EditorCommand, EditorMode, EditorState, InspectorPanel, Selection};
 pub use engine::{EngineConfig, EngineEntityMapping, RenderHint};
+#[cfg(feature = "engine")]
+pub use engine::{
+    EntityMap, JoshuaBridgeMapResource, JoshuaSimulationResource, JoshuaSystem, KiranBridge,
+    from_kiran_scene, to_kiran_scene,
+};
 pub use error::{JoshuaError, Result};
 pub use multiplayer::{
     NetMessage, PlayerId, PlayerInfo, Session, SessionConfig, SessionId, SessionState,
 };
+#[cfg(feature = "navigation")]
+pub use navigation::{GridPos, NavGrid, NavPath, Navigator, PathTarget};
 pub use npc::{
     MemoryEntry, Npc, NpcAction, NpcConfig, NpcId, NpcMemory, NpcRule, PerceivedEntity, Perception,
     ReasoningStrategy,

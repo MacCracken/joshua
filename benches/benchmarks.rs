@@ -26,6 +26,21 @@ fn bench_world_query_radius(c: &mut Criterion) {
     });
 }
 
+fn bench_world_query_radius_indexed(c: &mut Criterion) {
+    let mut world = World::new();
+    for i in 0..1000 {
+        let mut e = Entity::new(format!("e_{i}"), EntityKind::Npc);
+        e.position = [(i % 100) as f64, ((i / 100) % 10) as f64, 0.0];
+        world.spawn(e);
+    }
+    world.rebuild_spatial_index();
+    c.bench_function("world_query_radius_indexed_1000", |b| {
+        b.iter(|| {
+            let _ = world.query_radius_indexed(hisab::DVec3::new(50.0, 5.0, 0.0), 10.0);
+        });
+    });
+}
+
 fn bench_simulation_step(c: &mut Criterion) {
     c.bench_function("simulation_step", |b| {
         let cfg = SimulationConfig::new();
@@ -123,6 +138,7 @@ criterion_group!(
     benches,
     bench_world_spawn,
     bench_world_query_radius,
+    bench_world_query_radius_indexed,
     bench_simulation_step,
     bench_simulation_100_ticks,
     bench_npc_tick,

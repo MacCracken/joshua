@@ -150,6 +150,16 @@ pub struct WorldSnapshot {
 #[non_exhaustive]
 pub struct World {
     entities: HashMap<EntityId, Entity>,
+    /// Spatial index for accelerated radius queries. Rebuilt on demand via `rebuild_spatial_index`.
+    #[serde(skip)]
+    spatial_index: Option<SpatialIndex>,
+}
+
+/// Internal spatial acceleration structure.
+#[derive(Debug, Clone)]
+struct SpatialIndex {
+    tree: hisab::KdTree,
+    index_to_id: Vec<EntityId>,
 }
 
 impl Default for World {
@@ -164,6 +174,7 @@ impl World {
     pub fn new() -> Self {
         Self {
             entities: HashMap::new(),
+            spatial_index: None,
         }
     }
 
@@ -172,6 +183,7 @@ impl World {
         let id = entity.id;
         trace!(entity_id = %id, name = %entity.name, kind = ?entity.kind, "entity spawned");
         self.entities.insert(id, entity);
+        self.spatial_index = None;
         id
     }
 
@@ -180,6 +192,7 @@ impl World {
         let removed = self.entities.remove(&id);
         if removed.is_some() {
             debug!(entity_id = %id, "entity despawned");
+            self.spatial_index = None;
         }
         removed
     }
@@ -211,7 +224,63 @@ impl World {
         self.entities.values_mut()
     }
 
-    /// Find all entities within `radius` of `center`.
+    /// Rebuild the spatial index (KdTree) for accelerated radius queries.
+    ///
+    /// Call this after bulk entity spawning or position changes, then use
+    /// `query_radius_indexed` for O(log n) lookups instead of O(n).
+    pub fn rebuild_spatial_index(&mut self) {
+        let mut items: Vec<(hisab::Vec3, usize)> = Vec::with_capacity(self.entities.len());
+        let mut index_to_id: Vec<EntityId> = Vec::with_capacity(self.entities.len());
+
+        for (i, entity) in self.entities.values().enumerate() {
+            if entity.active {
+                let pos = hisab::Vec3::new(
+                    entity.position[0] as f32,
+                    entity.position[1] as f32,
+                    entity.position[2] as f32,
+                );
+                items.push((pos, i));
+                index_to_id.push(entity.id);
+            }
+        }
+
+        let tree = hisab::KdTree::build(&mut items);
+        let count = index_to_id.len();
+        self.spatial_index = Some(SpatialIndex { tree, index_to_id });
+        trace!(entity_count = count, "spatial index rebuilt");
+    }
+
+    /// Invalidate the spatial index (call after spawn/despawn/move to force rebuild).
+    pub fn invalidate_spatial_index(&mut self) {
+        self.spatial_index = None;
+    }
+
+    /// Find all entities within `radius` of `center` using the KdTree spatial index.
+    ///
+    /// Returns an empty vec if the spatial index hasn't been built — call
+    /// `rebuild_spatial_index` first. For small worlds or one-off queries,
+    /// use `query_radius` instead (brute-force, no index needed).
+    #[must_use]
+    pub fn query_radius_indexed(&self, center: DVec3, radius: f64) -> Vec<&Entity> {
+        let Some(index) = &self.spatial_index else {
+            return Vec::new();
+        };
+
+        let query = hisab::Vec3::new(center.x as f32, center.y as f32, center.z as f32);
+        let hits = index.tree.within_radius(query, radius as f32);
+
+        hits.iter()
+            .filter_map(|&(idx, _dist)| {
+                let id = index.index_to_id.get(idx)?;
+                self.entities.get(id)
+            })
+            .collect()
+    }
+
+    /// Find all entities within `radius` of `center` (brute-force scan).
+    ///
+    /// For large worlds (1000+ entities), prefer `rebuild_spatial_index` +
+    /// `query_radius_indexed` for O(log n) performance.
     #[must_use]
     pub fn query_radius(&self, center: DVec3, radius: f64) -> Vec<&Entity> {
         let r2 = radius * radius;
@@ -248,20 +317,26 @@ impl World {
         for entity in &snapshot.entities {
             self.entities.insert(entity.id, entity.clone());
         }
+        self.spatial_index = None;
     }
 
     /// Remove all entities from the world.
     pub fn clear(&mut self) {
         self.entities.clear();
+        self.spatial_index = None;
     }
 
     /// Move an entity to a new position. Returns an error if the entity doesn't exist.
+    ///
+    /// Invalidates the spatial index — call `rebuild_spatial_index` after
+    /// bulk moves if using indexed queries.
     pub fn move_entity(&mut self, id: EntityId, position: DVec3) -> Result<()> {
         let entity = self
             .entities
             .get_mut(&id)
             .ok_or_else(|| JoshuaError::SimulationError(format!("entity {id} not found")))?;
         entity.set_position(position);
+        self.spatial_index = None;
         Ok(())
     }
 }
@@ -384,6 +459,44 @@ mod tests {
         let results = world.query_radius(DVec3::ZERO, 5.0);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].name, "close");
+    }
+
+    #[test]
+    fn world_query_radius_indexed() {
+        let mut world = World::new();
+
+        let mut close = Entity::new("close", EntityKind::Npc);
+        close.position = [1.0, 0.0, 0.0];
+        world.spawn(close);
+
+        let mut far = Entity::new("far", EntityKind::Npc);
+        far.position = [100.0, 0.0, 0.0];
+        world.spawn(far);
+
+        // Without index, returns empty.
+        let results = world.query_radius_indexed(DVec3::ZERO, 5.0);
+        assert!(results.is_empty());
+
+        // Build index.
+        world.rebuild_spatial_index();
+
+        let results = world.query_radius_indexed(DVec3::ZERO, 5.0);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].name, "close");
+    }
+
+    #[test]
+    fn world_spatial_index_invalidated_on_spawn() {
+        let mut world = World::new();
+        let mut e = Entity::new("a", EntityKind::Npc);
+        e.position = [1.0, 0.0, 0.0];
+        world.spawn(e);
+        world.rebuild_spatial_index();
+
+        // Spawn invalidates.
+        world.spawn(Entity::new("b", EntityKind::Npc));
+        let results = world.query_radius_indexed(DVec3::ZERO, 100.0);
+        assert!(results.is_empty()); // index invalidated
     }
 
     #[test]

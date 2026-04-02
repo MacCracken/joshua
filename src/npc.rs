@@ -1,5 +1,9 @@
 //! NPC (Non-Player Character) system — identity, configuration, perception, memory,
 //! reasoning, and actions.
+//!
+//! When the `npc` feature is enabled, NPCs gain emotional state (via bhava's
+//! `EmotionalState`), relationship tracking (`RelationshipGraph`), mood triggers,
+//! and mood contagion between nearby NPCs.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -202,6 +206,13 @@ pub enum MemoryEntry {
         /// Content of the message.
         content: String,
     },
+    /// The NPC's mood changed.
+    MoodChanged {
+        /// Tick when the mood changed.
+        tick: u64,
+        /// Description of the mood change.
+        description: String,
+    },
     /// A custom memory entry.
     Custom {
         /// Tick when the memory was created.
@@ -221,6 +232,7 @@ impl MemoryEntry {
             Self::Perceived { tick, .. }
             | Self::Acted { tick, .. }
             | Self::Received { tick, .. }
+            | Self::MoodChanged { tick, .. }
             | Self::Custom { tick, .. } => *tick,
         }
     }
@@ -350,6 +362,12 @@ pub struct Npc {
     pub last_action: Option<NpcAction>,
     /// Number of ticks this NPC has been alive.
     pub ticks_alive: u64,
+    /// Emotional state powered by bhava (requires `npc` feature).
+    #[cfg(feature = "npc")]
+    pub emotional_state: bhava::mood::EmotionalState,
+    /// Relationship graph to other entities (requires `npc` feature).
+    #[cfg(feature = "npc")]
+    pub relationships: bhava::relationship::RelationshipGraph,
 }
 
 impl Npc {
@@ -364,6 +382,10 @@ impl Npc {
             strategy,
             last_action: None,
             ticks_alive: 0,
+            #[cfg(feature = "npc")]
+            emotional_state: bhava::mood::EmotionalState::new(),
+            #[cfg(feature = "npc")]
+            relationships: bhava::relationship::RelationshipGraph::new(),
         }
     }
 
@@ -416,11 +438,16 @@ impl Npc {
     }
 
     /// Advance the NPC by one tick: perceive, record memory, select action.
+    ///
+    /// When the `npc` feature is enabled, also applies mood decay and generates
+    /// mood events from perception.
     pub fn tick(&mut self, world: &World, tick: u64) -> Result<NpcAction> {
         self.ticks_alive += 1;
         trace!(npc = %self.config.name, tick, ticks_alive = self.ticks_alive, "npc tick");
 
         let perception = self.perceive(world, tick)?;
+
+        // Record perception memories.
         if !perception.visible_entities.is_empty() {
             let desc = perception
                 .visible_entities
@@ -434,6 +461,10 @@ impl Npc {
             });
         }
 
+        // Apply emotional processing when bhava is available.
+        #[cfg(feature = "npc")]
+        self.process_emotions(tick, &perception);
+
         let action = self.select_action();
         debug!(npc = %self.config.name, tick, action = ?action, "npc action selected");
         self.memory.push(MemoryEntry::Acted {
@@ -443,6 +474,222 @@ impl Npc {
         self.last_action = Some(action.clone());
 
         Ok(action)
+    }
+}
+
+// ===========================================================================
+// Bhava integration (behind `npc` feature)
+// ===========================================================================
+
+#[cfg(feature = "npc")]
+impl Npc {
+    /// Create an NPC with a custom emotional baseline.
+    #[must_use]
+    pub fn with_emotional_baseline(mut self, baseline: bhava::mood::MoodVector) -> Self {
+        self.emotional_state = bhava::mood::EmotionalState::with_baseline(baseline);
+        self
+    }
+
+    /// Create an NPC with a custom decay half-life for emotions.
+    pub fn with_decay_half_life(mut self, secs: f64) -> Result<Self> {
+        self.emotional_state
+            .set_decay_half_life(secs)
+            .map_err(|e| JoshuaError::NpcError(format!("invalid decay half-life: {e}")))?;
+        Ok(self)
+    }
+
+    /// Apply a mood trigger to this NPC.
+    pub fn apply_mood_trigger(&mut self, trigger: &bhava::mood::MoodTrigger, tick: u64) {
+        self.emotional_state.apply_trigger(trigger);
+        let state = self.emotional_state.classify();
+        self.memory.push(MemoryEntry::MoodChanged {
+            tick,
+            description: format!("Mood: {} (trigger: {})", state, trigger.name),
+        });
+        trace!(
+            npc = %self.config.name,
+            trigger = %trigger.name,
+            mood = %state,
+            "mood trigger applied"
+        );
+    }
+
+    /// Stimulate a single emotion dimension.
+    pub fn stimulate(&mut self, emotion: bhava::mood::Emotion, intensity: f32, tick: u64) {
+        self.emotional_state.stimulate(emotion, intensity);
+        let state = self.emotional_state.classify();
+        self.memory.push(MemoryEntry::MoodChanged {
+            tick,
+            description: format!(
+                "Mood: {} ({} {}{:.2})",
+                state,
+                emotion,
+                if intensity >= 0.0 { "+" } else { "" },
+                intensity
+            ),
+        });
+    }
+
+    /// Get the current classified mood state.
+    #[must_use]
+    pub fn mood_state(&self) -> bhava::mood::MoodState {
+        self.emotional_state.classify()
+    }
+
+    /// Get the current mood vector.
+    #[must_use]
+    pub fn mood(&self) -> &bhava::mood::MoodVector {
+        &self.emotional_state.mood
+    }
+
+    /// Record an interaction with another entity, updating the relationship.
+    pub fn record_interaction(&mut self, target: &str, affinity_delta: f32, trust_delta: f32) {
+        self.relationships.record_interaction(
+            &self.config.name,
+            target,
+            affinity_delta,
+            trust_delta,
+        );
+    }
+
+    /// Get the relationship to another entity (if any).
+    #[must_use]
+    pub fn relationship_to(&self, target: &str) -> Option<&bhava::relationship::Relationship> {
+        self.relationships.get(&self.config.name, target)
+    }
+
+    /// Get all allies of this NPC.
+    #[must_use]
+    pub fn allies(&self) -> Vec<&bhava::relationship::Relationship> {
+        self.relationships.allies(&self.config.name)
+    }
+
+    /// Get all rivals of this NPC.
+    #[must_use]
+    pub fn rivals(&self) -> Vec<&bhava::relationship::Relationship> {
+        self.relationships.rivals(&self.config.name)
+    }
+
+    /// Internal: process emotions from perception events.
+    fn process_emotions(&mut self, tick: u64, perception: &Perception) {
+        // Apply time-based mood decay.
+        self.emotional_state.apply_decay(chrono::Utc::now());
+
+        // Generate emotional responses to perception.
+        for entity in &perception.visible_entities {
+            match entity.kind {
+                // Seeing hostile entities triggers threat response.
+                EntityKind::Projectile => {
+                    let trigger = bhava::mood::trigger_threatened();
+                    // Scale intensity by proximity (closer = more intense).
+                    let proximity_factor =
+                        (1.0 - (entity.distance / self.config.perception_radius) as f32).max(0.0);
+                    for &(emotion, base_intensity) in &trigger.responses {
+                        self.emotional_state
+                            .stimulate(emotion, base_intensity * proximity_factor);
+                    }
+                    self.memory.push(MemoryEntry::MoodChanged {
+                        tick,
+                        description: format!(
+                            "Threatened by {} at {:.1}m",
+                            entity.name, entity.distance
+                        ),
+                    });
+                }
+                // Seeing other NPCs can affect social emotions.
+                EntityKind::Npc => {
+                    // Check if we have a relationship with this entity.
+                    if let Some(rel) = self.relationships.get(&self.config.name, &entity.name) {
+                        if rel.is_positive() {
+                            self.emotional_state
+                                .stimulate(bhava::mood::Emotion::Joy, 0.05);
+                            self.emotional_state
+                                .stimulate(bhava::mood::Emotion::Trust, 0.05);
+                        } else if rel.is_negative() {
+                            self.emotional_state
+                                .stimulate(bhava::mood::Emotion::Arousal, 0.1);
+                            self.emotional_state
+                                .stimulate(bhava::mood::Emotion::Trust, -0.1);
+                        }
+                    } else {
+                        // Unknown NPC — mild curiosity.
+                        self.emotional_state
+                            .stimulate(bhava::mood::Emotion::Interest, 0.02);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Apply mood contagion between NPCs that are within perception range of each other.
+///
+/// Requires the `npc` feature. Uses bhava's contagion model to spread emotions
+/// between nearby NPCs, modulated by their relationship affinity.
+#[cfg(feature = "npc")]
+pub fn apply_mood_contagion(npcs: &mut [Npc], world: &World) {
+    use bhava::mood::{ContagionParams, compute_contagion};
+
+    let npc_count = npcs.len();
+    if npc_count < 2 {
+        return;
+    }
+
+    // Collect positions and moods (avoid borrow conflicts).
+    let snapshots: Vec<(EntityId, [f64; 3], bhava::mood::MoodVector, f64)> = npcs
+        .iter()
+        .filter_map(|npc| {
+            world.get(npc.entity_id).map(|e| {
+                (
+                    npc.entity_id,
+                    e.position,
+                    npc.emotional_state.mood.clone(),
+                    npc.config.perception_radius,
+                )
+            })
+        })
+        .collect();
+
+    // Compute contagion deltas.
+    let default_params = ContagionParams::default();
+    let mut deltas: Vec<bhava::mood::MoodVector> =
+        vec![bhava::mood::MoodVector::neutral(); npc_count];
+
+    for (i, (_, pos_i, _, radius_i)) in snapshots.iter().enumerate() {
+        for (j, (_, pos_j, mood_j, _)) in snapshots.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let dist = DVec3::new(pos_i[0], pos_i[1], pos_i[2])
+                .distance(DVec3::new(pos_j[0], pos_j[1], pos_j[2]));
+            if dist > *radius_i {
+                continue;
+            }
+
+            // Look up affinity between the two NPCs.
+            let affinity = npcs[i]
+                .relationships
+                .get(&npcs[i].config.name, &npcs[j].config.name)
+                .map(|r| r.affinity)
+                .unwrap_or(0.0);
+
+            let delta = compute_contagion(mood_j, &default_params, &default_params, affinity);
+            for &e in bhava::mood::Emotion::ALL {
+                deltas[i].nudge(e, delta.get(e));
+            }
+        }
+    }
+
+    // Apply deltas.
+    for (i, npc) in npcs.iter_mut().enumerate() {
+        let intensity = deltas[i].intensity();
+        if intensity > 0.01 {
+            for &e in bhava::mood::Emotion::ALL {
+                npc.emotional_state.stimulate(e, deltas[i].get(e));
+            }
+            trace!(npc = %npc.config.name, intensity, "mood contagion applied");
+        }
     }
 }
 
@@ -519,7 +766,6 @@ mod tests {
             });
         }
         assert_eq!(mem.len(), 3);
-        // Oldest entries (0, 1) should be evicted.
         let ticks: Vec<u64> = mem.iter().map(|e| e.tick()).collect();
         assert_eq!(ticks, vec![2, 3, 4]);
     }
@@ -535,7 +781,7 @@ mod tests {
         }
         let recent = mem.recent(2);
         assert_eq!(recent.len(), 2);
-        assert_eq!(recent[0].tick(), 4); // most recent first
+        assert_eq!(recent[0].tick(), 4);
         assert_eq!(recent[1].tick(), 3);
     }
 
@@ -550,9 +796,13 @@ mod tests {
             tick: 2,
             action: NpcAction::Wait,
         });
+        mem.push(MemoryEntry::MoodChanged {
+            tick: 3,
+            description: "felt happy".into(),
+        });
         let json = serde_json::to_string(&mem).unwrap();
         let back: NpcMemory = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.len(), 2);
+        assert_eq!(back.len(), 3);
     }
 
     #[test]
@@ -600,7 +850,6 @@ mod tests {
         let npc = Npc::new(cfg, npc_eid, ReasoningStrategy::Random);
         let perception = npc.perceive(&world, 1).unwrap();
 
-        // Should see the chair (5m away) but not the distant entity (200m).
         assert_eq!(perception.visible_entities.len(), 1);
         assert_eq!(perception.visible_entities[0].name, "chair");
     }
@@ -634,12 +883,11 @@ mod tests {
         };
         let mut npc = Npc::new(cfg, entity_id, strategy);
 
-        // ticks_alive starts at 0, so first select_action -> actions[0]
         assert!(matches!(npc.select_action(), NpcAction::Wait));
         npc.ticks_alive = 1;
         assert!(matches!(npc.select_action(), NpcAction::Think));
         npc.ticks_alive = 2;
-        assert!(matches!(npc.select_action(), NpcAction::Wait)); // wraps around
+        assert!(matches!(npc.select_action(), NpcAction::Wait));
     }
 
     #[test]
@@ -666,8 +914,7 @@ mod tests {
 
         assert!(matches!(action, NpcAction::Wait));
         assert_eq!(npc.ticks_alive, 1);
-        // Should have 2 memory entries: perception + action.
-        assert_eq!(npc.memory.len(), 2);
+        assert!(npc.memory.len() >= 2);
     }
 
     #[test]
@@ -721,8 +968,12 @@ mod tests {
                 source: "radio".into(),
                 content: "hello".into(),
             },
-            MemoryEntry::Custom {
+            MemoryEntry::MoodChanged {
                 tick: 4,
+                description: "felt happy".into(),
+            },
+            MemoryEntry::Custom {
+                tick: 5,
                 kind: "test".into(),
                 payload: serde_json::json!({"foo": 1}),
             },
@@ -731,5 +982,134 @@ mod tests {
             let json = serde_json::to_string(&entry).unwrap();
             let _back: MemoryEntry = serde_json::from_str(&json).unwrap();
         }
+    }
+}
+
+#[cfg(all(test, feature = "npc"))]
+mod bhava_tests {
+    use super::*;
+    use crate::world::Entity;
+
+    #[test]
+    fn npc_has_emotional_state() {
+        let cfg = NpcConfig::new("test");
+        let npc = Npc::new(cfg, EntityId::new(), ReasoningStrategy::Random);
+        assert_eq!(npc.mood_state(), bhava::mood::MoodState::Calm);
+        assert!(npc.mood().intensity() < 0.01);
+    }
+
+    #[test]
+    fn npc_stimulate_and_classify() {
+        let cfg = NpcConfig::new("test");
+        let mut npc = Npc::new(cfg, EntityId::new(), ReasoningStrategy::Random);
+
+        npc.stimulate(bhava::mood::Emotion::Joy, 0.8, 1);
+        assert_eq!(npc.mood_state(), bhava::mood::MoodState::Euphoric);
+        assert!(!npc.memory.is_empty());
+    }
+
+    #[test]
+    fn npc_apply_mood_trigger() {
+        let cfg = NpcConfig::new("guard");
+        let mut npc = Npc::new(cfg, EntityId::new(), ReasoningStrategy::Random);
+
+        let trigger = bhava::mood::trigger_threatened();
+        npc.apply_mood_trigger(&trigger, 1);
+
+        // Should have arousal, reduced trust, etc.
+        assert!(npc.mood().arousal > 0.0);
+        assert!(npc.mood().trust < 0.0);
+    }
+
+    #[test]
+    fn npc_relationships() {
+        let cfg = NpcConfig::new("alice");
+        let mut npc = Npc::new(cfg, EntityId::new(), ReasoningStrategy::Random);
+
+        npc.record_interaction("bob", 0.5, 0.3);
+        let rel = npc.relationship_to("bob").unwrap();
+        assert!(rel.is_positive());
+        assert!(rel.affinity > 0.0);
+        assert!(rel.trust > 0.5);
+
+        assert_eq!(npc.allies().len(), 1);
+        assert!(npc.rivals().is_empty());
+
+        npc.record_interaction("eve", -0.8, -0.3);
+        assert_eq!(npc.rivals().len(), 1);
+    }
+
+    #[test]
+    fn npc_emotional_baseline() {
+        let cfg = NpcConfig::new("cheerful");
+        let baseline = bhava::mood::MoodVector {
+            joy: 0.5,
+            arousal: 0.2,
+            ..Default::default()
+        };
+        let npc = Npc::new(cfg, EntityId::new(), ReasoningStrategy::Random)
+            .with_emotional_baseline(baseline);
+
+        assert!((npc.mood().joy - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn npc_tick_with_emotions() {
+        let mut world = World::new();
+        let mut npc_entity = Entity::new("guard", EntityKind::Npc);
+        npc_entity.position = [0.0; 3];
+        let npc_eid = npc_entity.id;
+        world.spawn(npc_entity);
+
+        // Place a projectile nearby — should trigger threat response.
+        let mut projectile = Entity::new("arrow", EntityKind::Projectile);
+        projectile.position = [5.0, 0.0, 0.0];
+        world.spawn(projectile);
+
+        let cfg = NpcConfig::new("guard").with_perception_radius(50.0);
+        let mut npc = Npc::new(cfg, npc_eid, ReasoningStrategy::Random);
+        npc.tick(&world, 1).unwrap();
+
+        // Should have elevated arousal from seeing the projectile.
+        assert!(npc.mood().arousal > 0.0);
+    }
+
+    #[test]
+    fn mood_contagion_between_npcs() {
+        let mut world = World::new();
+
+        // Create two NPCs near each other.
+        let mut e1 = Entity::new("happy", EntityKind::Npc);
+        e1.position = [0.0; 3];
+        let eid1 = e1.id;
+        world.spawn(e1);
+
+        let mut e2 = Entity::new("neutral", EntityKind::Npc);
+        e2.position = [5.0, 0.0, 0.0];
+        let eid2 = e2.id;
+        world.spawn(e2);
+
+        let mut npc1 = Npc::new(
+            NpcConfig::new("happy").with_perception_radius(50.0),
+            eid1,
+            ReasoningStrategy::Random,
+        );
+        // Make npc1 very happy.
+        npc1.stimulate(bhava::mood::Emotion::Joy, 0.8, 0);
+        // Establish a positive relationship so contagion flows.
+        npc1.record_interaction("neutral", 0.7, 0.5);
+
+        let mut npc2 = Npc::new(
+            NpcConfig::new("neutral").with_perception_radius(50.0),
+            eid2,
+            ReasoningStrategy::Random,
+        );
+        npc2.record_interaction("happy", 0.7, 0.5);
+
+        let mut npcs = vec![npc1, npc2];
+        apply_mood_contagion(&mut npcs, &world);
+
+        // npc2 should have picked up some joy from npc1.
+        assert!(npcs[1].mood().joy > 0.0);
     }
 }

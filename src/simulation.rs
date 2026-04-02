@@ -206,18 +206,27 @@ pub struct Simulation {
     world: World,
     tick_count: u64,
     sim_time: f64,
+    /// Deterministic RNG state — reconstructed from seed + tick_count on deserialize.
+    #[serde(skip, default = "default_rng")]
+    rng: hisab::Pcg32,
+}
+
+fn default_rng() -> hisab::Pcg32 {
+    hisab::Pcg32::new(0, 0)
 }
 
 impl Simulation {
     /// Create a new simulation with the given config.
     pub fn new(config: SimulationConfig) -> Result<Self> {
         config.validate()?;
+        let rng = hisab::Pcg32::new(config.seed, 0);
         Ok(Self {
             config,
             state: SimulationState::Idle,
             world: World::new(),
             tick_count: 0,
             sim_time: 0.0,
+            rng,
         })
     }
 
@@ -271,6 +280,38 @@ impl Simulation {
     /// Mutable access to the world (for spawning entities, etc.).
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.world
+    }
+
+    /// Reconstruct the RNG from config seed and tick count.
+    ///
+    /// Call this after deserializing a `Simulation` to restore deterministic
+    /// RNG state. Uses `tick_count` as the stream to fast-forward past consumed values.
+    pub fn reseed_rng(&mut self) {
+        self.rng = hisab::Pcg32::new(self.config.seed, self.tick_count);
+    }
+
+    /// The deterministic RNG, seeded from `SimulationConfig::seed`.
+    ///
+    /// Use this for all randomness within the simulation to ensure
+    /// deterministic replay (same seed = same outputs).
+    #[must_use]
+    pub fn rng(&mut self) -> &mut hisab::Pcg32 {
+        &mut self.rng
+    }
+
+    /// Generate a random `f64` in `[0.0, 1.0)` from the simulation RNG.
+    pub fn rand_f64(&mut self) -> f64 {
+        self.rng.next_f64()
+    }
+
+    /// Generate a random `f64` in `[lo, hi)` from the simulation RNG.
+    pub fn rand_range(&mut self, lo: f64, hi: f64) -> f64 {
+        self.rng.next_f64_range(lo, hi)
+    }
+
+    /// Generate a random `u32` from the simulation RNG.
+    pub fn rand_u32(&mut self) -> u32 {
+        self.rng.next_u32()
     }
 
     /// Start the simulation. Transitions from `Idle` to `Running`.
@@ -332,11 +373,13 @@ impl Simulation {
         }
     }
 
-    /// Reset the simulation to `Idle`, clearing tick count and sim time but keeping the world.
+    /// Reset the simulation to `Idle`, clearing tick count, sim time, and re-seeding the RNG.
+    /// Keeps the world intact.
     pub fn reset(&mut self) {
         self.state = SimulationState::Idle;
         self.tick_count = 0;
         self.sim_time = 0.0;
+        self.rng = hisab::Pcg32::new(self.config.seed, 0);
     }
 
     /// Execute a single tick. The simulation must be in `Running` state.
@@ -618,6 +661,40 @@ mod tests {
         assert_eq!(sim.state(), SimulationState::Idle);
         assert_eq!(sim.tick_count(), 0);
         assert!((sim.sim_time()).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn simulation_rng_deterministic() {
+        let cfg = SimulationConfig::new().with_seed(42);
+        let mut sim1 = Simulation::new(cfg.clone()).unwrap();
+        let mut sim2 = Simulation::new(cfg).unwrap();
+
+        // Same seed produces same sequence.
+        let a: Vec<u32> = (0..10).map(|_| sim1.rand_u32()).collect();
+        let b: Vec<u32> = (0..10).map(|_| sim2.rand_u32()).collect();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn simulation_rng_reset_reseeds() {
+        let cfg = SimulationConfig::new()
+            .with_seed(99)
+            .with_max_ticks(Some(5));
+        let mut sim = Simulation::new(cfg).unwrap();
+
+        let before: Vec<u32> = (0..5).map(|_| sim.rand_u32()).collect();
+        sim.reset();
+        let after: Vec<u32> = (0..5).map(|_| sim.rand_u32()).collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn simulation_rand_range() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        for _ in 0..100 {
+            let v = sim.rand_range(10.0, 20.0);
+            assert!((10.0..20.0).contains(&v));
+        }
     }
 
     #[test]
