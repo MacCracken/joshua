@@ -56,8 +56,13 @@ mod inner {
 
         /// Set a drive level for a specific instinct.
         pub fn set_drive(&mut self, instinct_type: jantu::InstinctType, level: f32) {
-            if let Some(inst) = self.instincts.iter_mut().find(|i| i.kind == instinct_type) {
+            if let Some(inst) = self
+                .instincts
+                .iter_mut()
+                .find(|i| i.instinct_type == instinct_type)
+            {
                 inst.drive = jantu::DriveLevel::new(level);
+                inst.update_priority();
             }
         }
 
@@ -66,7 +71,7 @@ mod inner {
         pub fn drive(&self, instinct_type: jantu::InstinctType) -> f32 {
             self.instincts
                 .iter()
-                .find(|i| i.kind == instinct_type)
+                .find(|i| i.instinct_type == instinct_type)
                 .map(|i| i.drive.value())
                 .unwrap_or(0.0)
         }
@@ -74,7 +79,7 @@ mod inner {
         /// Get the dominant instinct (highest priority drive).
         #[must_use]
         pub fn dominant_instinct(&self) -> Option<&jantu::Instinct> {
-            jantu::dominant_instinct(&self.instincts)
+            jantu::instinct::dominant_instinct(&self.instincts)
         }
 
         /// Select an NPC action based on the dominant instinct.
@@ -83,7 +88,7 @@ mod inner {
             let Some(dominant) = self.dominant_instinct() else {
                 return NpcAction::Wait;
             };
-            match dominant.kind {
+            match dominant.instinct_type {
                 jantu::InstinctType::Hunger | jantu::InstinctType::Thirst => {
                     // Seek resources — for now, just move/interact.
                     NpcAction::Think
@@ -104,12 +109,14 @@ mod inner {
         pub fn tick(&mut self, npc: &Npc, world: &World) {
             // Increase drives over time (hunger, thirst grow).
             for inst in &mut self.instincts {
-                match inst.kind {
+                match inst.instinct_type {
                     jantu::InstinctType::Hunger | jantu::InstinctType::Thirst => {
                         inst.drive = jantu::DriveLevel::new(inst.drive.value() + 0.001);
+                        inst.update_priority();
                     }
                     jantu::InstinctType::Rest => {
                         inst.drive = jantu::DriveLevel::new(inst.drive.value() + 0.0005);
+                        inst.update_priority();
                     }
                     _ => {}
                 }
@@ -137,7 +144,7 @@ mod inner {
             trace!(
                 npc = %npc.config.name,
                 survival = ?self.survival,
-                dominant = ?self.dominant_instinct().map(|i| i.kind),
+                dominant = ?self.dominant_instinct().map(|i| i.instinct_type),
                 "creature tick"
             );
         }
@@ -149,7 +156,10 @@ pub use inner::*;
 
 // Re-export jantu types for consumers.
 #[cfg(feature = "creature")]
-pub use jantu::{DriveLevel, Instinct, InstinctType, SocialRole, SurvivalState, SwarmBehavior};
+pub use jantu::{
+    DriveLevel, Instinct, InstinctType, SocialRole, SurvivalState, SwarmBehavior,
+    instinct::dominant_instinct,
+};
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -158,6 +168,7 @@ pub use jantu::{DriveLevel, Instinct, InstinctType, SocialRole, SurvivalState, S
 #[cfg(all(test, feature = "creature"))]
 mod tests {
     use super::*;
+    use crate::npc::NpcAction;
 
     #[test]
     fn creature_state_defaults() {
@@ -179,7 +190,7 @@ mod tests {
         let mut state = CreatureState::new();
         state.set_drive(jantu::InstinctType::Fear, 0.9);
         let dominant = state.dominant_instinct().unwrap();
-        assert_eq!(dominant.kind, jantu::InstinctType::Fear);
+        assert_eq!(dominant.instinct_type, jantu::InstinctType::Fear);
     }
 
     #[test]

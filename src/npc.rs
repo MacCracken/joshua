@@ -287,6 +287,7 @@ impl NpcMemory {
     }
 
     /// Iterate over all entries (oldest first).
+    #[must_use = "iterator must be consumed to access memory entries"]
     pub fn iter(&self) -> impl Iterator<Item = &MemoryEntry> {
         self.entries.iter()
     }
@@ -572,8 +573,11 @@ impl Npc {
 
     /// Internal: process emotions from perception events.
     fn process_emotions(&mut self, tick: u64, perception: &Perception) {
-        // Apply time-based mood decay.
-        self.emotional_state.apply_decay(chrono::Utc::now());
+        // Apply mood decay using a deterministic timestamp derived from tick number.
+        // Using wall-clock time would break deterministic replay.
+        let deterministic_now =
+            chrono::DateTime::from_timestamp(tick as i64, 0).unwrap_or_else(chrono::Utc::now);
+        self.emotional_state.apply_decay(deterministic_now);
 
         // Generate emotional responses to perception.
         for entity in &perception.visible_entities {

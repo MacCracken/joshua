@@ -174,6 +174,8 @@ pub struct ScriptHandle {
     pub state: ScriptState,
     /// Number of times this script has been called.
     pub call_count: u64,
+    /// Error message if the script is in the `Errored` state.
+    pub error_message: Option<String>,
 }
 
 impl ScriptHandle {
@@ -184,6 +186,7 @@ impl ScriptHandle {
             config,
             state: ScriptState::Ready,
             call_count: 0,
+            error_message: None,
         }
     }
 }
@@ -247,12 +250,13 @@ impl ScriptRegistry {
     }
 
     /// Mark a script as errored.
-    pub fn mark_error(&mut self, id: ScriptId, _message: &str) -> Result<()> {
+    pub fn mark_error(&mut self, id: ScriptId, message: &str) -> Result<()> {
         let handle = self
             .scripts
             .get_mut(&id)
             .ok_or_else(|| JoshuaError::ScriptError(format!("script {id} not found")))?;
         handle.state = ScriptState::Errored;
+        handle.error_message = Some(message.to_owned());
         Ok(())
     }
 }
@@ -343,7 +347,9 @@ mod tests {
         assert!(reg.find_by_name("nonexistent").is_none());
 
         reg.mark_error(id, "test error").unwrap();
-        assert_eq!(reg.get(id).unwrap().state, ScriptState::Errored);
+        let errored = reg.get(id).unwrap();
+        assert_eq!(errored.state, ScriptState::Errored);
+        assert_eq!(errored.error_message.as_deref(), Some("test error"));
 
         reg.unregister(id);
         assert_eq!(reg.count(), 0);

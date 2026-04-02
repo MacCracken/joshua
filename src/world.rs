@@ -232,14 +232,15 @@ impl World {
         let mut items: Vec<(hisab::Vec3, usize)> = Vec::with_capacity(self.entities.len());
         let mut index_to_id: Vec<EntityId> = Vec::with_capacity(self.entities.len());
 
-        for (i, entity) in self.entities.values().enumerate() {
+        for entity in self.entities.values() {
             if entity.active {
+                let idx = index_to_id.len();
                 let pos = hisab::Vec3::new(
                     entity.position[0] as f32,
                     entity.position[1] as f32,
                     entity.position[2] as f32,
                 );
-                items.push((pos, i));
+                items.push((pos, idx));
                 index_to_id.push(entity.id);
             }
         }
@@ -497,6 +498,39 @@ mod tests {
         world.spawn(Entity::new("b", EntityKind::Npc));
         let results = world.query_radius_indexed(DVec3::ZERO, 100.0);
         assert!(results.is_empty()); // index invalidated
+    }
+
+    #[test]
+    fn world_query_radius_indexed_with_inactive_entities() {
+        let mut world = World::new();
+        // Spawn several entities, deactivate some to create index gaps.
+        let mut e1 = Entity::new("a", EntityKind::Npc);
+        e1.position = [1.0, 0.0, 0.0];
+        let id1 = e1.id;
+        world.spawn(e1);
+
+        let mut e2 = Entity::new("b", EntityKind::Npc);
+        e2.position = [2.0, 0.0, 0.0];
+        let id2 = e2.id;
+        world.spawn(e2);
+
+        let mut e3 = Entity::new("c", EntityKind::Npc);
+        e3.position = [3.0, 0.0, 0.0];
+        let id3 = e3.id;
+        world.spawn(e3);
+
+        // Deactivate the middle entity.
+        world.get_mut(id2).unwrap().active = false;
+
+        world.rebuild_spatial_index();
+
+        // Should only find the two active entities.
+        let results = world.query_radius_indexed(DVec3::ZERO, 100.0);
+        assert_eq!(results.len(), 2);
+        let result_ids: Vec<_> = results.iter().map(|e| e.id).collect();
+        assert!(result_ids.contains(&id1));
+        assert!(result_ids.contains(&id3));
+        assert!(!result_ids.contains(&id2));
     }
 
     #[test]

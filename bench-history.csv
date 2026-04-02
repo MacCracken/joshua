@@ -1,0 +1,36 @@
+test world_spawn_100 ... bench:       14925 ns/iter (+/- 251)
+
+test world_query_radius_1000 ... bench:        2102 ns/iter (+/- 61)
+
+test world_query_radius_indexed_1000 ... bench:        5001 ns/iter (+/- 67)
+
+test simulation_step ... bench:          10 ns/iter (+/- 0)
+
+test simulation_100_ticks ... bench:        2038 ns/iter (+/- 24)
+
+test npc_tick ... bench:        6220 ns/iter (+/- 67)
+
+test world_snapshot_500 ... bench:       21134 ns/iter (+/- 261)
+
+test replay_record_100_frames ... bench:        1838 ns/iter (+/- 27)
+
+test scene_spawn_100 ... bench:       15996 ns/iter (+/- 182)
+
+test world_spawn_100 ... bench:       14835 ns/iter (+/- 156)
+
+test world_query_radius_1000 ... bench:        2099 ns/iter (+/- 72)
+
+test world_query_radius_indexed_1000 ... bench:        4998 ns/iter (+/- 100)
+
+test simulation_step ... bench:           3 ns/iter (+/- 0)
+
+test simulation_100_ticks ... bench:        1999 ns/iter (+/- 30)
+
+test npc_tick ... bench:        6372 ns/iter (+/- 89)
+
+test world_snapshot_500 ... bench:       21509 ns/iter (+/- 304)
+
+test replay_record_100_frames ... bench:        1657 ns/iter (+/- 27)
+
+test scene_spawn_100 ... bench:       16179 ns/iter (+/- 161)
+

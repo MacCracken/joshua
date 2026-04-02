@@ -43,35 +43,35 @@ uuid = { version = "1", features = ["v4", "serde"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 
 # Optional — engine
-kiran = { version = "0.26", optional = true }
+kiran = { version = "1", optional = true }
 
 # Optional — physics
 impetus = { version = "1", optional = true }
 
 # Optional — NPC AI
-agnosai = { version = "0.21", optional = true }
-bhava = { version = "1", optional = true }
+agnosai = { version = "1", optional = true }
+bhava = { version = "2", optional = true }
 
 # Optional — multiplayer
-majra = { version = "0.22", optional = true }
+majra = { version = "1", optional = true }
 
 # Optional — script sandbox
-kavach = { version = "0.22", optional = true }
+kavach = { version = "1", optional = true }
 
 # Optional — audit trail
-libro = { version = "0.22", optional = true }
+libro = { version = "0.91", optional = true }
 
 # Optional — media (video replay)
-tarang = { version = "0.21", optional = true }
+tarang = { version = "1", optional = true }
 
 # Optional — security
-t-ron = { version = "0.22", optional = true }
+t-ron = { version = "0.90", optional = true }
 
 # Optional — navigation / pathfinding
-raasta = { version = "0.26", optional = true }
+raasta = { version = "1", optional = true }
 
 # Optional — creature behavior / instincts (not yet on crates.io)
-jantu = { path = "../jantu", optional = true }
+jantu = { version = "1", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
