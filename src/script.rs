@@ -1,22 +1,29 @@
-//! Scripting — WASM script loading, hot reload, sandboxed execution via kavach.
+//! Scripting — describe, register and run scripts.
 //!
-//! This module provides the types and traits for a script execution layer.
-//! The actual WASM sandbox is provided by the `kavach` crate (behind the `sandbox` feature).
+//! The types here work without any feature. The `sandbox` feature adds [`ScriptRunner`], which
+//! runs Lua, WASM and other scripts in a kavach sandbox.
 
-use std::collections::HashMap;
+#[cfg(feature = "sandbox")]
+mod runner;
+
+#[cfg(feature = "sandbox")]
+pub use runner::{EVENT_VARIABLE, ScriptCall, ScriptRunner};
+
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{JoshuaError, Result};
+use crate::npc::NpcAction;
 
 // ---------------------------------------------------------------------------
 // ScriptId
 // ---------------------------------------------------------------------------
 
 /// Unique identifier for a loaded script.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ScriptId(pub Uuid);
 
 impl ScriptId {
@@ -78,7 +85,7 @@ pub struct ScriptConfig {
     /// Memory limit in bytes (0 = unlimited).
     pub memory_limit: u64,
     /// Arbitrary metadata.
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::serde_util::sorted_map")]
     pub metadata: HashMap<String, serde_json::Value>,
 }
 
@@ -86,11 +93,21 @@ impl ScriptConfig {
     /// Create a new WASM script config with sensible defaults.
     #[must_use]
     pub fn wasm(name: impl Into<String>, source: impl Into<String>) -> Self {
+        Self::new(name, source, ScriptLanguage::Wasm)
+    }
+
+    /// Create a new script config with the same defaults for any language.
+    #[must_use]
+    pub fn new(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        language: ScriptLanguage,
+    ) -> Self {
         Self {
             id: ScriptId::new(),
             name: name.into(),
             source: source.into(),
-            language: ScriptLanguage::Wasm,
+            language,
             hot_reload: false,
             timeout_ms: 1000,
             memory_limit: 16 * 1024 * 1024, // 16 MiB
@@ -138,6 +155,23 @@ pub enum ScriptEvent {
         /// Event payload.
         payload: serde_json::Value,
     },
+}
+
+impl ScriptEvent {
+    /// The NPC action that a script has answered with, in an event of the kind `action`.
+    ///
+    /// Returns `None` for other events, and an error if the payload is not an action.
+    #[must_use]
+    pub fn npc_action(&self) -> Option<Result<NpcAction>> {
+        match self {
+            Self::Custom { kind, payload, .. } if kind == "action" => {
+                Some(NpcAction::deserialize(payload).map_err(|e| {
+                    JoshuaError::ScriptError(format!("{payload} is not an action: {e}"))
+                }))
+            }
+            _ => None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -199,7 +233,7 @@ impl ScriptHandle {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ScriptRegistry {
-    scripts: HashMap<ScriptId, ScriptHandle>,
+    scripts: BTreeMap<ScriptId, ScriptHandle>,
 }
 
 impl ScriptRegistry {
@@ -238,15 +272,26 @@ impl ScriptRegistry {
         self.scripts.len()
     }
 
-    /// Iterate over all script handles.
+    /// Iterate over all script handles, by ascending ID.
     pub fn iter(&self) -> impl Iterator<Item = (&ScriptId, &ScriptHandle)> {
         self.scripts.iter()
     }
 
-    /// Find a script by name.
+    /// Find a script by name. If several have it, returns the one with the lowest ID.
     #[must_use]
     pub fn find_by_name(&self, name: &str) -> Option<&ScriptHandle> {
         self.scripts.values().find(|h| h.config.name == name)
+    }
+
+    /// Make a script ready again, for example after an error was fixed.
+    pub fn reset(&mut self, id: ScriptId) -> Result<()> {
+        let handle = self
+            .scripts
+            .get_mut(&id)
+            .ok_or_else(|| JoshuaError::ScriptError(format!("script {id} not found")))?;
+        handle.state = ScriptState::Ready;
+        handle.error_message = None;
+        Ok(())
     }
 
     /// Mark a script as errored.

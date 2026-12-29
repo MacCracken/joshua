@@ -1,12 +1,20 @@
-//! Physics bridge — integration with the impetus physics engine.
+//! Physics bridge — types and a trait to connect a physics engine.
 //!
 //! Provides types for describing rigid bodies, colliders, and forces within
-//! joshua's entity model. The `physics` feature enables the concrete impetus
-//! integration.
+//! joshua's entity model. The `physics` feature adds [`ImpetusBridge`], which simulates them
+//! with the impetus engine.
+
+#[cfg(feature = "physics")]
+mod contact;
+#[cfg(feature = "physics")]
+mod impetus_bridge;
+
+#[cfg(feature = "physics")]
+pub use impetus_bridge::{ImpetusBridge, PhysicsRayHit};
 
 use serde::{Deserialize, Serialize};
 
-use crate::world::EntityId;
+use crate::world::{Entity, EntityId};
 
 // ---------------------------------------------------------------------------
 // BodyType
@@ -103,6 +111,15 @@ pub struct RigidBodyDesc {
     pub shape: ColliderShape,
     /// Physics material.
     pub material: PhysicsMaterial,
+    /// Initial position.
+    #[serde(default)]
+    pub position: [f64; 3],
+    /// Initial rotation: pitch, yaw and roll in radians.
+    #[serde(default)]
+    pub rotation: [f64; 3],
+    /// Whether collisions leave the rotation alone. For characters that must not fall over.
+    #[serde(default)]
+    pub rotation_locked: bool,
     /// Initial linear velocity.
     #[serde(default)]
     pub linear_velocity: [f64; 3],
@@ -112,6 +129,35 @@ pub struct RigidBodyDesc {
     /// Whether gravity applies to this body.
     #[serde(default = "default_true")]
     pub gravity_enabled: bool,
+}
+
+impl RigidBodyDesc {
+    /// Describe a body at the place of an entity, otherwise like [`new`](Self::new).
+    #[must_use]
+    pub fn for_entity(entity: &Entity, body_type: BodyType, shape: ColliderShape) -> Self {
+        Self {
+            position: entity.position,
+            rotation: entity.rotation,
+            ..Self::new(entity.id, body_type, shape)
+        }
+    }
+
+    /// Describe a body at rest at the origin, with the default material and with gravity.
+    #[must_use]
+    pub fn new(entity_id: EntityId, body_type: BodyType, shape: ColliderShape) -> Self {
+        Self {
+            entity_id,
+            body_type,
+            shape,
+            material: PhysicsMaterial::default(),
+            position: [0.0; 3],
+            rotation: [0.0; 3],
+            rotation_locked: false,
+            linear_velocity: [0.0; 3],
+            angular_velocity: [0.0; 3],
+            gravity_enabled: true,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -134,7 +180,7 @@ pub enum PhysicsEvent {
         entity_b: EntityId,
         /// Contact point in world space.
         contact_point: [f64; 3],
-        /// Contact normal.
+        /// Contact normal: the direction from the first entity to the second.
         normal: [f64; 3],
     },
     /// Two entities stopped colliding.
@@ -198,6 +244,12 @@ pub trait PhysicsBridge {
     /// Returns physics events (collisions, etc.).
     fn step(&mut self, dt: f64) -> crate::error::Result<Vec<PhysicsEvent>>;
 
+    /// Take over what happened to joshua entities since the last step: they may have been
+    /// moved or despawned. Does nothing by default.
+    fn sync_from_world(&mut self, _world: &crate::world::World) -> crate::error::Result<()> {
+        Ok(())
+    }
+
     /// Sync physics body positions back to joshua entities.
     fn sync_to_world(&self, world: &mut crate::world::World) -> crate::error::Result<()>;
 }
@@ -258,6 +310,9 @@ mod tests {
             body_type: BodyType::Dynamic,
             shape: ColliderShape::Sphere { radius: 1.0 },
             material: PhysicsMaterial::default(),
+            position: [1.0, 2.0, 3.0],
+            rotation: [0.0; 3],
+            rotation_locked: true,
             linear_velocity: [0.0; 3],
             angular_velocity: [0.0; 3],
             gravity_enabled: true,
@@ -295,5 +350,14 @@ mod tests {
         let back: PhysicsConfig = serde_json::from_str(&json).unwrap();
         assert!((back.gravity[1] - (-9.81)).abs() < 1e-10);
         assert_eq!(back.solver_iterations, 8);
+    }
+
+    #[test]
+    fn new_body_is_at_rest() {
+        let id = EntityId::new();
+        let body = RigidBodyDesc::new(id, BodyType::Dynamic, ColliderShape::Sphere { radius: 1.0 });
+        assert_eq!(body.entity_id, id);
+        assert_eq!(body.linear_velocity, [0.0; 3]);
+        assert!(body.gravity_enabled);
     }
 }

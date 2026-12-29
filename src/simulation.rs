@@ -4,7 +4,11 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, instrument, trace};
 
 use crate::error::{JoshuaError, Result};
-use crate::world::World;
+use crate::npc::Npc;
+use crate::physics::{PhysicsBridge, PhysicsEvent};
+use crate::rng::SimRng;
+use crate::scene::SceneDefinition;
+use crate::world::{Entity, EntityId, EntityKind, World};
 
 // ---------------------------------------------------------------------------
 // SimulationConfig
@@ -135,7 +139,7 @@ pub enum SimulationState {
 pub struct SimulationMetrics {
     /// Total ticks executed.
     pub tick_count: u64,
-    /// Wall-clock seconds elapsed.
+    /// Simulated seconds elapsed (the same as [`Simulation::sim_time`]).
     pub elapsed_secs: f64,
     /// Number of entities in the world.
     pub entity_count: usize,
@@ -168,6 +172,11 @@ pub enum TickEvent {
         /// The action taken.
         action: crate::npc::NpcAction,
     },
+    /// Something happened in the physics simulation.
+    Physics {
+        /// What happened.
+        event: PhysicsEvent,
+    },
     /// A custom event with an arbitrary payload.
     Custom {
         /// Event kind tag.
@@ -187,9 +196,10 @@ pub enum TickEvent {
 pub struct TickResult {
     /// The tick number that was executed.
     pub tick: u64,
-    /// Simulation time (dt-accumulated) after this tick.
+    /// Simulation time after this tick.
     pub sim_time: f64,
-    /// Events that occurred during this tick.
+    /// Events that were emitted since the previous tick, in order. See
+    /// [`Simulation::emit`].
     pub events: Vec<TickEvent>,
 }
 
@@ -198,7 +208,11 @@ pub struct TickResult {
 // ---------------------------------------------------------------------------
 
 /// The simulation runtime — owns the world and drives the deterministic tick loop.
+///
+/// A simulation can be saved with serde at any time. After loading, it continues exactly
+/// like the original: the state of the random number generator is part of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "SimulationData")]
 #[non_exhaustive]
 pub struct Simulation {
     config: SimulationConfig,
@@ -206,27 +220,65 @@ pub struct Simulation {
     world: World,
     tick_count: u64,
     sim_time: f64,
-    /// Deterministic RNG state — reconstructed from seed + tick_count on deserialize.
-    #[serde(skip, default = "default_rng")]
-    rng: hisab::Pcg32,
+    rng: SimRng,
+    /// Number of IDs handed out by `next_entity_id`.
+    ids_issued: u64,
+    /// Events for the result of the next tick.
+    pending_events: Vec<TickEvent>,
 }
 
-fn default_rng() -> hisab::Pcg32 {
-    hisab::Pcg32::new(0, 0)
+/// A saved simulation before it was checked. The fields with a default are missing in
+/// files from 0.1.0.
+#[derive(Deserialize)]
+#[serde(rename = "Simulation")]
+struct SimulationData {
+    config: SimulationConfig,
+    state: SimulationState,
+    world: World,
+    tick_count: u64,
+    #[serde(default)]
+    rng: Option<SimRng>,
+    #[serde(default)]
+    ids_issued: u64,
+    #[serde(default)]
+    pending_events: Vec<TickEvent>,
+}
+
+impl TryFrom<SimulationData> for Simulation {
+    type Error = JoshuaError;
+
+    fn try_from(data: SimulationData) -> Result<Self> {
+        data.config.validate()?;
+        let mut sim = Self {
+            rng: data
+                .rng
+                .unwrap_or_else(|| SimRng::new(data.config.seed, data.tick_count)),
+            config: data.config,
+            state: data.state,
+            world: data.world,
+            tick_count: data.tick_count,
+            sim_time: 0.0,
+            ids_issued: data.ids_issued,
+            pending_events: data.pending_events,
+        };
+        sim.update_sim_time();
+        Ok(sim)
+    }
 }
 
 impl Simulation {
     /// Create a new simulation with the given config.
     pub fn new(config: SimulationConfig) -> Result<Self> {
         config.validate()?;
-        let rng = hisab::Pcg32::new(config.seed, 0);
         Ok(Self {
+            rng: SimRng::new(config.seed, 0),
             config,
             state: SimulationState::Idle,
             world: World::new(),
             tick_count: 0,
             sim_time: 0.0,
-            rng,
+            ids_issued: 0,
+            pending_events: Vec::new(),
         })
     }
 
@@ -253,10 +305,16 @@ impl Simulation {
         self.tick_count
     }
 
-    /// The accumulated simulation time in seconds.
+    /// The simulation time in seconds: the number of ticks times
+    /// [`dt`](SimulationConfig::dt).
     #[must_use]
     pub fn sim_time(&self) -> f64 {
         self.sim_time
+    }
+
+    fn update_sim_time(&mut self) {
+        // Adding up dt would add up its rounding error, too.
+        self.sim_time = self.tick_count as f64 * self.config.dt();
     }
 
     /// The simulation's seed.
@@ -277,17 +335,110 @@ impl Simulation {
         &self.world
     }
 
-    /// Mutable access to the world (for spawning entities, etc.).
+    /// Mutable access to the world.
+    ///
+    /// Changes made this way emit no events. Use [`spawn`](Self::spawn) and
+    /// [`despawn`](Self::despawn) for entities that should appear in the tick results.
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.world
     }
 
-    /// Reconstruct the RNG from config seed and tick count.
+    /// An entity ID that is the same in every run with this seed and these calls, and that
+    /// is not in use in the world.
     ///
-    /// Call this after deserializing a `Simulation` to restore deterministic
-    /// RNG state. Uses `tick_count` as the stream to fast-forward past consumed values.
+    /// The IDs do not come from [`rng`](Self::rng), so this does not change what that
+    /// gives.
+    pub fn next_entity_id(&mut self) -> EntityId {
+        loop {
+            let id = EntityId::from_seed(self.config.seed, self.ids_issued);
+            self.ids_issued += 1;
+            if self.world.get(id).is_none() {
+                return id;
+            }
+        }
+    }
+
+    /// Spawn an entity into the world and emit [`TickEvent::EntitySpawned`].
+    pub fn spawn(&mut self, entity: Entity) -> EntityId {
+        let entity_id = self.world.spawn(entity);
+        self.emit(TickEvent::EntitySpawned { entity_id });
+        entity_id
+    }
+
+    /// Remove an entity from the world. Emits [`TickEvent::EntityDespawned`] if it existed.
+    pub fn despawn(&mut self, entity_id: EntityId) -> Option<Entity> {
+        let entity = self.world.despawn(entity_id)?;
+        self.emit(TickEvent::EntityDespawned { entity_id });
+        Some(entity)
+    }
+
+    /// Add an event to the result of the next tick.
+    ///
+    /// Joshua does not run NPCs by itself: emit [`TickEvent::NpcAction`] for what
+    /// [`Npc::tick`] returns to have it in the results.
+    pub fn emit(&mut self, event: TickEvent) {
+        self.pending_events.push(event);
+    }
+
+    /// Set up a scene: use its seed, if it has one, and spawn its entities.
+    ///
+    /// Returns an [`Npc`] for each entity with an NPC configuration, in the order of the
+    /// scene. They use the scene's reasoning strategies and this simulation's tick length.
+    /// Entity and NPC IDs are the same in every run.
+    ///
+    /// Returns an error, and changes nothing, if the scene is not
+    /// [valid](SceneDefinition::validate), or if it has a seed and the simulation has
+    /// already started: the numbers drawn so far came from the old one.
+    pub fn load_scene(&mut self, scene: &SceneDefinition) -> Result<Vec<Npc>> {
+        scene.validate()?;
+        if let Some(seed) = scene.seed {
+            if self.state != SimulationState::Idle {
+                return Err(JoshuaError::SimulationError(format!(
+                    "cannot change the seed in state {:?}",
+                    self.state
+                )));
+            }
+            self.config.seed = seed;
+            self.rng = SimRng::new(seed, 0);
+            self.ids_issued = 0;
+        }
+
+        let tick_secs = self.config.dt();
+        let mut npcs = Vec::new();
+        for definition in &scene.entities {
+            let entity_id = self.next_entity_id();
+            let npc_id = crate::npc::NpcId::from_seed(self.config.seed, self.ids_issued);
+            let (mut entity, npc) = scene.resolve(definition)?;
+            entity.id = entity_id;
+            self.spawn(entity);
+            if let Some((mut config, strategy)) = npc {
+                config.id = npc_id;
+                npcs.push(Npc::new(config, entity_id, strategy).with_tick_secs(tick_secs));
+            }
+        }
+        debug!(scene = %scene.name, npcs = npcs.len(), "scene loaded");
+        Ok(npcs)
+    }
+
+    /// Simulate the physics of one tick. Call it before [`step`](Self::step).
+    ///
+    /// Bodies follow entities that were moved or despawned, are simulated for the length of
+    /// a tick, and move their entities. Collisions are emitted as [`TickEvent::Physics`].
+    pub fn step_physics(&mut self, physics: &mut impl PhysicsBridge) -> Result<()> {
+        physics.sync_from_world(&self.world)?;
+        let events = physics.step(self.config.dt())?;
+        physics.sync_to_world(&mut self.world)?;
+        for event in events {
+            self.emit(TickEvent::Physics { event });
+        }
+        Ok(())
+    }
+
+    /// Restart the RNG on a stream of its own for the current tick.
+    ///
+    /// Not needed after deserializing: the RNG state is saved with the simulation.
     pub fn reseed_rng(&mut self) {
-        self.rng = hisab::Pcg32::new(self.config.seed, self.tick_count);
+        self.rng = SimRng::new(self.config.seed, self.tick_count);
     }
 
     /// The deterministic RNG, seeded from `SimulationConfig::seed`.
@@ -295,7 +446,7 @@ impl Simulation {
     /// Use this for all randomness within the simulation to ensure
     /// deterministic replay (same seed = same outputs).
     #[must_use]
-    pub fn rng(&mut self) -> &mut hisab::Pcg32 {
+    pub fn rng(&mut self) -> &mut SimRng {
         &mut self.rng
     }
 
@@ -314,7 +465,8 @@ impl Simulation {
         self.rng.next_u32()
     }
 
-    /// Start the simulation. Transitions from `Idle` to `Running`.
+    /// Start the simulation. Transitions from `Idle` to `Running`, or right on to
+    /// `Complete` if `max_ticks` is 0.
     #[instrument(skip(self), fields(seed = self.config.seed))]
     pub fn start(&mut self) -> Result<()> {
         match self.state {
@@ -325,6 +477,7 @@ impl Simulation {
                     "simulation started"
                 );
                 self.state = SimulationState::Running;
+                self.complete_at_max_ticks();
                 Ok(())
             }
             other => Err(JoshuaError::SimulationError(format!(
@@ -373,13 +526,25 @@ impl Simulation {
         }
     }
 
-    /// Reset the simulation to `Idle`, clearing tick count, sim time, and re-seeding the RNG.
-    /// Keeps the world intact.
+    fn complete_at_max_ticks(&mut self) {
+        if self
+            .config
+            .max_ticks
+            .is_some_and(|max| self.tick_count >= max)
+        {
+            self.state = SimulationState::Complete;
+        }
+    }
+
+    /// Reset the simulation to `Idle`, clearing tick count, sim time and events that were
+    /// not delivered yet, and re-seeding the RNG. Keeps the world intact.
     pub fn reset(&mut self) {
         self.state = SimulationState::Idle;
         self.tick_count = 0;
         self.sim_time = 0.0;
-        self.rng = hisab::Pcg32::new(self.config.seed, 0);
+        self.ids_issued = 0;
+        self.pending_events.clear();
+        self.rng = SimRng::new(self.config.seed, 0);
     }
 
     /// Execute a single tick. The simulation must be in `Running` state.
@@ -394,32 +559,26 @@ impl Simulation {
             )));
         }
 
-        let dt = self.config.dt();
         self.tick_count += 1;
-        self.sim_time += dt;
+        self.update_sim_time();
         trace!(tick = self.tick_count, sim_time = self.sim_time, "tick");
 
         let result = TickResult {
             tick: self.tick_count,
             sim_time: self.sim_time,
-            events: Vec::new(),
+            events: std::mem::take(&mut self.pending_events),
         };
-
-        // Auto-stop at max_ticks.
-        if let Some(max) = self.config.max_ticks
-            && self.tick_count >= max
-        {
-            self.state = SimulationState::Complete;
-        }
-
+        self.complete_at_max_ticks();
         Ok(result)
     }
 
     /// Run N ticks, collecting all tick results. Stops early if the simulation completes.
+    ///
+    /// Returns an error if the simulation was not started or is paused.
     pub fn run_ticks(&mut self, n: u64) -> Result<Vec<TickResult>> {
         let mut results = Vec::with_capacity(n.min(10_000) as usize);
         for _ in 0..n {
-            if self.state != SimulationState::Running {
+            if self.state == SimulationState::Complete {
                 break;
             }
             results.push(self.step()?);
@@ -428,7 +587,8 @@ impl Simulation {
     }
 
     /// Run until the simulation completes (hits `max_ticks`).
-    /// Returns an error if `max_ticks` is `None` (would run forever).
+    /// Returns an error if `max_ticks` is `None` (would run forever), or if the simulation
+    /// was not started or is paused.
     pub fn run_to_completion(&mut self) -> Result<Vec<TickResult>> {
         let max = self.config.max_ticks.ok_or_else(|| {
             JoshuaError::SimulationError("cannot run_to_completion without max_ticks".into())
@@ -440,7 +600,11 @@ impl Simulation {
     /// Collect current runtime metrics.
     #[must_use]
     pub fn metrics(&self) -> SimulationMetrics {
-        let npc_count = self.world.query_kind(&crate::world::EntityKind::Npc).len();
+        let npc_count = self
+            .world
+            .entities()
+            .filter(|e| e.active && e.kind == EntityKind::Npc)
+            .count();
         SimulationMetrics {
             tick_count: self.tick_count,
             elapsed_secs: self.sim_time,
@@ -457,7 +621,6 @@ impl Simulation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{Entity, EntityKind};
 
     #[test]
     fn default_config() {
@@ -751,5 +914,83 @@ mod tests {
         let json = serde_json::to_string(&result).unwrap();
         let back: TickResult = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tick, 42);
+    }
+
+    #[test]
+    fn events_are_delivered_once() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        let id = sim.spawn(Entity::new("e", EntityKind::Prop));
+        sim.start().unwrap();
+        let events = sim.step().unwrap().events;
+        assert!(matches!(events[..], [TickEvent::EntitySpawned { entity_id }] if entity_id == id));
+
+        assert_eq!(sim.despawn(id).unwrap().id, id);
+        assert!(sim.despawn(id).is_none());
+        let events = sim.step().unwrap().events;
+        assert!(
+            matches!(events[..], [TickEvent::EntityDespawned { entity_id }] if entity_id == id)
+        );
+        assert!(sim.step().unwrap().events.is_empty());
+    }
+
+    #[test]
+    fn reset_drops_pending_events() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        sim.spawn(Entity::new("e", EntityKind::Prop));
+        sim.reset();
+        sim.start().unwrap();
+        assert!(sim.step().unwrap().events.is_empty());
+    }
+
+    #[test]
+    fn issued_ids_are_not_in_use() {
+        let mut sim = Simulation::with_defaults().unwrap();
+        let mut entity = Entity::new("e", EntityKind::Prop);
+        entity.id = sim.next_entity_id();
+        let first = sim.spawn(entity);
+        sim.reset(); // counts from the start again, but keeps the world
+        assert_ne!(sim.next_entity_id(), first);
+    }
+
+    #[test]
+    fn sim_time_does_not_drift() {
+        let config = SimulationConfig::new().with_tick_rate_hz(10);
+        let mut sim = Simulation::new(config).unwrap();
+        sim.start().unwrap();
+        for _ in 0..1000 {
+            sim.step().unwrap();
+        }
+        // Adding 0.1 a thousand times gives 99.9999999999986.
+        assert_eq!(sim.sim_time(), 100.0);
+    }
+
+    #[test]
+    fn simulation_reads_the_format_of_0_1_0() {
+        let mut json = serde_json::to_value(Simulation::with_defaults().unwrap()).unwrap();
+        let fields = json.as_object_mut().unwrap();
+        for added in ["rng", "ids_issued", "pending_events"] {
+            assert!(fields.remove(added).is_some());
+        }
+        let mut sim: Simulation = serde_json::from_value(json).unwrap();
+        // As if `reseed_rng` had been called, which was needed then.
+        let first = sim.rand_u32();
+        sim.reseed_rng();
+        assert_eq!(sim.rand_u32(), first);
+    }
+
+    #[test]
+    fn load_scene_takes_over_the_seed_only_before_the_start() {
+        let mut scene = SceneDefinition::new("s");
+        scene.seed = Some(99);
+        let mut sim = Simulation::with_defaults().unwrap();
+        sim.load_scene(&scene).unwrap();
+        assert_eq!(sim.seed(), 99);
+        assert_eq!(sim.rand_u32(), SimRng::new(99, 0).next_u32());
+
+        sim.start().unwrap();
+        assert!(sim.load_scene(&scene).is_err());
+        scene.seed = None;
+        assert!(sim.load_scene(&scene).is_ok());
+        assert_eq!(sim.seed(), 99);
     }
 }

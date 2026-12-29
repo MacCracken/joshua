@@ -6,8 +6,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Breaking
+
+- **toolchain** — the minimum supported Rust version is 1.100, as kiran 1.1, bhava 2.1, raasta 1.1 and jantu 1.2 need it. It was 1.89.
+- **simulation** — `Simulation::rng` returns joshua's own `SimRng` instead of `hisab::Pcg32`, whose state cannot be saved. Migration: it has the same methods and gives the same numbers; only code that names the type has to change. `next_f32` differs slightly, because hisab's could return 1.
+- **simulation** — `run_ticks` and `run_to_completion` return an error if the simulation is idle or paused. They used to do nothing and report success. Migration: call `start` or `resume` first.
+- **world** — a `World` is saved as a list of entities, not as a map. The old format is still read, but older versions cannot read the new one.
+- **world** — `query_radius_indexed` scans all entities if there is no current index. It used to find nothing. Migration: none, unless you relied on that.
+- **scene** — `spawn_into` returns an error for scenes with two templates of the same name, positions or rotations that are not finite, or a bad perception radius. Migration: check with `SceneDefinition::validate`.
+- **replay** — `ReplayRecorder::finish`, and loading a `Recording`, return an error if the frames are not in ascending order after the initial snapshot. Loading also checks the format version and the frame count.
+- **multiplayer** — `Session::add_player` returns an error for a player who is already in the session, for a second host, and after the session has ended. The first used to replace the player.
+- **npc** — a `Scripted` NPC starts with its first action. It used to start with the second.
+
 ### Added
 
+#### Integrations
+
+These features used to pull in a crate that no code used.
+
+- **physics** (impetus) — `ImpetusBridge` simulates rigid bodies with spheres, boxes, capsules and convex hulls, reports collisions with contact point and normal, and casts rays. `Simulation::step_physics` runs it for a tick and emits `TickEvent::Physics`. `RigidBodyDesc` has a position, a rotation and `rotation_locked`. Impetus reports rotation about Z only, and does not collide triangle meshes: those are refused.
+- **npc** (agnosai) — `AiDirector` lets language models decide for NPCs with the `AiDriven` strategy, which used to wait forever. It works in the background, and `AiDecision` can be recorded and replayed without a model. `discuss` lets NPCs talk with each other.
+- **sandbox** (kavach) — `ScriptRunner` runs Lua, WASM and other scripts without access to files, network or the environment, and within their limits for time and memory. It refuses to run on a system that cannot enforce this. Linux only.
+- **audit** (libro) — `AuditTrail` records a run in a chain of hashes, signs it with Ed25519, and says at which tick a recording was changed.
+- **media** (tarang) — `VideoRecorder` films a simulation from above as an MP4 file. `VideoReader` decodes videos, and `watch` finds their scenes.
+- **multiplayer** (majra) — `GameServer` and `GameClient` connect a session over TCP. The server checks passwords, senders, sizes and rates, and removes players who do not answer. The connection is not encrypted.
+- **security** (t-ron) — `NpcGuard` checks what AI-driven NPCs do against a policy, and keeps prompt injections from the models. `AiDirector::with_guard` puts it to use.
+
+#### Core
+
+- **npc** — `Npc::decide` sets the next action of an NPC from outside.
+- **script** — `ScriptRegistry::reset` makes a script ready again after an error.
+- **error** — `JoshuaError` has variants for audit, media, network and security errors.
+- **simulation** — `spawn`, `despawn` and `emit` fill `TickResult::events`, which was always empty.
+- **simulation** — `load_scene` applies a scene's seed, spawns its entities and returns its NPCs. The seed used to be ignored.
+- **scene** — `spawn_npcs` returns NPCs with the reasoning strategies of the scene, which `spawn_into` drops. `validate` checks a scene.
+- **Reproducible IDs** — `Simulation::next_entity_id`, `EntityId::from_seed` and `NpcId::from_seed`. Random IDs made every run different.
+- **npc** — `Npc::with_tick_secs` sets the tick length, so that emotions fade at the right pace.
+- **multiplayer** — `Session::join` checks the password, which nothing did before. `Session::without_password` is a copy to send to players.
+- **navigation** — `Navigator::try_new` returns an error for unusable arguments. `Navigator` can be cloned and saved.
+- **world** — `World::reserve`, and a `World` can be collected from entities.
+- **Constructors** — for types that other crates could not create: `NpcRule`, `SceneNpcConfig`, `EntityTemplate`, `InputEntry`, `FrameRecord`, `RigidBodyDesc`, `EngineEntityMapping`, `NavPath`, and `ScriptConfig` for any language.
+- **Tests** — `tests/regressions.rs` has 35 tests for what the audit found. All of them fail on the code before it. `tests/determinism.rs` compares runs byte by byte.
 - **World module** — `EntityId`, `EntityKind`, `Entity`, `World` with spawn/despawn, `query_radius`/`query_kind`/`query_tag` spatial queries, `WorldSnapshot` for state capture/restore.
 - **Simulation engine** — `Simulation` with deterministic tick loop, `SimulationConfig` (tick rate, seed, time scale, headless mode), state machine (Idle→Running→Paused→Complete), `TickEvent`/`TickResult`, `run_ticks`/`run_to_completion`, `SimulationMetrics`.
 - **NPC system** — `Npc` with perception (radius-based entity detection), `NpcMemory` ring buffer, `ReasoningStrategy` (Random, Scripted, RuleBased, AiDriven), `NpcAction` (Move, Speak, Interact, Wait, Think), `Perception`/`PerceivedEntity`.
@@ -24,9 +63,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Tracing** — instrumented simulation start/stop/step, world spawn/despawn, NPC tick/action selection, scene spawn_into, replay finish/seek.
 - **Builder APIs** — `SimulationConfig::with_*`, `NpcConfig::with_*`, `SceneEntity::with_*`, `SceneDefinition::new`, `PlayerInfo::new`/`with_host` for ergonomic construction of `#[non_exhaustive]` types.
 - **Benchmark suite** — 8 criterion benchmarks: `world_spawn_100`, `world_query_radius_1000`, `simulation_step`, `simulation_100_ticks`, `npc_tick`, `world_snapshot_500`, `replay_record_100_frames`, `scene_spawn_100`.
-- 153 tests (unit + integration), 0 warnings, all cleanliness checks passing.
+- 319 tests (unit, integration and documentation). `tests/everything.rs` uses scripts, physics, replay, audit and video in one simulation, twice, with the same result.
+
+### Changed
+
+- **deps** — kiran 1.1.0 from its git tag, as it is not on crates.io. bhava 2.1, impetus 1.4, jantu 1.2, libro 0.92, raasta 1.1, toml 1.2 and criterion 0.8. chrono, which is no longer maintained, is only pulled in by the `npc` feature.
+- **engine** — `JoshuaSystem` syncs entities between joshua and kiran, as it said it would. It creates kiran entities for joshua entities that have none. One run is still one tick; the documentation now says so.
+- **engine** — rotations are synced to kiran when they change in joshua.
+- **navigation** — a path ends exactly at the goal, not at the center of its cell.
+- **multiplayer** — the debug output of a session does not show its password.
+- **deps** — impetus is used with its 3D backend, and kavach without its WASM backend, which does not return what a module prints and needs a wasmtime with known vulnerabilities. New: tokio, blake3, ed25519-dalek, getrandom and openh264, for the features that need them.
+- **ci** — the MSRV job uses the minimum version. `rust-toolchain.toml` made it use stable. Lints and tests also run without features.
+- **deny.toml** — a local `cargo deny check` covers optional dependencies, as CI already did. Their licenses are allowed: AGPL-3.0 (kavach, libro), MPL-2.0 and CDLA-Permissive-2.0.
+- **bench-history.csv** — is a CSV file with the time and commit of each run.
+
+### Fixed
+
+#### Determinism
+- **world** — entities were iterated, queried and saved in a random order that differed in every process. They now keep the order in which they were spawned.
+- **simulation** — a loaded simulation started over with the random numbers of seed 0.
+- **npc** — with bhava 2.1, the wall clock would have decided how emotions fade.
+- Numbers could change by a rounding error each time they were loaded from JSON.
+- Properties and metadata were saved in random order.
+
+#### Simulation and world
+- **simulation** — `max_ticks` of 0 ran one tick, and `run_to_completion` left the simulation running.
+- **simulation** — an invalid configuration was accepted when loading.
+- **simulation** — rounding errors added up in `sim_time`.
+- **simulation** — `SimulationMetrics::npc_count` counted inactive NPCs.
+- **world** — `query_radius_indexed` returned outdated results after a move through `get_mut` or `entities_mut`, and wrong ones far from the origin.
+- **world** — a negative radius worked like a positive one.
+- **world** — `move_entity` accepted NaN.
+- **replay** — recordings that do not start at tick 1 returned the wrong frames.
+- **scene** — a scene with an unknown template left the entities before the mistake in the world.
+
+#### NPCs
+- **npc** — emotions never faded.
+- **npc** — mood contagion affected the wrong NPCs if one of them had no entity.
+- **npc** — of several rules with the same priority, the last one won instead of the first.
+- **npc** — a memory with a capacity of 0 kept one entry.
+- **creature** — a threat calmed down a creature whose fear was above 0.8.
+- **creature** — `set_drive` ignored instincts that the creature did not have yet.
+- **navigation** — positions up to one cell outside of the lower edges, and NaN, counted as inside the grid.
+
+#### Integration
+- **engine** — `from_kiran_scene` lost positions, tags, prefabs and child entities. `to_kiran_scene` lost the entity kind.
+- **engine** — syncing positions back from kiran rounded those that kiran had not changed.
+- **engine** — mapping an entity again left the old mapping behind.
+- **logging** — `try_init` panicked if there already was a `tracing` subscriber.
 
 ### Performance
+
+Before and after the audit, both with Rust 1.101. The fastest of many single runs, as the machine was busy:
+
+| | Before | After | |
+|---|---|---|---|
+| Spawn 1000 entities | 489 µs | 78.6 µs | −84% |
+| Despawn 1000 entities | 67.2 µs | 79.6 µs | +18% |
+| `query_radius`, 1000 entities | 3.28 µs | 2.79 µs | −15% |
+| `query_radius`, 10,000 entities | 40.6 µs | 25.8 µs | −36% |
+| `query_radius_indexed`, 1000 entities | 7.05 µs | 3.77 µs | −47% |
+| `query_radius_indexed`, 10,000 entities | 5.17 µs | 3.28 µs | −36% |
+| Spawn a scene of 100 entities | 19.6 µs | 16.8 µs | −14% |
+| `World::snapshot`, 1000 entities | 36.3 µs | 31.4 µs | −13% |
+| `Npc::tick`, 50 entities nearby | 15.4 µs | 15.2 µs | −1% |
+
+Despawning got slower because it keeps the order of the other entities.
+
+The new integrations, on the same busy machine:
+
+- `physics_step_100_bodies`: 0.88 ms, including the sync in both directions
+- `audit_1000_frames`: 1.6 ms, so 1.6 µs per frame
+- `video_frame_720p`: 18 ms, to draw and encode it
+- `script_call`: 10.6 ms, most of which is starting the sandbox
+
+Earlier numbers, from another run:
 
 - `simulation_step`: ~12 ns/tick
 - `world_query_radius` (1000 entities): ~5 µs

@@ -26,6 +26,22 @@ pub enum JoshuaError {
     #[error("replay error: {0}")]
     ReplayError(String),
 
+    /// Audit trail error: it is broken, or does not match what it is compared with.
+    #[error("audit error: {0}")]
+    AuditError(String),
+
+    /// Video error.
+    #[error("media error: {0}")]
+    MediaError(String),
+
+    /// Network error: a connection failed or was closed, or a message cannot be sent.
+    #[error("network error: {0}")]
+    NetworkError(String),
+
+    /// Security error: a policy is not valid, or a log was changed.
+    #[error("security error: {0}")]
+    SecurityError(String),
+
     /// I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),

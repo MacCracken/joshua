@@ -4,14 +4,14 @@
 //! properties, and NPC configurations. Scenes can be loaded from TOML files or
 //! constructed programmatically.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use tracing::{debug, instrument};
 
 use crate::error::{JoshuaError, Result};
-use crate::npc::{NpcConfig, NpcId, ReasoningStrategy};
-use crate::world::{Entity, EntityKind, World};
+use crate::npc::{Npc, NpcConfig, ReasoningStrategy};
+use crate::world::{Entity, EntityId, EntityKind, World};
 
 // ---------------------------------------------------------------------------
 // SceneEntity
@@ -23,7 +23,7 @@ use crate::world::{Entity, EntityKind, World};
 pub struct SceneEntity {
     /// Entity name.
     pub name: String,
-    /// Entity kind.
+    /// Entity kind. If the entity has a template, that decides the kind instead.
     pub kind: EntityKind,
     /// Position in world space.
     #[serde(default)]
@@ -38,7 +38,7 @@ pub struct SceneEntity {
     #[serde(default)]
     pub tags: Vec<String>,
     /// Arbitrary key-value properties.
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::serde_util::sorted_map")]
     pub properties: HashMap<String, serde_json::Value>,
     /// Optional NPC configuration (only for NPC entities).
     #[serde(default)]
@@ -73,6 +73,27 @@ pub struct SceneNpcConfig {
     pub strategy: ReasoningStrategy,
 }
 
+impl SceneNpcConfig {
+    /// Create a config with the given personality prompt and the same defaults as in a
+    /// scene file.
+    #[must_use]
+    pub fn new(personality_prompt: impl Into<String>) -> Self {
+        Self {
+            personality_prompt: personality_prompt.into(),
+            perception_radius: default_perception_radius(),
+            memory_capacity: default_memory_capacity(),
+            strategy: default_strategy(),
+        }
+    }
+
+    /// Set the reasoning strategy.
+    #[must_use]
+    pub fn with_strategy(mut self, strategy: ReasoningStrategy) -> Self {
+        self.strategy = strategy;
+        self
+    }
+}
+
 fn default_perception_radius() -> f64 {
     50.0
 }
@@ -101,11 +122,32 @@ pub struct EntityTemplate {
     #[serde(default)]
     pub tags: Vec<String>,
     /// Default properties.
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::serde_util::sorted_map")]
     pub properties: HashMap<String, serde_json::Value>,
     /// Default NPC config (if this is an NPC template).
     #[serde(default)]
     pub npc: Option<SceneNpcConfig>,
+}
+
+impl EntityTemplate {
+    /// Create a template with the given name and kind, and nothing else.
+    #[must_use]
+    pub fn new(name: impl Into<String>, kind: EntityKind) -> Self {
+        Self {
+            name: name.into(),
+            kind,
+            tags: Vec::new(),
+            properties: HashMap::new(),
+            npc: None,
+        }
+    }
+
+    /// Set the default NPC config.
+    #[must_use]
+    pub fn with_npc(mut self, npc: SceneNpcConfig) -> Self {
+        self.npc = Some(npc);
+        self
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +163,8 @@ pub struct SceneDefinition {
     /// Scene description.
     #[serde(default)]
     pub description: String,
-    /// RNG seed for this scene (overrides simulation config if set).
+    /// RNG seed for this scene. Overrides the simulation config in
+    /// [`Simulation::load_scene`](crate::simulation::Simulation::load_scene).
     #[serde(default)]
     pub seed: Option<u64>,
     /// Entity templates (prefabs).
@@ -153,6 +196,13 @@ impl SceneEntity {
     #[must_use]
     pub fn with_position(mut self, position: [f64; 3]) -> Self {
         self.position = position;
+        self
+    }
+
+    /// Set the NPC config.
+    #[must_use]
+    pub fn with_npc(mut self, npc: SceneNpcConfig) -> Self {
+        self.npc = Some(npc);
         self
     }
 
@@ -195,79 +245,153 @@ impl SceneDefinition {
         self.templates.iter().find(|t| t.name == name)
     }
 
+    /// Check for mistakes that would make the scene spawn wrong or not at all.
+    ///
+    /// Returns an error if two templates have the same name, an entity refers to a template
+    /// that does not exist, a position or rotation is not finite, or a perception radius is
+    /// negative or NaN.
+    pub fn validate(&self) -> Result<()> {
+        let error = |message: String| {
+            Err(JoshuaError::InvalidParameter(format!(
+                "scene '{}': {message}",
+                self.name
+            )))
+        };
+        let bad_radius = |npc: &Option<SceneNpcConfig>| {
+            npc.as_ref()
+                .is_some_and(|n| n.perception_radius.is_nan() || n.perception_radius < 0.0)
+        };
+
+        let mut templates = HashSet::new();
+        for template in &self.templates {
+            if !templates.insert(template.name.as_str()) {
+                return error(format!("there are two templates '{}'", template.name));
+            }
+            if bad_radius(&template.npc) {
+                return error(format!(
+                    "template '{}' has a bad perception radius",
+                    template.name
+                ));
+            }
+        }
+        for entity in &self.entities {
+            if let Some(name) = &entity.template
+                && !templates.contains(name.as_str())
+            {
+                return error(format!(
+                    "template '{name}' of entity '{}' not found",
+                    entity.name
+                ));
+            }
+            let mut numbers = entity.position.iter().chain(&entity.rotation);
+            if !numbers.all(|v| v.is_finite()) {
+                return error(format!(
+                    "position or rotation of entity '{}' is not finite",
+                    entity.name
+                ));
+            }
+            if bad_radius(&entity.npc) {
+                return error(format!(
+                    "entity '{}' has a bad perception radius",
+                    entity.name
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Apply the template of an entity, and split off its NPC configuration.
+    pub(crate) fn resolve(
+        &self,
+        definition: &SceneEntity,
+    ) -> Result<(Entity, Option<(NpcConfig, ReasoningStrategy)>)> {
+        let template = match &definition.template {
+            Some(name) => Some(self.find_template(name).ok_or_else(|| {
+                JoshuaError::InvalidParameter(format!("template '{name}' not found"))
+            })?),
+            None => None,
+        };
+
+        let kind = template.map_or(&definition.kind, |t| &t.kind);
+        let mut entity = Entity::new(definition.name.clone(), kind.clone());
+        entity.position = definition.position;
+        entity.rotation = definition.rotation;
+        entity.active = definition.active;
+
+        // Template first: the entity's own tags come last, and its properties win.
+        if let Some(template) = template {
+            entity.tags.clone_from(&template.tags);
+            entity.properties.clone_from(&template.properties);
+        }
+        entity.tags.extend(definition.tags.iter().cloned());
+        entity.properties.extend(
+            definition
+                .properties
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+
+        let npc = definition
+            .npc
+            .as_ref()
+            .or_else(|| template?.npc.as_ref())
+            .map(|npc| {
+                let config = NpcConfig::new(definition.name.clone())
+                    .with_personality(npc.personality_prompt.clone())
+                    .with_perception_radius(npc.perception_radius)
+                    .with_memory_capacity(npc.memory_capacity);
+                (config, npc.strategy.clone())
+            });
+        Ok((entity, npc))
+    }
+
     /// Spawn all entities from this scene into a world.
     ///
     /// Returns a list of `(EntityId, Option<NpcConfig>)` for each spawned entity.
-    /// Entities referencing a template inherit the template's defaults.
+    /// Entities referencing a template inherit the template's defaults. The reasoning
+    /// strategies are not part of the result: use [`spawn_npcs`](Self::spawn_npcs) or
+    /// [`Simulation::load_scene`](crate::simulation::Simulation::load_scene) for scenes
+    /// with NPCs.
+    ///
+    /// Returns an error, and spawns nothing, if the scene is not [valid](Self::validate).
     #[instrument(skip(self, world), fields(scene = %self.name, entity_count = self.entities.len()))]
-    pub fn spawn_into(
+    pub fn spawn_into(&self, world: &mut World) -> Result<Vec<(EntityId, Option<NpcConfig>)>> {
+        let mut spawned = Vec::with_capacity(self.entities.len());
+        self.spawn_each(world, |id, npc| {
+            spawned.push((id, npc.map(|(config, _)| config)));
+        })?;
+        Ok(spawned)
+    }
+
+    /// Spawn all entities from this scene into a world, and create the NPCs.
+    ///
+    /// Returns an [`Npc`] with the scene's reasoning strategy for each entity with an NPC
+    /// configuration, in the order of the scene.
+    ///
+    /// Returns an error, and spawns nothing, if the scene is not [valid](Self::validate).
+    pub fn spawn_npcs(&self, world: &mut World) -> Result<Vec<Npc>> {
+        let mut npcs = Vec::new();
+        self.spawn_each(world, |id, npc| {
+            if let Some((config, strategy)) = npc {
+                npcs.push(Npc::new(config, id, strategy));
+            }
+        })?;
+        Ok(npcs)
+    }
+
+    fn spawn_each(
         &self,
         world: &mut World,
-    ) -> Result<Vec<(crate::world::EntityId, Option<NpcConfig>)>> {
-        debug!("spawning scene into world");
-        let mut results = Vec::with_capacity(self.entities.len());
-
-        for scene_entity in &self.entities {
-            // Resolve template if specified.
-            let template = if let Some(ref tpl_name) = scene_entity.template {
-                Some(self.find_template(tpl_name).ok_or_else(|| {
-                    JoshuaError::InvalidParameter(format!("template '{tpl_name}' not found"))
-                })?)
-            } else {
-                None
-            };
-
-            let kind = if let Some(tpl) = &template {
-                tpl.kind.clone()
-            } else {
-                scene_entity.kind.clone()
-            };
-
-            let mut entity = Entity::new(scene_entity.name.clone(), kind);
-            entity.position = scene_entity.position;
-            entity.rotation = scene_entity.rotation;
-            entity.active = scene_entity.active;
-
-            // Merge tags: template tags first, then scene entity tags.
-            if let Some(tpl) = &template {
-                entity.tags.extend(tpl.tags.iter().cloned());
-            }
-            entity.tags.extend(scene_entity.tags.iter().cloned());
-
-            // Merge properties: template first, scene entity overrides.
-            if let Some(tpl) = &template {
-                entity
-                    .properties
-                    .extend(tpl.properties.iter().map(|(k, v)| (k.clone(), v.clone())));
-            }
-            entity.properties.extend(
-                scene_entity
-                    .properties
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.clone())),
-            );
-
-            let entity_id = entity.id;
-            world.spawn(entity);
-
-            // Build NPC config if present (scene entity overrides template).
-            let npc_cfg_source = scene_entity
-                .npc
-                .as_ref()
-                .or(template.and_then(|t| t.npc.as_ref()));
-
-            let npc_config = npc_cfg_source.map(|npc| NpcConfig {
-                id: NpcId::new(),
-                name: scene_entity.name.clone(),
-                personality_prompt: npc.personality_prompt.clone(),
-                perception_radius: npc.perception_radius,
-                memory_capacity: npc.memory_capacity,
-            });
-
-            results.push((entity_id, npc_config));
+        mut spawned: impl FnMut(EntityId, Option<(NpcConfig, ReasoningStrategy)>),
+    ) -> Result<()> {
+        self.validate()?;
+        debug!(scene = %self.name, "spawning scene into world");
+        world.reserve(self.entities.len());
+        for definition in &self.entities {
+            let (entity, npc) = self.resolve(definition)?;
+            spawned(world.spawn(entity), npc);
         }
-
-        Ok(results)
+        Ok(())
     }
 }
 
@@ -533,5 +657,76 @@ template = "guard_template"
         };
         let json = serde_json::to_string(&cfg).unwrap();
         let _back: SceneNpcConfig = serde_json::from_str(&json).unwrap();
+    }
+
+    #[test]
+    fn spawn_npcs_keeps_the_strategy() {
+        let script = ReasoningStrategy::Scripted {
+            actions: vec![crate::npc::NpcAction::Think],
+        };
+        let mut scene = SceneDefinition::new("s");
+        scene.templates.push(
+            EntityTemplate::new("guard", EntityKind::Npc)
+                .with_npc(SceneNpcConfig::new("Guard.").with_strategy(script)),
+        );
+        scene.entities = vec![
+            SceneEntity::new("chair", EntityKind::Prop),
+            SceneEntity::new("from_template", EntityKind::Npc).with_template("guard"),
+            SceneEntity::new("own", EntityKind::Npc)
+                .with_template("guard")
+                .with_npc(SceneNpcConfig::new("Own.")),
+        ];
+        let mut world = World::new();
+        let npcs = scene.spawn_npcs(&mut world).unwrap();
+        assert_eq!(world.entity_count(), 3);
+        assert_eq!(npcs.len(), 2);
+        assert!(matches!(
+            npcs[0].strategy,
+            ReasoningStrategy::Scripted { .. }
+        ));
+        assert!(matches!(npcs[1].strategy, ReasoningStrategy::Random));
+        assert_eq!(world.get(npcs[1].entity_id).unwrap().name, "own");
+        assert_eq!(npcs[1].config.personality_prompt, "Own.");
+    }
+
+    #[test]
+    fn validate_finds_mistakes() {
+        let valid = SceneDefinition::new("s");
+        assert!(valid.validate().is_ok());
+
+        let mut scene = valid.clone();
+        scene.templates = vec![
+            EntityTemplate::new("t", EntityKind::Prop),
+            EntityTemplate::new("t", EntityKind::Npc),
+        ];
+        let message = scene.validate().unwrap_err().to_string();
+        assert!(message.contains("two templates 't'"), "{message}");
+
+        for radius in [-1.0, f64::NAN] {
+            let mut npc = SceneNpcConfig::new("");
+            npc.perception_radius = radius;
+            let mut scene = valid.clone();
+            scene.entities = vec![SceneEntity::new("e", EntityKind::Npc).with_npc(npc.clone())];
+            assert!(scene.validate().is_err());
+            let mut scene = valid.clone();
+            scene.templates = vec![EntityTemplate::new("t", EntityKind::Npc).with_npc(npc)];
+            assert!(scene.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn properties_of_the_entity_win() {
+        let mut template = EntityTemplate::new("t", EntityKind::Prop);
+        template.properties.insert("a".into(), 1.into());
+        template.properties.insert("b".into(), 1.into());
+        let mut entity = SceneEntity::new("e", EntityKind::Prop).with_template("t");
+        entity.properties.insert("b".into(), 2.into());
+        let mut scene = SceneDefinition::new("s");
+        scene.templates.push(template);
+        scene.entities.push(entity);
+        let mut world = World::new();
+        let id = scene.spawn_into(&mut world).unwrap()[0].0;
+        let properties = &world.get(id).unwrap().properties;
+        assert_eq!((&properties["a"], &properties["b"]), (&1.into(), &2.into()));
     }
 }

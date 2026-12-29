@@ -4,12 +4,9 @@
 //! kiran's ECS, rendering, and input systems. The `engine` feature enables
 //! the concrete kiran integration via [`KiranBridge`].
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
-use tracing::{debug, trace, warn};
 
-use crate::error::{JoshuaError, Result};
+use crate::error::Result;
 use crate::world::EntityId;
 
 // ---------------------------------------------------------------------------
@@ -89,6 +86,18 @@ pub struct EngineEntityMapping {
     pub render_hint: Option<RenderHint>,
 }
 
+impl EngineEntityMapping {
+    /// Create a mapping without a render hint.
+    #[must_use]
+    pub fn new(joshua_id: EntityId, engine_entity: u64) -> Self {
+        Self {
+            joshua_id,
+            engine_entity,
+            render_hint: None,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // EngineBridge trait
 // ---------------------------------------------------------------------------
@@ -121,14 +130,25 @@ pub trait EngineBridge {
 
 #[cfg(feature = "engine")]
 mod kiran_bridge {
+    use std::collections::{HashMap, HashSet};
+
+    use hisab::{Quat, Vec3};
+    use kiran::scene::{EntityDef, Name, PrefabDef, Tags, Transform};
+    use tracing::{debug, trace, warn};
+
     use super::*;
-    use hisab::Vec3;
+    use crate::error::JoshuaError;
+    use crate::scene::{EntityTemplate, SceneDefinition, SceneEntity};
+    use crate::simulation::SimulationState;
+    use crate::world::{Entity, EntityKind, World};
 
     /// Bidirectional entity mapping between joshua and kiran.
     #[derive(Debug, Clone, Default)]
     pub struct EntityMap {
         joshua_to_kiran: HashMap<EntityId, kiran::Entity>,
         kiran_to_joshua: HashMap<kiran::Entity, EntityId>,
+        /// The rotation that joshua last gave to the kiran entity.
+        rotations: HashMap<EntityId, Quat>,
     }
 
     impl EntityMap {
@@ -139,15 +159,26 @@ mod kiran_bridge {
         }
 
         /// Insert a bidirectional mapping.
+        ///
+        /// Replaces the mappings that either of the two entities had before.
         pub fn insert(&mut self, joshua_id: EntityId, kiran_entity: kiran::Entity) {
-            self.joshua_to_kiran.insert(joshua_id, kiran_entity);
-            self.kiran_to_joshua.insert(kiran_entity, joshua_id);
+            if let Some(old) = self.joshua_to_kiran.insert(joshua_id, kiran_entity) {
+                self.kiran_to_joshua.remove(&old);
+                self.rotations.remove(&joshua_id);
+            }
+            if let Some(old) = self.kiran_to_joshua.insert(kiran_entity, joshua_id)
+                && old != joshua_id
+            {
+                self.joshua_to_kiran.remove(&old);
+                self.rotations.remove(&old);
+            }
         }
 
         /// Remove a mapping by joshua ID.
         pub fn remove_by_joshua(&mut self, joshua_id: EntityId) -> Option<kiran::Entity> {
             if let Some(ke) = self.joshua_to_kiran.remove(&joshua_id) {
                 self.kiran_to_joshua.remove(&ke);
+                self.rotations.remove(&joshua_id);
                 Some(ke)
             } else {
                 None
@@ -234,74 +265,157 @@ mod kiran_bridge {
 
         /// Sync all entities from a joshua world into kiran.
         ///
-        /// Creates new kiran entities for unmapped joshua entities, updates
-        /// positions for existing ones, and removes kiran entities whose
-        /// joshua counterparts no longer exist.
-        pub fn sync_world(&mut self, joshua_world: &crate::world::World) -> Result<()> {
-            // Collect current joshua entity IDs.
-            let joshua_ids: std::collections::HashSet<EntityId> =
-                joshua_world.entities().map(|e| e.id).collect();
-
-            // Remove kiran entities for despawned joshua entities.
-            let stale: Vec<EntityId> = self
-                .entity_map
-                .joshua_to_kiran
-                .keys()
-                .filter(|id| !joshua_ids.contains(id))
-                .copied()
-                .collect();
-
-            for id in stale {
-                self.remove_entity(id)?;
-            }
-
-            // Sync each joshua entity.
+        /// Creates new kiran entities for unmapped joshua entities, updates existing ones,
+        /// and removes kiran entities whose joshua counterparts no longer exist.
+        pub fn sync_world(&mut self, joshua_world: &World) -> Result<()> {
+            remove_stale(&mut self.kiran_world, &mut self.entity_map, joshua_world)?;
             for entity in joshua_world.entities() {
-                self.sync_entity(entity, None)?;
+                push_entity(&mut self.kiran_world, &mut self.entity_map, entity)?;
             }
-
             Ok(())
         }
 
         /// Sync positions from kiran back to joshua.
         ///
-        /// Reads Transform components from kiran entities and writes the
-        /// positions back to the corresponding joshua entities.
-        pub fn sync_positions_to_joshua(
-            &self,
-            joshua_world: &mut crate::world::World,
-        ) -> Result<()> {
-            let transforms: Vec<(kiran::Entity, kiran::scene::Transform)> = self
-                .kiran_world
-                .query::<kiran::scene::Transform>()
-                .into_iter()
-                .map(|(e, t)| (e, t.clone()))
-                .collect();
-
-            for (kiran_entity, transform) in transforms {
-                if let Some(joshua_id) = self.entity_map.get_joshua(kiran_entity)
-                    && let Some(joshua_entity) = joshua_world.get_mut(joshua_id)
-                {
-                    joshua_entity.position = [
-                        f64::from(transform.position.x),
-                        f64::from(transform.position.y),
-                        f64::from(transform.position.z),
-                    ];
-                    trace!(
-                        joshua_id = %joshua_id,
-                        pos = ?joshua_entity.position,
-                        "synced position from kiran"
-                    );
-                }
+        /// Kiran's positions have less precision. A joshua position is only overwritten if
+        /// kiran's is a different one, not if it is the same one rounded. Positions that are
+        /// not finite are skipped.
+        pub fn sync_positions_to_joshua(&self, joshua_world: &mut World) -> Result<()> {
+            for (joshua_id, position) in mapped_positions(&self.kiran_world, &self.entity_map) {
+                pull_position(joshua_world, joshua_id, position);
             }
             Ok(())
         }
+    }
 
-        /// Convert a joshua position `[f64; 3]` to a kiran `Vec3` (f32).
-        #[must_use]
-        fn to_kiran_pos(pos: &[f64; 3]) -> Vec3 {
-            Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32)
+    /// The positions of all mapped kiran entities.
+    fn mapped_positions<'a>(
+        kiran_world: &'a kiran::World,
+        entity_map: &'a EntityMap,
+    ) -> impl Iterator<Item = (EntityId, Vec3)> + 'a {
+        kiran_world
+            .query::<Transform>()
+            .into_iter()
+            .filter_map(|(ke, transform)| Some((entity_map.get_joshua(ke)?, transform.position)))
+    }
+
+    /// Move a joshua entity to where kiran has it.
+    fn pull_position(joshua_world: &mut World, joshua_id: EntityId, position: Vec3) {
+        let Some(current) = joshua_world.get(joshua_id).map(Entity::position_vec) else {
+            return;
+        };
+        if current.as_vec3() == position {
+            return;
         }
+        match joshua_world.move_entity(joshua_id, position.as_dvec3()) {
+            Ok(()) => trace!(%joshua_id, %position, "synced position from kiran"),
+            Err(e) => warn!("position from kiran ignored: {e}"),
+        }
+    }
+
+    /// Remove kiran entities for despawned joshua entities.
+    fn remove_stale(
+        kiran_world: &mut kiran::World,
+        entity_map: &mut EntityMap,
+        joshua_world: &World,
+    ) -> Result<()> {
+        let stale: Vec<EntityId> = entity_map
+            .joshua_to_kiran
+            .keys()
+            .filter(|id| joshua_world.get(**id).is_none())
+            .copied()
+            .collect();
+        for id in stale {
+            remove_entity(kiran_world, entity_map, id)?;
+        }
+        Ok(())
+    }
+
+    fn remove_entity(
+        kiran_world: &mut kiran::World,
+        entity_map: &mut EntityMap,
+        joshua_id: EntityId,
+    ) -> Result<()> {
+        if let Some(ke) = entity_map.remove_by_joshua(joshua_id) {
+            if kiran_world.is_alive(ke) {
+                kiran_world
+                    .despawn(ke)
+                    .map_err(|e| JoshuaError::SimulationError(format!("kiran despawn: {e}")))?;
+            }
+            debug!(%joshua_id, kiran_id = ke.id(), "removed kiran entity");
+        }
+        Ok(())
+    }
+
+    /// The kiran rotation for a joshua entity: roll first, then pitch, then yaw.
+    fn kiran_rotation(entity: &Entity) -> Quat {
+        let [pitch, yaw, roll] = entity.rotation.map(|angle| angle as f32);
+        let rotation = hisab::transforms::quat_from_euler(pitch, yaw, roll, hisab::EulerOrder::YXZ);
+        if rotation.is_finite() {
+            rotation
+        } else {
+            Quat::IDENTITY
+        }
+    }
+
+    /// Create or update the kiran entity for a joshua entity.
+    fn push_entity(
+        kiran_world: &mut kiran::World,
+        entity_map: &mut EntityMap,
+        entity: &Entity,
+    ) -> Result<()> {
+        let error = |e| JoshuaError::SimulationError(format!("kiran insert component: {e}"));
+        let position = entity.position_vec().as_vec3();
+        let rotation = kiran_rotation(entity);
+
+        let existing = entity_map.get_kiran(entity.id);
+        let ke = match existing.filter(|ke| kiran_world.is_alive(*ke)) {
+            Some(ke) => ke,
+            None => {
+                if let Some(dead) = existing {
+                    warn!(joshua_id = %entity.id, kiran_id = dead.id(), "kiran entity is dead, re-creating");
+                }
+                let ke = kiran_world.spawn();
+                entity_map.insert(entity.id, ke);
+                debug!(joshua_id = %entity.id, kiran_id = ke.id(), name = %entity.name, "spawned kiran entity");
+                ke
+            }
+        };
+
+        // Keep the scale: joshua has none. Keep the rotation as well, unless joshua has changed
+        // it: it is not synced back, so what kiran did to it would be lost.
+        let turned = entity_map
+            .rotations
+            .insert(entity.id, rotation)
+            .unwrap_or(Quat::IDENTITY)
+            != rotation;
+        match kiran_world.get_component_mut::<Transform>(ke) {
+            Some(transform) => {
+                transform.position = position;
+                if turned {
+                    transform.rotation = rotation;
+                }
+            }
+            None => kiran_world
+                .insert_component(
+                    ke,
+                    Transform::from_position(position).with_rotation(rotation),
+                )
+                .map_err(error)?,
+        }
+        match kiran_world.get_component_mut::<Name>(ke) {
+            Some(name) => name.0.clone_from(&entity.name),
+            None => kiran_world
+                .insert_component(ke, Name(entity.name.clone()))
+                .map_err(error)?,
+        }
+        match kiran_world.get_component_mut::<Tags>(ke) {
+            Some(tags) => tags.0.clone_from(&entity.tags),
+            None => kiran_world
+                .insert_component(ke, Tags(entity.tags.clone()))
+                .map_err(error)?,
+        }
+        Ok(())
     }
 
     impl Default for KiranBridge {
@@ -313,87 +427,14 @@ mod kiran_bridge {
     impl EngineBridge for KiranBridge {
         fn sync_entity(
             &mut self,
-            entity: &crate::world::Entity,
+            entity: &Entity,
             _render_hint: Option<&RenderHint>,
         ) -> Result<()> {
-            let kiran_pos = Self::to_kiran_pos(&entity.position);
-            let transform = kiran::scene::Transform::from_position(kiran_pos);
-
-            if let Some(ke) = self.entity_map.get_kiran(entity.id) {
-                // Update existing kiran entity.
-                if !self.kiran_world.is_alive(ke) {
-                    warn!(
-                        joshua_id = %entity.id,
-                        kiran_id = ke.id(),
-                        "kiran entity is dead, re-creating"
-                    );
-                    self.entity_map.remove_by_joshua(entity.id);
-                    // Fall through to create below.
-                } else {
-                    // Update transform.
-                    if let Some(t) = self
-                        .kiran_world
-                        .get_component_mut::<kiran::scene::Transform>(ke)
-                    {
-                        t.position = kiran_pos;
-                    }
-                    // Update name.
-                    if let Some(n) = self.kiran_world.get_component_mut::<kiran::scene::Name>(ke) {
-                        n.0.clone_from(&entity.name);
-                    }
-                    // Update tags.
-                    if let Some(tags) = self.kiran_world.get_component_mut::<kiran::scene::Tags>(ke)
-                    {
-                        tags.0.clone_from(&entity.tags);
-                    }
-                    trace!(
-                        joshua_id = %entity.id,
-                        kiran_id = ke.id(),
-                        "updated kiran entity"
-                    );
-                    return Ok(());
-                }
-            }
-
-            // Create new kiran entity.
-            let ke = self.kiran_world.spawn();
-            self.kiran_world
-                .insert_component(ke, transform)
-                .map_err(|e| {
-                    JoshuaError::SimulationError(format!("kiran insert transform: {e}"))
-                })?;
-            self.kiran_world
-                .insert_component(ke, kiran::scene::Name(entity.name.clone()))
-                .map_err(|e| JoshuaError::SimulationError(format!("kiran insert name: {e}")))?;
-            self.kiran_world
-                .insert_component(ke, kiran::scene::Tags(entity.tags.clone()))
-                .map_err(|e| JoshuaError::SimulationError(format!("kiran insert tags: {e}")))?;
-
-            self.entity_map.insert(entity.id, ke);
-            debug!(
-                joshua_id = %entity.id,
-                kiran_id = ke.id(),
-                name = %entity.name,
-                "spawned kiran entity"
-            );
-
-            Ok(())
+            push_entity(&mut self.kiran_world, &mut self.entity_map, entity)
         }
 
         fn remove_entity(&mut self, entity_id: EntityId) -> Result<()> {
-            if let Some(ke) = self.entity_map.remove_by_joshua(entity_id) {
-                if self.kiran_world.is_alive(ke) {
-                    self.kiran_world
-                        .despawn(ke)
-                        .map_err(|e| JoshuaError::SimulationError(format!("kiran despawn: {e}")))?;
-                }
-                debug!(
-                    joshua_id = %entity_id,
-                    kiran_id = ke.id(),
-                    "removed kiran entity"
-                );
-            }
-            Ok(())
+            remove_entity(&mut self.kiran_world, &mut self.entity_map, entity_id)
         }
 
         fn process_frame(&mut self) -> Result<()> {
@@ -408,14 +449,24 @@ mod kiran_bridge {
 
     /// A kiran [`System`](kiran::System) that steps the joshua simulation.
     ///
-    /// On each run, it:
-    /// 1. Reads the kiran `GameClock` resource for dt
-    /// 2. Steps the joshua simulation
-    /// 3. Syncs entity positions between joshua and kiran worlds
+    /// On each run while the simulation is running, it:
+    /// 1. Moves joshua entities whose kiran entity was moved since the last run
+    /// 2. Steps the joshua simulation by one tick
+    /// 3. Creates, updates and removes kiran entities to match the joshua world
     ///
-    /// The simulation and bridge are stored as kiran resources.
+    /// If both sides moved an entity, kiran's position wins. Rotations only go from joshua to
+    /// kiran, when they change in joshua.
+    ///
+    /// One run is one tick, whatever the frame time. For a steady pace, run the scheduler
+    /// from a fixed-timestep loop (`while clock.consume_fixed()`) at the tick rate of the
+    /// simulation.
+    ///
+    /// The simulation and entity map are stored as kiran resources, see
+    /// [`install`](Self::install).
     pub struct JoshuaSystem {
         name: String,
+        /// Where each entity was after the last run, to tell which side has moved it.
+        synced: HashMap<EntityId, Vec3>,
     }
 
     impl JoshuaSystem {
@@ -424,6 +475,7 @@ mod kiran_bridge {
         pub fn new() -> Self {
             Self {
                 name: "joshua_simulation".into(),
+                synced: HashMap::new(),
             }
         }
 
@@ -458,38 +510,76 @@ mod kiran_bridge {
         pub entity_map: EntityMap,
     }
 
+    impl JoshuaSystem {
+        /// Make the kiran entities match the joshua world.
+        fn push_world(
+            &mut self,
+            kiran_world: &mut kiran::World,
+            entity_map: &mut EntityMap,
+            joshua_world: &World,
+        ) -> Result<()> {
+            remove_stale(kiran_world, entity_map, joshua_world)?;
+            self.synced.clear();
+            for entity in joshua_world.entities() {
+                push_entity(kiran_world, entity_map, entity)?;
+                self.synced
+                    .insert(entity.id, entity.position_vec().as_vec3());
+            }
+            Ok(())
+        }
+    }
+
     impl kiran::System for JoshuaSystem {
         fn run(&mut self, world: &mut kiran::World) {
-            // Read clock dt.
-            let dt = world
-                .get_resource::<kiran::GameClock>()
-                .map(|c| c.delta)
-                .unwrap_or(1.0 / 60.0);
-
-            // Step the simulation if running.
-            let step_result = {
-                let Some(sim_res) = world.get_resource_mut::<JoshuaSimulationResource>() else {
-                    return;
-                };
-                let sim = &mut sim_res.simulation;
-                if sim.state() != crate::simulation::SimulationState::Running {
-                    return;
-                }
-                sim.step()
+            // Take the joshua world and the map out of the resources while they are in use:
+            // the kiran world cannot be changed as long as something in it is borrowed.
+            let Some(res) = world.get_resource_mut::<JoshuaSimulationResource>() else {
+                return;
             };
+            if res.simulation.state() != SimulationState::Running {
+                return;
+            }
+            let mut joshua_world = std::mem::take(res.simulation.world_mut());
+            let mut entity_map = world
+                .get_resource_mut::<JoshuaBridgeMapResource>()
+                .map(|res| std::mem::take(&mut res.entity_map));
 
-            match step_result {
-                Ok(result) => {
-                    trace!(
+            if let Some(map) = &entity_map {
+                for (id, position) in mapped_positions(world, map) {
+                    // Without an entry, the entity was mapped by hand and not synced yet.
+                    // There is no telling who moved it: joshua's position counts.
+                    if self.synced.get(&id).is_some_and(|last| *last != position) {
+                        pull_position(&mut joshua_world, id, position);
+                    }
+                }
+            }
+
+            if let Some(res) = world.get_resource_mut::<JoshuaSimulationResource>() {
+                std::mem::swap(res.simulation.world_mut(), &mut joshua_world);
+                match res.simulation.step() {
+                    Ok(result) => trace!(
                         tick = result.tick,
                         sim_time = result.sim_time,
-                        dt,
                         "joshua tick via kiran system"
-                    );
+                    ),
+                    Err(e) => warn!("joshua simulation step failed: {e}"),
                 }
-                Err(e) => {
-                    warn!("joshua simulation step failed: {e}");
-                }
+                std::mem::swap(res.simulation.world_mut(), &mut joshua_world);
+            }
+
+            if let Some(map) = &mut entity_map
+                && let Err(e) = self.push_world(world, map, &joshua_world)
+            {
+                warn!("sync from joshua to kiran failed: {e}");
+            }
+
+            if let Some(res) = world.get_resource_mut::<JoshuaSimulationResource>() {
+                *res.simulation.world_mut() = joshua_world;
+            }
+            if let Some(map) = entity_map
+                && let Some(res) = world.get_resource_mut::<JoshuaBridgeMapResource>()
+            {
+                res.entity_map = map;
             }
         }
 
@@ -506,23 +596,53 @@ mod kiran_bridge {
     // Scene conversion
     // -----------------------------------------------------------------------
 
-    /// Convert a joshua [`SceneDefinition`](crate::scene::SceneDefinition) to a
+    /// The tags that stand for an entity kind in a kiran scene, which has no kinds.
+    const KIND_TAGS: [(&str, EntityKind); 4] = [
+        ("npc", EntityKind::Npc),
+        ("player", EntityKind::Player),
+        ("trigger", EntityKind::Trigger),
+        ("projectile", EntityKind::Projectile),
+    ];
+
+    /// Infer a joshua entity kind from kiran tags.
+    fn kind_from_tags(tags: &[String]) -> EntityKind {
+        KIND_TAGS
+            .iter()
+            .find(|(tag, _)| tags.iter().any(|t| t == tag))
+            .map_or(EntityKind::Prop, |(_, kind)| kind.clone())
+    }
+
+    /// Tags with the one for the kind added, so that `kind_from_tags` finds it.
+    fn tags_with_kind(tags: &[String], kind: &EntityKind) -> Vec<String> {
+        let mut tags = tags.to_vec();
+        if kind_from_tags(&tags) != *kind
+            && let Some((tag, _)) = KIND_TAGS.iter().find(|(_, k)| k == kind)
+        {
+            tags.push((*tag).to_owned());
+        }
+        tags
+    }
+
+    /// Convert a joshua [`SceneDefinition`] to a
     /// kiran [`SceneDefinition`](kiran::scene::SceneDefinition).
-    pub fn to_kiran_scene(
-        joshua_scene: &crate::scene::SceneDefinition,
-    ) -> kiran::scene::SceneDefinition {
+    ///
+    /// The entity kind becomes a tag (`npc`, `player`, `trigger` or `projectile`). Custom
+    /// kinds, rotations, the active flag, properties, NPC configurations and the seed are
+    /// lost: kiran's format has no place for them.
+    #[must_use]
+    pub fn to_kiran_scene(joshua_scene: &SceneDefinition) -> kiran::scene::SceneDefinition {
         let entities = joshua_scene
             .entities
             .iter()
-            .map(|se| kiran::scene::EntityDef {
+            .map(|se| EntityDef {
                 name: se.name.clone(),
-                position: [
-                    se.position[0] as f32,
-                    se.position[1] as f32,
-                    se.position[2] as f32,
-                ],
+                position: se.position.map(|v| v as f32),
                 light_intensity: None,
-                tags: se.tags.clone(),
+                // With a template, the kind comes from there.
+                tags: match se.template {
+                    Some(_) => se.tags.clone(),
+                    None => tags_with_kind(&se.tags, &se.kind),
+                },
                 material: None,
                 children: Vec::new(),
                 prefab: se.template.clone(),
@@ -534,11 +654,11 @@ mod kiran_bridge {
         let prefabs = joshua_scene
             .templates
             .iter()
-            .map(|t| kiran::scene::PrefabDef {
+            .map(|t| PrefabDef {
                 name: t.name.clone(),
                 position: [0.0; 3],
                 light_intensity: None,
-                tags: t.tags.clone(),
+                tags: tags_with_kind(&t.tags, &t.kind),
                 material: None,
             })
             .collect();
@@ -552,48 +672,69 @@ mod kiran_bridge {
     }
 
     /// Convert a kiran [`SceneDefinition`](kiran::scene::SceneDefinition) to a
-    /// joshua [`SceneDefinition`](crate::scene::SceneDefinition).
-    pub fn from_kiran_scene(
-        kiran_scene: &kiran::scene::SceneDefinition,
-    ) -> crate::scene::SceneDefinition {
-        let entities = kiran_scene
+    /// joshua [`SceneDefinition`].
+    ///
+    /// The entity kind is inferred from the tags, see [`to_kiran_scene`]. Child entities
+    /// become entities of their own, after their parent and at their world position. Lights,
+    /// materials, sounds and physics bodies are lost: joshua's format has no place for them.
+    #[must_use]
+    pub fn from_kiran_scene(kiran_scene: &kiran::scene::SceneDefinition) -> SceneDefinition {
+        let mut scene = SceneDefinition::new(kiran_scene.name.clone());
+        scene.description.clone_from(&kiran_scene.description);
+
+        let mut names = HashSet::new();
+        for prefab in &kiran_scene.prefabs {
+            // Kiran uses the first one with a name.
+            if names.insert(prefab.name.as_str()) {
+                let mut template =
+                    EntityTemplate::new(prefab.name.clone(), kind_from_tags(&prefab.tags));
+                template.tags.clone_from(&prefab.tags);
+                scene.templates.push(template);
+            }
+        }
+
+        // Not recursive: the nesting depth is up to whoever wrote the scene.
+        let mut pending: Vec<(&EntityDef, [f64; 3])> = kiran_scene
             .entities
             .iter()
-            .map(|ed| crate::scene::SceneEntity::new(ed.name.clone(), infer_kind(ed)))
+            .rev()
+            .map(|def| (def, [0.0; 3]))
             .collect();
+        while let Some((def, origin)) = pending.pop() {
+            let prefab = def
+                .prefab
+                .as_ref()
+                .and_then(|name| kiran_scene.prefabs.iter().find(|p| p.name == *name));
+            // In kiran, the origin counts as "not set" if there is a prefab.
+            let local = match prefab {
+                Some(prefab) if def.position == [0.0; 3] => prefab.position,
+                _ => def.position,
+            };
+            let position = std::array::from_fn(|i| origin[i] + f64::from(local[i]));
 
-        let templates = kiran_scene
-            .prefabs
-            .iter()
-            .map(|pd| crate::scene::EntityTemplate {
-                name: pd.name.clone(),
-                kind: crate::world::EntityKind::Prop,
-                tags: pd.tags.clone(),
-                properties: std::collections::HashMap::new(),
-                npc: None,
-            })
-            .collect();
+            let mut tags = def.tags.clone();
+            let mut template = None;
+            let mut kind = kind_from_tags(&tags);
+            if let Some(prefab) = prefab {
+                let mut merged = prefab.tags.clone();
+                merged.extend(tags.iter().cloned());
+                kind = kind_from_tags(&merged);
+                // A template decides the kind. If the entity's own tags make it something
+                // else, write out what it would have inherited.
+                if kind == kind_from_tags(&prefab.tags) {
+                    template = Some(prefab.name.clone());
+                } else {
+                    tags = merged;
+                }
+            }
 
-        let mut scene = crate::scene::SceneDefinition::new(kiran_scene.name.clone());
-        scene.description = kiran_scene.description.clone();
-        scene.entities = entities;
-        scene.templates = templates;
-        scene
-    }
-
-    /// Infer a joshua EntityKind from a kiran EntityDef's tags.
-    fn infer_kind(def: &kiran::scene::EntityDef) -> crate::world::EntityKind {
-        if def.tags.iter().any(|t| t == "npc") {
-            crate::world::EntityKind::Npc
-        } else if def.tags.iter().any(|t| t == "player") {
-            crate::world::EntityKind::Player
-        } else if def.tags.iter().any(|t| t == "trigger") {
-            crate::world::EntityKind::Trigger
-        } else if def.tags.iter().any(|t| t == "projectile") {
-            crate::world::EntityKind::Projectile
-        } else {
-            crate::world::EntityKind::Prop
+            let mut entity = SceneEntity::new(def.name.clone(), kind).with_position(position);
+            entity.tags = tags;
+            entity.template = template;
+            scene.entities.push(entity);
+            pending.extend(def.children.iter().rev().map(|child| (child, position)));
         }
+        scene
     }
 }
 
@@ -882,5 +1023,103 @@ mod kiran_tests {
             .get_resource::<JoshuaSimulationResource>()
             .unwrap();
         assert_eq!(sim_res.simulation.tick_count(), 3);
+    }
+
+    #[test]
+    fn rotation_is_only_pushed_when_it_changes() {
+        let mut bridge = KiranBridge::new();
+        let mut entity = Entity::new("wheel", EntityKind::Prop);
+        bridge.sync_entity(&entity, None).unwrap();
+        let ke = bridge.entity_map().get_kiran(entity.id).unwrap();
+
+        // Kiran turns it, and joshua moves it.
+        let by_kiran = hisab::Quat::from_rotation_x(1.0);
+        bridge
+            .kiran_world_mut()
+            .get_component_mut::<kiran::scene::Transform>(ke)
+            .unwrap()
+            .rotation = by_kiran;
+        entity.position = [1.0, 0.0, 0.0];
+        bridge.sync_entity(&entity, None).unwrap();
+        let rotation = |bridge: &KiranBridge| {
+            bridge
+                .kiran_world()
+                .get_component::<kiran::scene::Transform>(ke)
+                .unwrap()
+                .rotation
+        };
+        assert_eq!(rotation(&bridge), by_kiran);
+
+        // Joshua turns it.
+        entity.rotation = [0.5, 0.0, 0.0];
+        bridge.sync_entity(&entity, None).unwrap();
+        assert!(rotation(&bridge).angle_between(hisab::Quat::from_rotation_x(0.5)) < 1e-3);
+    }
+
+    #[test]
+    fn system_removes_despawned_and_ignores_nan() {
+        let mut sim = crate::Simulation::with_defaults().unwrap();
+        let gone = sim.spawn(Entity::new("gone", EntityKind::Prop));
+        let stays = sim.spawn(Entity::new("stays", EntityKind::Prop));
+        sim.start().unwrap();
+        let mut world = kiran::World::new();
+        JoshuaSystem::install(&mut world, sim, EntityMap::new());
+        let mut system = JoshuaSystem::new();
+        system.run(&mut world);
+        assert_eq!(world.entity_count(), 2);
+
+        let map = &world
+            .get_resource::<JoshuaBridgeMapResource>()
+            .unwrap()
+            .entity_map;
+        let ke = map.get_kiran(stays).unwrap();
+        world
+            .get_component_mut::<kiran::scene::Transform>(ke)
+            .unwrap()
+            .position = hisab::Vec3::NAN;
+        let res = world
+            .get_resource_mut::<JoshuaSimulationResource>()
+            .unwrap();
+        res.simulation.despawn(gone);
+        system.run(&mut world);
+
+        assert_eq!(world.entity_count(), 1);
+        let res = world.get_resource::<JoshuaSimulationResource>().unwrap();
+        let entity = res.simulation.world().get(stays).unwrap();
+        assert_eq!(entity.position, [0.0; 3]);
+        let transform = world.get_component::<kiran::scene::Transform>(ke).unwrap();
+        assert_eq!(transform.position, hisab::Vec3::ZERO);
+    }
+
+    #[test]
+    fn own_tags_can_override_the_kind_of_a_prefab() {
+        let scene = kiran::scene::load_scene(
+            r#"
+            name = "s"
+            [[prefabs]]
+            name = "human"
+            position = [7.0, 0.0, 0.0]
+            tags = ["warm"]
+            [[entities]]
+            name = "guard"
+            prefab = "human"
+            tags = ["npc"]
+            [[entities]]
+            name = "statue"
+            prefab = "human"
+            "#,
+        )
+        .unwrap();
+        let scene = from_kiran_scene(&scene);
+        scene.validate().unwrap();
+        let mut world = World::new();
+        scene.spawn_into(&mut world).unwrap();
+        let spawned: Vec<_> = world.entities().collect();
+        assert_eq!(spawned[0].kind, EntityKind::Npc);
+        assert_eq!(spawned[1].kind, EntityKind::Prop);
+        for entity in spawned {
+            assert!(entity.has_tag("warm"));
+            assert_eq!(entity.position[0], 7.0);
+        }
     }
 }

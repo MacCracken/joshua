@@ -1,7 +1,13 @@
-//! Multiplayer — session management, player info, messages, and synchronization.
+//! Multiplayer — session management, player info, and messages.
 //!
-//! Core multiplayer types that work without the `majra` networking crate.
-//! The `multiplayer` feature enables the actual network transport via majra.
+//! The types here do not depend on a network. The `multiplayer` feature adds [`GameServer`]
+//! and [`GameClient`], which connect a [`Session`] over TCP with the help of majra.
+
+#[cfg(feature = "multiplayer")]
+mod net;
+
+#[cfg(feature = "multiplayer")]
+pub use net::{GameClient, GameServer, NetConfig, ServerEvent};
 
 use std::collections::HashMap;
 use std::fmt;
@@ -9,12 +15,15 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::error::{JoshuaError, Result};
+use crate::world::WorldSnapshot;
+
 // ---------------------------------------------------------------------------
 // SessionId / PlayerId
 // ---------------------------------------------------------------------------
 
 /// Unique identifier for a multiplayer session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SessionId(pub Uuid);
 
 impl SessionId {
@@ -38,7 +47,7 @@ impl fmt::Display for SessionId {
 }
 
 /// Unique identifier for a player in a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PlayerId(pub Uuid);
 
 impl PlayerId {
@@ -78,7 +87,7 @@ pub struct PlayerInfo {
     /// Whether this player is the session host.
     pub is_host: bool,
     /// Arbitrary metadata.
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::serde_util::sorted_map")]
     pub metadata: HashMap<String, serde_json::Value>,
 }
 
@@ -108,18 +117,45 @@ impl PlayerInfo {
 // ---------------------------------------------------------------------------
 
 /// Configuration for a multiplayer session.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `Debug` does not show the password. Serializing does include it, so that a saved session
+/// stays protected: send [`Session::without_password`] to players.
+#[derive(Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SessionConfig {
     /// Maximum number of players.
     pub max_players: usize,
     /// Whether the session is public (discoverable).
     pub public: bool,
-    /// Session password (empty = no password).
+    /// Session password (empty = no password). Checked by [`Session::join`].
     #[serde(default)]
     pub password: String,
     /// Tick rate for network sync (Hz).
     pub sync_rate_hz: u32,
+}
+
+impl SessionConfig {
+    /// Whether a password is needed to join.
+    #[must_use]
+    pub fn has_password(&self) -> bool {
+        !self.password.is_empty()
+    }
+}
+
+impl fmt::Debug for SessionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let password = if self.has_password() {
+            "<set>"
+        } else {
+            "<none>"
+        };
+        f.debug_struct("SessionConfig")
+            .field("max_players", &self.max_players)
+            .field("public", &self.public)
+            .field("password", &format_args!("{password}"))
+            .field("sync_rate_hz", &self.sync_rate_hz)
+            .finish()
+    }
 }
 
 impl Default for SessionConfig {
@@ -199,6 +235,30 @@ pub enum NetMessage {
     },
 }
 
+impl NetMessage {
+    /// Create a [`StateSync`](Self::StateSync) message with a snapshot of the world.
+    pub fn state_sync(snapshot: &WorldSnapshot) -> Result<Self> {
+        Ok(Self::StateSync {
+            tick: snapshot.tick,
+            data: serde_json::to_value(snapshot)
+                .map_err(|e| JoshuaError::NetworkError(e.to_string()))?,
+        })
+    }
+
+    /// The snapshot in a message from [`state_sync`](Self::state_sync). `None` if it is another
+    /// kind of message.
+    #[must_use]
+    pub fn snapshot(&self) -> Option<Result<WorldSnapshot>> {
+        match self {
+            Self::StateSync { data, .. } => Some(
+                WorldSnapshot::deserialize(data)
+                    .map_err(|e| JoshuaError::NetworkError(e.to_string())),
+            ),
+            _ => None,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
@@ -216,6 +276,7 @@ pub struct Session {
     /// Current state.
     pub state: SessionState,
     /// Connected players.
+    #[serde(serialize_with = "crate::serde_util::sorted_map")]
     pub players: HashMap<PlayerId, PlayerInfo>,
 }
 
@@ -244,15 +305,54 @@ impl Session {
         self.players.len() >= self.config.max_players
     }
 
-    /// Add a player to the session. Returns an error if full.
-    pub fn add_player(&mut self, player: PlayerInfo) -> crate::error::Result<()> {
-        if self.is_full() {
-            return Err(crate::error::JoshuaError::SimulationError(
-                "session is full".into(),
+    /// Let a player join who sent the given password.
+    ///
+    /// Use this for players from the network. In addition to the checks of
+    /// [`add_player`](Self::add_player), it returns an error if the password is wrong, or
+    /// if the player claims to be the host.
+    pub fn join(&mut self, player: PlayerInfo, password: &str) -> Result<()> {
+        if self.config.has_password() && !same_bytes(&self.config.password, password) {
+            return Err(JoshuaError::SimulationError("wrong password".into()));
+        }
+        if player.is_host {
+            return Err(JoshuaError::SimulationError(
+                "a player cannot join as the host".into(),
             ));
+        }
+        self.add_player(player)
+    }
+
+    /// Add a player to the session, without asking for the password.
+    ///
+    /// Returns an error if the session is full or has ended, if a player with this ID is
+    /// already in it, or if it would get a second host.
+    pub fn add_player(&mut self, player: PlayerInfo) -> Result<()> {
+        let error = |message: &str| Err(JoshuaError::SimulationError(message.into()));
+        if self.state == SessionState::Ended {
+            return error("session has ended");
+        }
+        if self.players.contains_key(&player.id) {
+            return error("player is already in the session");
+        }
+        if self.is_full() {
+            return error("session is full");
+        }
+        if player.is_host && self.host().is_some() {
+            return error("session already has a host");
         }
         self.players.insert(player.id, player);
         Ok(())
+    }
+
+    /// A copy of the session that is safe to send to players.
+    ///
+    /// The password is removed. To tell them that there is one, send
+    /// [`SessionConfig::has_password`] along.
+    #[must_use]
+    pub fn without_password(&self) -> Self {
+        let mut session = self.clone();
+        session.config.password.clear();
+        session
     }
 
     /// Remove a player from the session.
@@ -266,11 +366,25 @@ impl Session {
         self.players.get(&id)
     }
 
-    /// Find the host player.
+    /// Find the host player. There is none after the host has left, until another player is
+    /// made the host.
     #[must_use]
     pub fn host(&self) -> Option<&PlayerInfo> {
-        self.players.values().find(|p| p.is_host)
+        // `players` is public, so there could be several. Always return the same one.
+        self.players
+            .values()
+            .filter(|p| p.is_host)
+            .min_by_key(|p| p.id)
     }
+}
+
+/// Compare in a time that does not depend on where the first difference is.
+fn same_bytes(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 // ---------------------------------------------------------------------------
@@ -414,5 +528,52 @@ mod tests {
         let json = serde_json::to_string(&session).unwrap();
         let back: Session = serde_json::from_str(&json).unwrap();
         assert_eq!(back.name, "test");
+    }
+
+    #[test]
+    fn joining_needs_the_password() {
+        let config = SessionConfig {
+            password: "joshua".into(),
+            ..SessionConfig::default()
+        };
+        let mut session = Session::new("s", config);
+        for wrong in ["", "joshu", "joshub", "joshua "] {
+            assert!(session.join(PlayerInfo::new("a"), wrong).is_err());
+        }
+        session.join(PlayerInfo::new("a"), "joshua").unwrap();
+        assert_eq!(session.player_count(), 1);
+
+        let mut open = Session::new("s", SessionConfig::default());
+        open.join(PlayerInfo::new("a"), "whatever").unwrap();
+    }
+
+    #[test]
+    fn joining_as_the_host_is_an_error() {
+        let mut session = Session::new("s", SessionConfig::default());
+        let player = PlayerInfo::new("a").with_host(true);
+        assert!(session.join(player, "").is_err());
+        assert!(session.host().is_none());
+    }
+
+    #[test]
+    fn ended_session_takes_no_players() {
+        let mut session = Session::new("s", SessionConfig::default());
+        session.state = SessionState::Ended;
+        assert!(session.add_player(PlayerInfo::new("a")).is_err());
+    }
+
+    #[test]
+    fn password_is_saved_but_not_sent() {
+        let config = SessionConfig {
+            password: "joshua".into(),
+            ..SessionConfig::default()
+        };
+        let session = Session::new("s", config);
+        let saved = serde_json::to_string(&session).unwrap();
+        let loaded: Session = serde_json::from_str(&saved).unwrap();
+        assert!(loaded.config.has_password());
+
+        let sent = serde_json::to_string(&session.without_password()).unwrap();
+        assert!(!sent.contains("joshua"));
     }
 }

@@ -1,5 +1,12 @@
+[graph]
+# Nearly all dependencies are optional. Without this, a local run skips them; the CI action
+# checks them either way.
+all-features = true
+
 [advisories]
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained: chrono, part of the API of bhava, and used by agnosai, kavach, libro and majra" },
+]
 
 [licenses]
 allow = [
@@ -13,6 +20,11 @@ allow = [
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "Zlib",
+    # Only with optional features. All are compatible with GPL-3.0. A program that uses kavach
+    # or libro (`sandbox`, `audit`, `security`) also has to follow section 13 of the AGPL.
+    "AGPL-3.0-only",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
 ]
 
 [bans]
@@ -22,3 +34,5 @@ multiple-versions = "warn"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# kiran 1.1.0 is not on crates.io.
+allow-git = ["https://github.com/MacCracken/kiran"]

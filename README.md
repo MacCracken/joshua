@@ -2,11 +2,39 @@
 
 **Joshua** (WarGames: "Shall we play a game?") — AI-native game manager and simulation runtime for the AGNOS ecosystem.
 
-Joshua is NOT a game engine — that's [kiran](https://github.com/MacCracken/kiran). Joshua is the game manager: AI NPCs, headless simulation, deterministic replay, multiplayer, and a visual editor.
+Joshua is NOT a game engine — that's [kiran](https://github.com/MacCracken/kiran). Joshua is the game manager on top of it: AI NPCs, headless simulation, deterministic replay and scenes.
 
 ## Status
 
-Scaffolded (v0.1.0).
+v0.1.0, pre-release.
+
+| Module | Feature | What it does |
+|---|---|---|
+| `simulation`, `world`, `replay`, `scene` | — | Deterministic tick loop, entities, recordings, TOML scenes |
+| `npc` | — | Perception, memory, scripted and rule-based actions |
+| `npc`, `npc::ai` | `npc` | Emotions and relationships (bhava); decisions and conversations by language models (agnosai) |
+| `creature` | `creature` | Instincts (jantu). They do not lead to actions yet |
+| `navigation` | `navigation` | Grid pathfinding (raasta) |
+| `engine` | `engine` | Entity sync and scene conversion for kiran 1.1 |
+| `physics` | `physics` | Rigid bodies, collisions and raycasts (impetus) |
+| `script` | `sandbox` | Lua, WASM and other scripts in a sandbox (kavach). Linux only; needs `lua` or `wasmtime` |
+| `multiplayer` | `multiplayer` | Server and client over TCP (majra). Not encrypted |
+| `audit` | `audit` | Signed, tamper-evident record of a run (libro) |
+| `media` | `media` | Film a simulation, or watch a video (tarang). Needs a C++ compiler |
+| `security` | `security` | Policy and prompt injection checks for AI-driven NPCs (t-ron) |
+| `logging` | `logging` | `tracing` output, set up with `JOSHUA_LOG` |
+| `editor` | — | Data types only: no user interface, and commands do not change the world |
+
+## Use
+
+Joshua needs Rust 1.100 or later. It is not on crates.io:
+
+```toml
+[dependencies]
+joshua = { git = "https://github.com/MacCracken/joshua" }
+```
+
+`cargo doc --open --all-features` shows the documentation. It starts with an example, and with what an application has to do for its runs to be reproducible.
 
 ## License
 

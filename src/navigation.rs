@@ -6,7 +6,7 @@
 #[cfg(feature = "navigation")]
 mod inner {
     use serde::{Deserialize, Serialize};
-    use tracing::{debug, trace};
+    use tracing::{debug, trace, warn};
 
     use crate::error::{JoshuaError, Result};
     use crate::npc::{Npc, NpcAction};
@@ -53,6 +53,20 @@ mod inner {
     }
 
     impl NavPath {
+        /// Create a path from its waypoints. The distance is measured in the XZ plane.
+        #[must_use]
+        pub fn new(waypoints: Vec<[f64; 3]>) -> Self {
+            let total_distance = waypoints
+                .windows(2)
+                .map(|w| (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2]))
+                .sum();
+            Self {
+                waypoints,
+                total_distance,
+                current_waypoint: 0,
+            }
+        }
+
         /// Whether the NPC has reached the end of the path.
         #[must_use]
         pub fn is_complete(&self) -> bool {
@@ -90,10 +104,34 @@ mod inner {
     ///
     /// Converts world positions to grid coordinates, runs A* pathfinding,
     /// and produces waypoint lists for NPCs.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(try_from = "NavigatorData")]
     pub struct Navigator {
         grid: raasta::NavGrid,
         cell_size: f64,
         origin: [f64; 3],
+    }
+
+    /// A navigator before it was checked.
+    #[derive(Deserialize)]
+    #[serde(rename = "Navigator")]
+    struct NavigatorData {
+        grid: raasta::NavGrid,
+        cell_size: f64,
+        origin: [f64; 3],
+    }
+
+    impl TryFrom<NavigatorData> for Navigator {
+        type Error = JoshuaError;
+
+        fn try_from(data: NavigatorData) -> Result<Self> {
+            Self::check(data.cell_size, data.origin)?;
+            Ok(Self {
+                grid: data.grid,
+                cell_size: data.cell_size,
+                origin: data.origin,
+            })
+        }
     }
 
     impl Navigator {
@@ -101,13 +139,51 @@ mod inner {
         ///
         /// - `width`, `height`: grid size in cells
         /// - `cell_size`: world units per cell
-        /// - `origin`: world position of grid cell (0, 0)
+        /// - `origin`: world position of the lower corner of grid cell (0, 0)
+        ///
+        /// If the arguments are not usable, logs a warning and returns a navigator with a
+        /// single cell of size 1. Use [`try_new`](Self::try_new) to get an error instead.
         #[must_use]
         pub fn new(width: usize, height: usize, cell_size: f64, origin: [f64; 3]) -> Self {
-            Self {
-                grid: raasta::NavGrid::new(width, height, cell_size as f32),
+            Self::try_new(width, height, cell_size, origin).unwrap_or_else(|e| {
+                warn!("using a grid of one cell: {e}");
+                Self {
+                    grid: raasta::NavGrid::new(1, 1, 1.0),
+                    cell_size: 1.0,
+                    origin: [0.0; 3],
+                }
+            })
+        }
+
+        /// Create a navigator, see [`new`](Self::new).
+        ///
+        /// Returns an error if the cell size is not a positive number, the origin is not
+        /// finite, or the grid has too many cells to count.
+        pub fn try_new(
+            width: usize,
+            height: usize,
+            cell_size: f64,
+            origin: [f64; 3],
+        ) -> Result<Self> {
+            Self::check(cell_size, origin)?;
+            let grid = raasta::NavGrid::try_new(width, height, cell_size as f32)
+                .map_err(|e| JoshuaError::InvalidParameter(format!("navigation grid: {e}")))?;
+            Ok(Self {
+                grid,
                 cell_size,
                 origin,
+            })
+        }
+
+        fn check(cell_size: f64, origin: [f64; 3]) -> Result<()> {
+            let usable =
+                cell_size > 0.0 && cell_size.is_finite() && origin.iter().all(|v| v.is_finite());
+            if usable {
+                Ok(())
+            } else {
+                Err(JoshuaError::InvalidParameter(format!(
+                    "navigation grid with cell size {cell_size} at {origin:?}"
+                )))
             }
         }
 
@@ -128,11 +204,14 @@ mod inner {
             self.cell_size
         }
 
-        /// Convert a world position to grid coordinates.
+        /// Convert a world position to grid coordinates. They are outside of the grid if the
+        /// position is.
         #[must_use]
         pub fn world_to_grid(&self, pos: [f64; 3]) -> raasta::GridPos {
-            let gx = ((pos[0] - self.origin[0]) / self.cell_size) as i32;
-            let gy = ((pos[2] - self.origin[2]) / self.cell_size) as i32; // XZ plane
+            // Casting alone would round towards zero, and so move positions just outside of
+            // the lower edges into the grid.
+            let gx = ((pos[0] - self.origin[0]) / self.cell_size).floor() as i32;
+            let gy = ((pos[2] - self.origin[2]) / self.cell_size).floor() as i32; // XZ plane
             raasta::GridPos::new(gx, gy)
         }
 
@@ -155,7 +234,15 @@ mod inner {
         }
 
         /// Find a path between two world positions.
+        ///
+        /// The path leads through the centers of the cells, from that of `from` on, and ends
+        /// exactly at `to`. The other waypoints are at the height of the grid's origin.
         pub fn find_path(&self, from: [f64; 3], to: [f64; 3]) -> Result<NavPath> {
+            if !from.iter().chain(&to).all(|v| v.is_finite()) {
+                return Err(JoshuaError::InvalidParameter(format!(
+                    "cannot find a path from {from:?} to {to:?}"
+                )));
+            }
             let start = self.world_to_grid(from);
             let goal = self.world_to_grid(to);
 
@@ -166,33 +253,23 @@ mod inner {
                 ))
             })?;
 
-            let waypoints: Vec<[f64; 3]> = path_cells
+            let mut waypoints: Vec<[f64; 3]> = path_cells
                 .iter()
                 .map(|gp| self.grid_to_world(*gp))
                 .collect();
-
-            let total_distance = waypoints
-                .windows(2)
-                .map(|w| {
-                    let dx = w[1][0] - w[0][0];
-                    let dz = w[1][2] - w[0][2];
-                    (dx * dx + dz * dz).sqrt()
-                })
-                .sum();
+            if let Some(last) = waypoints.last_mut() {
+                *last = to;
+            }
+            let path = NavPath::new(waypoints);
 
             debug!(
                 from_grid = ?(start.x, start.y),
                 to_grid = ?(goal.x, goal.y),
-                waypoints = waypoints.len(),
-                distance = total_distance,
+                waypoints = path.waypoints.len(),
+                distance = path.total_distance,
                 "path found"
             );
-
-            Ok(NavPath {
-                waypoints,
-                total_distance,
-                current_waypoint: 0,
-            })
+            Ok(path)
         }
 
         /// Find a path for an NPC to a target.
@@ -412,5 +489,32 @@ mod tests {
             current_waypoint: 0,
         };
         assert!(Navigator::next_move(&done).is_none());
+    }
+
+    #[test]
+    fn navigator_rejects_unusable_arguments() {
+        for cell_size in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e-300, 1e300] {
+            assert!(Navigator::try_new(5, 5, cell_size, [0.0; 3]).is_err());
+            // Falls back to something that works.
+            let nav = Navigator::new(5, 5, cell_size, [0.0; 3]);
+            assert!(nav.find_path([0.5; 3], [0.5; 3]).is_ok());
+        }
+        assert!(Navigator::try_new(5, 5, 1.0, [f64::NAN; 3]).is_err());
+        assert!(Navigator::try_new(usize::MAX, 2, 1.0, [0.0; 3]).is_err());
+    }
+
+    #[test]
+    fn navigator_serde_roundtrip() {
+        let mut nav = Navigator::new(5, 5, 2.0, [1.0, 0.0, 1.0]);
+        for y in 0..5 {
+            nav.block(GridPos::new(2, y));
+        }
+        let mut json = serde_json::to_value(&nav).unwrap();
+        let back: Navigator = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(back.world_to_grid([4.0; 3]), nav.world_to_grid([4.0; 3]));
+        assert!(back.find_path([1.5; 3], [10.0; 3]).is_err());
+
+        json["cell_size"] = 0.0.into();
+        assert!(serde_json::from_value::<Navigator>(json).is_err());
     }
 }

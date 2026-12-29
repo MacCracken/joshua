@@ -2,10 +2,9 @@
 name = "joshua"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100"
 license = "GPL-3.0-only"
 description = "Joshua — AI-native game manager and simulation runtime for training agents in virtual environments"
-homepage = "https://github.com/MacCracken/joshua"
 repository = "https://github.com/MacCracken/joshua"
 readme = "README.md"
 documentation = "https://docs.rs/joshua"
@@ -19,63 +18,79 @@ default = []
 logging = ["dep:tracing-subscriber"]
 engine = ["dep:kiran"]
 physics = ["dep:impetus"]
-npc = ["dep:agnosai", "dep:bhava"]
+npc = ["dep:agnosai", "dep:bhava", "dep:chrono", "dep:tokio"]
 creature = ["dep:jantu"]
-multiplayer = ["dep:majra"]
-sandbox = ["dep:kavach"]
-audit = ["dep:libro"]
-media = ["dep:tarang"]
-security = ["dep:t-ron"]
+multiplayer = ["dep:majra", "dep:tokio"]
+sandbox = ["dep:kavach", "dep:tokio"]
+audit = ["dep:libro", "dep:blake3", "dep:ed25519-dalek", "dep:getrandom"]
+media = ["dep:tarang", "dep:openh264"]
+security = ["dep:t-ron", "dep:tokio"]
 navigation = ["dep:raasta"]
 full = ["logging", "engine", "physics", "npc", "creature", "multiplayer", "sandbox", "audit", "media", "security", "navigation"]
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
-hisab = "1"
+hisab = "1.4"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Without `float_roundtrip`, a number can change by a rounding error when it is read back.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
-toml = "0.8"
+toml = "1.2"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 # Optional — logging
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 
-# Optional — engine
-kiran = { version = "1", optional = true }
+# Optional — engine. 1.1.0 is not on crates.io (the newest release there is 1.0.0).
+kiran = { git = "https://github.com/MacCracken/kiran", tag = "1.1.0", optional = true }
 
 # Optional — physics
-impetus = { version = "1", optional = true }
+impetus = { version = "1.4", default-features = false, features = ["3d"], optional = true }
 
-# Optional — NPC AI
-agnosai = { version = "1", optional = true }
-bhava = { version = "2", optional = true }
+# Optional — NPC AI. bhava takes its timestamps as chrono types.
+agnosai = { version = "1.1", optional = true }
+bhava = { version = "2.1", optional = true }
+chrono = { version = "0.4", default-features = false, optional = true }
 
 # Optional — multiplayer
-majra = { version = "1", optional = true }
+majra = { version = "1.0.4", default-features = false, features = ["relay", "heartbeat", "ratelimit"], optional = true }
 
-# Optional — script sandbox
-kavach = { version = "1", optional = true }
+# Optional — for the crates below with an async API
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time"], optional = true }
+
+# Optional — script sandbox. Only the process backend: the WASM one does not return what a
+# module prints, and depends on a version of wasmtime with known vulnerabilities.
+kavach = { version = "1.0.1", default-features = false, features = ["process"], optional = true }
 
 # Optional — audit trail
-libro = { version = "0.91", optional = true }
+libro = { version = "0.92", optional = true }
+blake3 = { version = "1", optional = true }
+# Not the `signing` feature of libro: its curve25519-dalek 4 has a known vulnerability.
+ed25519-dalek = { version = "3", optional = true }
+getrandom = { version = "0.4", optional = true }
 
 # Optional — media (video replay)
-tarang = { version = "1", optional = true }
+tarang = { version = "1", features = ["openh264", "openh264-enc"], optional = true }
+# As in tarang. It cannot be told not to flush after each frame, which breaks B-frames.
+openh264 = { version = "0.9", optional = true }
 
 # Optional — security
 t-ron = { version = "0.90", optional = true }
 
 # Optional — navigation / pathfinding
-raasta = { version = "1", optional = true }
+raasta = { version = "1.1", optional = true }
 
-# Optional — creature behavior / instincts (not yet on crates.io)
-jantu = { version = "1", optional = true }
+# Optional — creature behavior / instincts
+jantu = { version = "1.2", optional = true }
 
 [dev-dependencies]
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion = { version = "0.8", features = ["html_reports"] }
 
 [[bench]]
 name = "benchmarks"
 harness = false
+
+[[bench]]
+name = "integrations"
+harness = false
+required-features = ["audit", "media", "physics", "sandbox"]

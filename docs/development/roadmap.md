@@ -18,20 +18,31 @@
 - [x] raasta integration — Navigator (grid pathfinding), NavPath, PathTarget, step_path, NPC path planning
 - [x] Tracing instrumentation — simulation start/stop/step, world spawn/despawn, NPC tick/action, scene spawn, replay
 - [x] Audit round — #[non_exhaustive] on all public structs, #[must_use] audit, select_action optimization, full cleanliness pass
-- [x] Benchmark suite — 8 benchmarks covering world, simulation, NPC, replay, scene operations
+- [x] Benchmark suite — 13 benchmarks covering world, simulation, NPC, replay, scene operations
+- [x] Deterministic RNG — `SimRng` (PCG32), saved with the simulation
+- [x] World spatial index — k-d tree, same results as the scan
+- [x] jantu integration, first part — instincts and survival state (`CreatureState`)
+- [x] CI pipeline — GitHub Actions for fmt, clippy, test, MSRV, audit, deny, doc, coverage
+- [x] impetus physics bridge — bodies, collisions with contacts, raycasts, `Simulation::step_physics`
+- [x] agnosai integration — `AiDirector`: language models decide for NPCs, and let them talk
+- [x] kavach integration — `ScriptRunner`: Lua, WASM and other scripts in a process sandbox
+- [x] libro audit trail — signed chain over all frames, verification of replays
+- [x] t-ron security — `NpcGuard`: policy, rate limits and injection detection for AI-driven NPCs
+- [x] tarang integration — video export of simulations, watching videos
+- [x] majra integration — `GameServer` and `GameClient` over TCP
+- [x] P(-1) audit — Rust 1.100, current dependencies, byte-for-byte determinism, bug fixes with 35 regression tests (see CHANGELOG)
 
 ## Backlog
 
 ### Core Systems
 
 - [ ] Simulation tick hooks — user-defined callbacks per tick for game logic (on_tick, on_entity_spawn, on_entity_despawn)
-- [ ] Deterministic RNG — seed-driven Pcg32 integrated into Simulation for reproducible randomness
-- [ ] World spatial index — upgrade brute-force query_radius to hisab's SpatialHash or KdTree for large worlds
+- [ ] Editor undo — `DeleteEntity` does not hold the entity and `SpawnFromTemplate` not the new ID, so neither can be reverted from the command alone
 
 ### NPC & AI
 
-- [ ] agnosai integration — wire AiDriven reasoning strategy to agnosai's provider-agnostic LLM calls
-- [ ] jantu integration — creature instincts (hunger, fear, aggression), survival states, swarm behavior, pack hunting, territory
+- [ ] Carry out actions — `NpcAction::Move` is returned, but the application has to move the entity
+- [ ] jantu integration, rest — actions from instincts (`instinct_action` only waits or thinks), swarm behavior, pack hunting, territory
 - [ ] bhava personality traits — wire bhava::traits::PersonalityProfile to NPC config, trait-driven mood baselines
 - [ ] bhava reasoning — use bhava::reasoning::select_reasoning_strategy for personality-driven action selection
 - [ ] Dialogue system — conversation trees, branching dialogue, NPC-to-NPC and NPC-to-player exchanges
@@ -45,14 +56,16 @@
 
 ### Engine & Physics
 
-- [ ] impetus physics bridge — concrete PhysicsBridge impl using impetus::PhysicsWorld, body/collider sync
+- [ ] Tilting bodies — impetus does not report rotation about X and Y
 - [ ] kiran scene round-trip — full bidirectional scene sync including materials, lights, sounds, physics defs
 - [ ] kiran input bridge — forward kiran InputState/InputEvent to joshua for player-NPC interaction
 
 ### Infrastructure
 
-- [ ] 80%+ test coverage
-- [ ] CI pipeline — GitHub Actions for fmt, clippy, test, bench, audit, deny, doc
+- [ ] 80%+ test coverage — CI measures it, but nothing checks the number
+- [ ] Benchmarks in CI
+- [ ] Encrypted multiplayer connections
+- [ ] chrono is no longer maintained — needed as long as it is part of bhava's API
 - [ ] Examples — basic simulation, NPC demo, replay demo, scene loading, kiran integration example
 
 ## Future
@@ -61,11 +74,8 @@
 - [ ] Scenario DSL — declarative scenario definitions
 - [ ] Replay analysis — post-hoc analysis of simulation recordings
 - [ ] Multi-agent tournaments — competitive evaluation of NPC strategies
-- [ ] Video export — simulation recording to video via tarang
 - [ ] sharira integration — physical body/form system for NPCs (anatomy, capabilities, appearance)
 - [ ] badal integration — weather and atmospheric modeling affecting NPC behavior and world state
-- [ ] libro audit trail — cryptographic audit chain for simulation events, tamper-proof replay verification
-- [ ] t-ron security — MCP tool call auditing and injection detection for AI-driven NPCs
 - [ ] NavMesh pathfinding — raasta NavMesh/NavMesh3D for complex traversable geometry
 - [ ] Crowd simulation — raasta CrowdSimulation + RVO collision avoidance for large NPC groups
 

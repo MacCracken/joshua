@@ -131,12 +131,13 @@ pub enum EditorCommand {
         /// New rotation.
         to: [f64; 3],
     },
-    /// Delete an entity.
+    /// Delete an entity. The command does not hold the entity: keep a copy to undo it.
     DeleteEntity {
         /// Entity to delete.
         entity_id: EntityId,
     },
-    /// Spawn an entity from a template.
+    /// Spawn an entity from a template. The command does not hold the ID of the new entity:
+    /// keep it to undo the command.
     SpawnFromTemplate {
         /// Template name.
         template: String,
@@ -189,7 +190,10 @@ impl EditorState {
         Self::default()
     }
 
-    /// Execute a command, pushing it onto the undo stack and clearing redo.
+    /// Record a command that was executed, pushing it onto the undo stack and clearing redo.
+    ///
+    /// Applying the command to the world and the selection is up to the caller, and so is
+    /// reverting it after [`undo`](Self::undo).
     pub fn execute(&mut self, command: EditorCommand) {
         self.redo_stack.clear();
         self.undo_stack.push(command);

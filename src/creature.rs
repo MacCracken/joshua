@@ -54,16 +54,20 @@ mod inner {
             }
         }
 
-        /// Set a drive level for a specific instinct.
+        /// Set a drive level for a specific instinct. Adds the instinct if the creature does
+        /// not have it yet.
         pub fn set_drive(&mut self, instinct_type: jantu::InstinctType, level: f32) {
-            if let Some(inst) = self
+            let index = self
                 .instincts
-                .iter_mut()
-                .find(|i| i.instinct_type == instinct_type)
-            {
-                inst.drive = jantu::DriveLevel::new(level);
-                inst.update_priority();
-            }
+                .iter()
+                .position(|i| i.instinct_type == instinct_type)
+                .unwrap_or_else(|| {
+                    self.instincts.push(jantu::Instinct::new(instinct_type));
+                    self.instincts.len() - 1
+                });
+            let inst = &mut self.instincts[index];
+            inst.drive = jantu::DriveLevel::new(level);
+            inst.update_priority();
         }
 
         /// Get the drive level for a specific instinct.
@@ -122,14 +126,16 @@ mod inner {
                 }
             }
 
-            // Check for threats — nearby projectiles or rival NPCs.
+            // Check for threats — nearby projectiles.
             if let Ok(perception) = npc.perceive(world, 0) {
                 let threats = perception
                     .visible_entities
                     .iter()
                     .any(|e| e.kind == EntityKind::Projectile);
                 if threats {
-                    self.set_drive(jantu::InstinctType::Fear, 0.8);
+                    // A threat must not calm down a creature that was more afraid already.
+                    let fear = self.drive(jantu::InstinctType::Fear);
+                    self.set_drive(jantu::InstinctType::Fear, fear.max(0.8));
                     self.survival = jantu::SurvivalState::Threatened;
                 } else if self.survival == jantu::SurvivalState::Threatened {
                     // No more threats — de-escalate.

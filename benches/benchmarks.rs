@@ -1,4 +1,6 @@
-use criterion::{Criterion, criterion_group, criterion_main};
+use std::hint::black_box;
+
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use joshua::*;
 
 fn bench_world_spawn(c: &mut Criterion) {
@@ -21,8 +23,47 @@ fn bench_world_query_radius(c: &mut Criterion) {
     }
     c.bench_function("world_query_radius_1000", |b| {
         b.iter(|| {
-            let _ = world.query_radius(hisab::DVec3::new(50.0, 5.0, 0.0), 10.0);
+            black_box(world.query_radius(hisab::DVec3::new(50.0, 5.0, 0.0), 10.0));
         });
+    });
+}
+
+/// Many entities, few of them in range: what the spatial index is for.
+fn bench_large_world(c: &mut Criterion) {
+    let mut world = World::new();
+    for i in 0..10_000 {
+        let mut e = Entity::new(format!("e_{i}"), EntityKind::Npc);
+        e.position = [(i % 100) as f64, (i / 100) as f64, 0.0];
+        world.spawn(e);
+    }
+    let center = hisab::DVec3::new(50.0, 50.0, 0.0);
+    c.bench_function("world_query_radius_10000", |b| {
+        b.iter(|| black_box(world.query_radius(center, 5.0)));
+    });
+    c.bench_function("world_rebuild_index_10000", |b| {
+        b.iter(|| world.rebuild_spatial_index());
+    });
+    world.rebuild_spatial_index();
+    c.bench_function("world_query_radius_indexed_10000", |b| {
+        b.iter(|| black_box(world.query_radius_indexed(center, 5.0)));
+    });
+}
+
+fn bench_world_despawn(c: &mut Criterion) {
+    let mut world = World::new();
+    let ids: Vec<_> = (0..1000)
+        .map(|i| world.spawn(Entity::new(format!("e_{i}"), EntityKind::Prop)))
+        .collect();
+    c.bench_function("world_despawn_1000", |b| {
+        b.iter_batched(
+            || world.clone(),
+            |mut world| {
+                for id in &ids {
+                    black_box(world.despawn(*id));
+                }
+            },
+            BatchSize::LargeInput,
+        );
     });
 }
 
@@ -36,7 +77,7 @@ fn bench_world_query_radius_indexed(c: &mut Criterion) {
     world.rebuild_spatial_index();
     c.bench_function("world_query_radius_indexed_1000", |b| {
         b.iter(|| {
-            let _ = world.query_radius_indexed(hisab::DVec3::new(50.0, 5.0, 0.0), 10.0);
+            black_box(world.query_radius_indexed(hisab::DVec3::new(50.0, 5.0, 0.0), 10.0));
         });
     });
 }
@@ -97,7 +138,7 @@ fn bench_world_snapshot(c: &mut Criterion) {
     }
     c.bench_function("world_snapshot_500", |b| {
         b.iter(|| {
-            let _ = world.snapshot(1);
+            black_box(world.snapshot(1));
         });
     });
 }
@@ -139,6 +180,8 @@ criterion_group!(
     bench_world_spawn,
     bench_world_query_radius,
     bench_world_query_radius_indexed,
+    bench_large_world,
+    bench_world_despawn,
     bench_simulation_step,
     bench_simulation_100_ticks,
     bench_npc_tick,
