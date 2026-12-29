@@ -272,6 +272,23 @@ mod inner {
             Ok(path)
         }
 
+        /// Find the way for [`Simulation::tick_npcs_on`](crate::Simulation::tick_npcs_on):
+        /// the points to pass after `from`, at its height, and then `to`. `None` if there is
+        /// none.
+        #[must_use]
+        pub fn route(&self, from: [f64; 3], to: [f64; 3]) -> Option<Vec<[f64; 3]>> {
+            let mut points = self.find_path(from, to).ok()?.waypoints;
+            // The center of the cell where the walk starts. It would be a step back.
+            if points.len() > 1 {
+                points.remove(0);
+            }
+            let last = points.len() - 1;
+            for point in &mut points[..last] {
+                point[1] = from[1];
+            }
+            Some(points)
+        }
+
         /// Find a path for an NPC to a target.
         pub fn find_path_for_npc(
             &self,

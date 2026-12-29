@@ -73,6 +73,13 @@ pub struct NpcConfig {
     pub perception_radius: f64,
     /// Maximum number of memory entries the NPC retains.
     pub memory_capacity: usize,
+    /// How fast the NPC walks, in world units per second.
+    #[serde(default = "default_speed")]
+    pub speed: f64,
+}
+
+pub(crate) fn default_speed() -> f64 {
+    3.0
 }
 
 impl NpcConfig {
@@ -85,7 +92,15 @@ impl NpcConfig {
             personality_prompt: String::new(),
             perception_radius: 50.0,
             memory_capacity: 100,
+            speed: default_speed(),
         }
+    }
+
+    /// Set how fast the NPC walks, in world units per second. The default is 3.
+    #[must_use]
+    pub fn with_speed(mut self, speed: f64) -> Self {
+        self.speed = speed;
+        self
     }
 
     /// Set the personality prompt.
@@ -115,10 +130,11 @@ impl NpcConfig {
 // ---------------------------------------------------------------------------
 
 /// Actions an NPC can take in a simulation tick.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum NpcAction {
-    /// Move to a position.
+    /// Move to a position. In [`Simulation::tick_npcs`](crate::simulation::Simulation::tick_npcs),
+    /// the NPC walks there at its speed, for as many ticks as it takes.
     Move {
         /// X coordinate.
         x: f64,
@@ -330,7 +346,9 @@ pub enum ReasoningStrategy {
     /// Do what [`Npc::decide`] is given, and wait otherwise. Joshua does not know which actions
     /// are valid in a game, so it does not pick one by itself.
     Random,
-    /// Follow a fixed script of actions in order, looping.
+    /// Follow a fixed script of actions in order, looping. Each takes a tick, except for
+    /// moves that [`Simulation::tick_npcs`](crate::simulation::Simulation::tick_npcs) carries
+    /// out: the script goes on when the NPC has arrived.
     Scripted {
         /// The ordered list of actions to cycle through.
         actions: Vec<NpcAction>,
@@ -406,6 +424,18 @@ pub struct Npc {
     /// What was decided for the next tick, see [`decide`](Self::decide).
     #[serde(default)]
     decision: Option<NpcAction>,
+    /// Where the NPC is walking: points to pass, and the destination at the end.
+    #[serde(default)]
+    route: VecDeque<[f64; 3]>,
+    /// A destination to which there was no way.
+    #[serde(default)]
+    unreachable: Option<[f64; 3]>,
+    /// Ticks that a script has waited for the NPC to arrive.
+    #[serde(default)]
+    ticks_on_the_way: u64,
+    /// The entities that the NPC saw in its last tick.
+    #[serde(default)]
+    in_sight: Vec<EntityId>,
     /// The last action this NPC took (if any).
     pub last_action: Option<NpcAction>,
     /// Number of ticks this NPC has been alive.
@@ -437,6 +467,10 @@ impl Npc {
             memory,
             strategy,
             decision: None,
+            route: VecDeque::new(),
+            unreachable: None,
+            ticks_on_the_way: 0,
+            in_sight: Vec::new(),
             last_action: None,
             ticks_alive: 0,
             tick_secs: DEFAULT_TICK_SECS,
@@ -491,20 +525,123 @@ impl Npc {
     /// For `RuleBased`, returns the action of the first rule with the highest priority.
     /// For `Random` and `AiDriven`, returns what was given to [`decide`](Self::decide), or
     /// `Wait`.
+    ///
+    /// An NPC that is walking goes on, unless a decision or a rule says otherwise.
     #[must_use]
     pub fn select_action(&self) -> NpcAction {
+        let go_on = self
+            .destination()
+            .map(|[x, y, z]| NpcAction::Move { x, y, z });
         match &self.strategy {
             ReasoningStrategy::Scripted { actions } if !actions.is_empty() => {
-                let idx = self.ticks_alive % actions.len() as u64;
-                actions[idx as usize].clone()
+                go_on.unwrap_or_else(|| {
+                    let position = self.ticks_alive.saturating_sub(self.ticks_on_the_way);
+                    actions[(position % actions.len() as u64) as usize].clone()
+                })
             }
             ReasoningStrategy::RuleBased { rules } => rules
                 .iter()
                 // Of equal elements, `min_by_key` returns the first and `max_by_key` the last.
                 .min_by_key(|r| std::cmp::Reverse(r.priority))
                 .map_or(NpcAction::Wait, |r| r.action.clone()),
-            _ => self.decision.clone().unwrap_or(NpcAction::Wait),
+            _ => self.decision.clone().or(go_on).unwrap_or(NpcAction::Wait),
         }
+    }
+
+    /// Where the NPC is walking to. `None` if it stands.
+    #[must_use]
+    pub fn destination(&self) -> Option<[f64; 3]> {
+        self.route.back().copied()
+    }
+
+    /// Walk along some points, and stop at the last one. An empty list stops the NPC.
+    ///
+    /// Takes effect in [`Simulation::tick_npcs`](crate::simulation::Simulation::tick_npcs).
+    /// There, an NPC with rules only does what these say.
+    ///
+    /// Returns an error if a point is not finite.
+    pub fn walk(&mut self, points: impl IntoIterator<Item = [f64; 3]>) -> Result<()> {
+        let route: VecDeque<_> = points.into_iter().collect();
+        if let Some(point) = route.iter().find(|p| !p.iter().all(|v| v.is_finite())) {
+            return Err(JoshuaError::InvalidParameter(format!(
+                "'{}' cannot walk to {point:?}",
+                self.config.name
+            )));
+        }
+        self.route = route;
+        Ok(())
+    }
+
+    /// Go towards a destination. `plan` finds the way, if the NPC is not on it already.
+    /// Returns whether this is a new destination.
+    pub(crate) fn head_for(
+        &mut self,
+        from: [f64; 3],
+        to: [f64; 3],
+        tick: u64,
+        plan: impl FnOnce([f64; 3], [f64; 3]) -> Option<Vec<[f64; 3]>>,
+    ) -> bool {
+        /// Ticks after which an NPC tries again to get where it could not.
+        const PATIENCE: u64 = 60;
+
+        if self.destination() == Some(to) {
+            return false;
+        }
+        if !to.iter().all(|v| v.is_finite()) {
+            tracing::warn!(npc = %self.config.name, "cannot walk to {to:?}");
+            self.stop();
+            return false;
+        }
+        let tried = self.unreachable == Some(to);
+        if tried && !self.ticks_alive.is_multiple_of(PATIENCE) {
+            return false;
+        }
+        let route = plan(from, to).filter(|route| !route.is_empty());
+        self.unreachable = route.is_none().then_some(to);
+        if let Err(e) = self.walk(route.unwrap_or_default()) {
+            tracing::warn!("{e}");
+            self.route.clear();
+        }
+        if self.unreachable.is_some() && !tried {
+            self.memory.push(MemoryEntry::Custom {
+                tick,
+                kind: "no way".into(),
+                payload: serde_json::json!({ "to": to }),
+            });
+        }
+        !tried
+    }
+
+    /// Walk for a tick. Returns where the NPC is then, and the yaw with which it faces the
+    /// direction in which it went, if it went anywhere.
+    pub(crate) fn advance(&mut self, from: [f64; 3], dt: f64) -> ([f64; 3], Option<f64>) {
+        let mut position = DVec3::from_array(from);
+        let mut left = self.config.speed * dt;
+        let mut yaw = None;
+        // Also false for NaN.
+        while left > 0.0
+            && let Some(next) = self.route.front().copied().map(DVec3::from_array)
+        {
+            let way = next - position;
+            if way.x != 0.0 || way.z != 0.0 {
+                yaw = Some((-way.x).atan2(-way.z)); // 0 is towards -Z
+            }
+            let distance = way.length();
+            if distance <= left {
+                position = next;
+                left -= distance;
+                self.route.pop_front();
+            } else {
+                position += way * (left / distance);
+                left = 0.0;
+            }
+        }
+        (position.to_array(), yaw)
+    }
+
+    /// Stand still.
+    pub(crate) fn stop(&mut self) {
+        self.route.clear();
     }
 
     /// Decide what the NPC does in its next tick, from outside: by a script, a language model
@@ -515,6 +652,12 @@ impl Npc {
 
     /// Advance the NPC by one tick: perceive, record memory, select action.
     ///
+    /// It is up to the caller to carry out the action.
+    /// [`Simulation::tick_npcs`](crate::simulation::Simulation::tick_npcs) does both.
+    ///
+    /// The NPC only remembers changes: when it sees something else than in the tick before,
+    /// and when it does something else.
+    ///
     /// When the `npc` feature is enabled, also applies mood decay and generates
     /// mood events from perception.
     ///
@@ -523,8 +666,14 @@ impl Npc {
         let perception = self.perceive(world, tick)?;
         trace!(npc = %self.config.name, tick, ticks_alive = self.ticks_alive, "npc tick");
 
-        // Record perception memories.
-        if !perception.visible_entities.is_empty() {
+        // Remember what is new. If it were everything, the memory would only reach back for a
+        // second.
+        let in_sight: Vec<EntityId> = perception
+            .visible_entities
+            .iter()
+            .map(|e| e.entity_id)
+            .collect();
+        if !in_sight.is_empty() && in_sight != self.in_sight {
             let desc = perception
                 .visible_entities
                 .iter()
@@ -541,15 +690,22 @@ impl Npc {
         #[cfg(feature = "npc")]
         self.process_emotions(tick, &perception);
 
+        self.in_sight = in_sight;
+
         let action = self.select_action();
         self.decision = None;
+        if matches!(self.strategy, ReasoningStrategy::Scripted { .. }) && !self.route.is_empty() {
+            self.ticks_on_the_way += 1;
+        }
         // Only now: a script starts with its first action, at `ticks_alive` 0.
         self.ticks_alive += 1;
         debug!(npc = %self.config.name, tick, action = ?action, "npc action selected");
-        self.memory.push(MemoryEntry::Acted {
-            tick,
-            action: action.clone(),
-        });
+        if self.last_action.as_ref() != Some(&action) {
+            self.memory.push(MemoryEntry::Acted {
+                tick,
+                action: action.clone(),
+            });
+        }
         self.last_action = Some(action.clone());
 
         Ok(action)
@@ -695,13 +851,15 @@ impl Npc {
                     for &(emotion, base_intensity) in &trigger.responses {
                         mood.nudge(emotion, base_intensity * proximity_factor);
                     }
-                    self.memory.push(MemoryEntry::MoodChanged {
-                        tick,
-                        description: format!(
-                            "Threatened by {} at {:.1}m",
-                            entity.name, entity.distance
-                        ),
-                    });
+                    if !self.in_sight.contains(&entity.entity_id) {
+                        self.memory.push(MemoryEntry::MoodChanged {
+                            tick,
+                            description: format!(
+                                "Threatened by {} at {:.1}m",
+                                entity.name, entity.distance
+                            ),
+                        });
+                    }
                 }
                 // Seeing other NPCs can affect social emotions.
                 EntityKind::Npc => {
@@ -809,6 +967,7 @@ mod tests {
             personality_prompt: "You are a military computer.".into(),
             perception_radius: 50.0,
             memory_capacity: 100,
+            speed: 3.0,
         }
     }
 
@@ -946,6 +1105,7 @@ mod tests {
             personality_prompt: String::new(),
             perception_radius: 50.0,
             memory_capacity: 10,
+            speed: 3.0,
         };
         let npc = Npc::new(cfg, npc_eid, ReasoningStrategy::Random);
         let perception = npc.perceive(&world, 1).unwrap();
@@ -968,6 +1128,7 @@ mod tests {
             personality_prompt: String::new(),
             perception_radius: 100.0,
             memory_capacity: 10,
+            speed: 3.0,
         };
         let npc = Npc::new(cfg, npc_eid, ReasoningStrategy::Random);
         let perception = npc.perceive(&world, 1).unwrap();
@@ -1008,6 +1169,7 @@ mod tests {
             personality_prompt: String::new(),
             perception_radius: 50.0,
             memory_capacity: 100,
+            speed: 3.0,
         };
         let mut npc = Npc::new(cfg, npc_eid, ReasoningStrategy::Random);
         let action = npc.tick(&world, 1).unwrap();

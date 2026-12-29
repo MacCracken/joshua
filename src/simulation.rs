@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, instrument, trace};
 
 use crate::error::{JoshuaError, Result};
-use crate::npc::Npc;
+use crate::npc::{Npc, NpcAction};
 use crate::physics::{PhysicsBridge, PhysicsEvent};
 use crate::rng::SimRng;
 use crate::scene::SceneDefinition;
@@ -165,7 +165,7 @@ pub enum TickEvent {
         /// Entity identifier.
         entity_id: crate::world::EntityId,
     },
-    /// An NPC performed an action.
+    /// An NPC has begun something.
     NpcAction {
         /// NPC identifier.
         npc_id: crate::npc::NpcId,
@@ -374,8 +374,8 @@ impl Simulation {
 
     /// Add an event to the result of the next tick.
     ///
-    /// Joshua does not run NPCs by itself: emit [`TickEvent::NpcAction`] for what
-    /// [`Npc::tick`] returns to have it in the results.
+    /// [`tick_npcs`](Self::tick_npcs) and [`step_physics`](Self::step_physics) use this for
+    /// what they do.
     pub fn emit(&mut self, event: TickEvent) {
         self.pending_events.push(event);
     }
@@ -418,6 +418,122 @@ impl Simulation {
         }
         debug!(scene = %scene.name, npcs = npcs.len(), "scene loaded");
         Ok(npcs)
+    }
+
+    /// Let NPCs act for one tick, and carry out what they do. Call it before
+    /// [`step`](Self::step).
+    ///
+    /// First, all NPCs look at the world and choose an action. None of them sees yet what the
+    /// others do in this tick. Then, in order:
+    ///
+    /// - [`Move`](NpcAction::Move): the NPC walks straight to the place at its
+    ///   [speed](crate::npc::NpcConfig::speed), and faces where it goes. It goes on in the next
+    ///   ticks, until it arrives, waits or decides to go elsewhere. To find a way around
+    ///   obstacles, use [`tick_npcs_on`](Self::tick_npcs_on).
+    /// - [`Speak`](NpcAction::Speak): the other NPCs remember it, if the speaker is within their
+    ///   perception radius.
+    /// - [`Interact`](NpcAction::Interact): what this does is up to the game. It gets the event.
+    ///
+    /// What an NPC begins is emitted as [`TickEvent::NpcAction`]. Waiting, thinking and going on
+    /// are not.
+    ///
+    /// NPCs whose entity is inactive or gone do nothing. Returns an error if the simulation is
+    /// not running.
+    pub fn tick_npcs(&mut self, npcs: &mut [Npc]) -> Result<()> {
+        self.tick_npcs_on(npcs, |_, to| Some(vec![to]))
+    }
+
+    /// Like [`tick_npcs`](Self::tick_npcs), with a function that finds the way from one
+    /// place to another.
+    ///
+    /// It returns the points to pass, with the destination at the end, or `None` if there is no
+    /// way. The NPC stays where it is then, and remembers it. With the `navigation` feature, use
+    /// `|from, to| navigator.route(from, to)`.
+    pub fn tick_npcs_on(
+        &mut self,
+        npcs: &mut [Npc],
+        route: impl Fn([f64; 3], [f64; 3]) -> Option<Vec<[f64; 3]>>,
+    ) -> Result<()> {
+        if self.state != SimulationState::Running {
+            return Err(JoshuaError::SimulationError(format!(
+                "NPCs cannot act in state {:?}",
+                self.state
+            )));
+        }
+        let tick = self.tick_count + 1;
+        let dt = self.config.dt();
+
+        let mut actions = Vec::with_capacity(npcs.len());
+        for npc in npcs.iter_mut() {
+            let present = self.world.get(npc.entity_id).is_some_and(|e| e.active);
+            actions.push(if present {
+                Some(npc.tick(&self.world, tick)?)
+            } else {
+                None
+            });
+        }
+
+        for (i, action) in actions.into_iter().enumerate() {
+            let id = npcs[i].entity_id;
+            let Some(action) = action else { continue };
+            let Some(position) = self.world.get(id).map(|e| e.position) else {
+                continue;
+            };
+            let begins = match &action {
+                NpcAction::Move { x, y, z } => {
+                    npcs[i].head_for(position, [*x, *y, *z], tick, &route)
+                }
+                NpcAction::Speak { message } => {
+                    self.hear(npcs, i, message, tick);
+                    true
+                }
+                NpcAction::Interact { .. } => true,
+                NpcAction::Wait => {
+                    npcs[i].stop();
+                    false
+                }
+                NpcAction::Think => false,
+            };
+            let (new_position, yaw) = npcs[i].advance(position, dt);
+            if let Some(yaw) = yaw
+                && let Some(entity) = self.world.get_mut(id)
+            {
+                entity.rotation[1] = yaw;
+            }
+            if new_position != position
+                && let Some(entity) = self.world.get_mut(id)
+            {
+                entity.position = new_position;
+            }
+            if begins {
+                let npc_id = npcs[i].config.id;
+                self.emit(TickEvent::NpcAction { npc_id, action });
+            }
+        }
+        Ok(())
+    }
+
+    /// Let the NPCs around a speaker remember what was said.
+    fn hear(&self, npcs: &mut [Npc], speaker: usize, message: &str, tick: u64) {
+        let place = |npc: &Npc| {
+            let entity = self.world.get(npc.entity_id)?;
+            entity.active.then(|| entity.position_vec())
+        };
+        let Some(from) = place(&npcs[speaker]) else {
+            return;
+        };
+        let source = npcs[speaker].config.name.clone();
+        for (i, npc) in npcs.iter_mut().enumerate() {
+            if i != speaker
+                && place(npc).is_some_and(|p| p.distance(from) <= npc.config.perception_radius)
+            {
+                npc.memory.push(crate::npc::MemoryEntry::Received {
+                    tick,
+                    source: source.clone(),
+                    content: message.to_owned(),
+                });
+            }
+        }
     }
 
     /// Simulate the physics of one tick. Call it before [`step`](Self::step).

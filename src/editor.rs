@@ -1,11 +1,39 @@
-//! Visual editor — scene editing, entity inspector, simulation controls (egui).
+//! Visual editor — edit scenes, with undo and redo.
 //!
-//! This module provides the core editor types and command model. The actual GUI
-//! rendering depends on an egui integration (not provided by joshua directly).
+//! [`SceneEditor`] does the work: it holds a scene, runs [`EditorCommand`]s on it, and gives it
+//! back. The user interface is up to the application: joshua draws nothing, and does not
+//! depend on a GUI library.
+//!
+//! ```
+//! use joshua::{EditorCommand, SceneDefinition, SceneEditor};
+//!
+//! let scene = SceneDefinition::from_toml(r#"
+//!     name = "Yard"
+//!     [[templates]]
+//!     name = "crate"
+//!     kind = "Prop"
+//! "#)?;
+//! let mut editor = SceneEditor::open(&scene)?;
+//! editor.run(EditorCommand::SpawnFromTemplate {
+//!     template: "crate".into(),
+//!     position: [1.0, 0.0, 2.0],
+//! })?;
+//! editor.move_selection([5.0, 0.0, 0.0])?;
+//! assert_eq!(editor.to_scene().entities[0].position, [6.0, 0.0, 2.0]);
+//! editor.undo();
+//! assert_eq!(editor.to_scene().entities[0].position, [1.0, 0.0, 2.0]);
+//! let toml = editor.to_scene().to_toml()?; // to save it
+//! # Ok::<(), joshua::JoshuaError>(())
+//! ```
+
+mod scene_editor;
+
+pub use scene_editor::SceneEditor;
 
 use serde::{Deserialize, Serialize};
 
-use crate::world::EntityId;
+use crate::scene::SceneNpcConfig;
+use crate::world::{Entity, EntityId};
 
 // ---------------------------------------------------------------------------
 // EditorMode
@@ -111,13 +139,18 @@ pub enum EditorCommand {
         /// Entity to select.
         entity_id: EntityId,
     },
+    /// Add an entity to the selection, or remove it if it is selected.
+    ToggleSelection {
+        /// Entity to select or not.
+        entity_id: EntityId,
+    },
     /// Deselect all.
     DeselectAll,
     /// Move an entity to a new position.
     MoveEntity {
         /// Entity to move.
         entity_id: EntityId,
-        /// Previous position.
+        /// Previous position. [`SceneEditor`] fills it in.
         from: [f64; 3],
         /// New position.
         to: [f64; 3],
@@ -126,23 +159,40 @@ pub enum EditorCommand {
     RotateEntity {
         /// Entity to rotate.
         entity_id: EntityId,
-        /// Previous rotation.
+        /// Previous rotation. [`SceneEditor`] fills it in.
         from: [f64; 3],
         /// New rotation.
         to: [f64; 3],
     },
-    /// Delete an entity. The command does not hold the entity: keep a copy to undo it.
+    /// Delete an entity.
     DeleteEntity {
         /// Entity to delete.
         entity_id: EntityId,
     },
-    /// Spawn an entity from a template. The command does not hold the ID of the new entity:
-    /// keep it to undo the command.
+    /// Spawn an entity from a template of the scene, and select it.
     SpawnFromTemplate {
         /// Template name.
         template: String,
         /// Spawn position.
         position: [f64; 3],
+    },
+    /// Replace an entity with a changed copy: its name, kind, tags, properties and so on. The
+    /// ID says which one it is.
+    UpdateEntity {
+        /// The entity as it should be.
+        entity: Box<Entity>,
+    },
+    /// Set the NPC configuration of an entity. `None` for that of its template, if any.
+    SetNpc {
+        /// Entity to configure.
+        entity_id: EntityId,
+        /// The configuration.
+        npc: Option<SceneNpcConfig>,
+    },
+    /// Several commands that are undone together. If one fails, none is run.
+    Group {
+        /// The commands, in order.
+        commands: Vec<EditorCommand>,
     },
 }
 
@@ -150,7 +200,9 @@ pub enum EditorCommand {
 // EditorState
 // ---------------------------------------------------------------------------
 
-/// The top-level editor state.
+/// The top-level editor state: what the user interface shows besides the scene.
+///
+/// The stacks only list the commands. [`SceneEditor`] has what it takes to undo them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EditorState {
     /// Current interaction mode.
@@ -190,10 +242,20 @@ impl EditorState {
         Self::default()
     }
 
+    /// Move a position to the nearest point of the grid, if snapping is on.
+    #[must_use]
+    pub fn snap(&self, position: [f64; 3]) -> [f64; 3] {
+        let spacing = self.grid_spacing;
+        if self.snap_to_grid && spacing.is_finite() && spacing > 0.0 {
+            position.map(|v| (v / spacing).round() * spacing)
+        } else {
+            position
+        }
+    }
+
     /// Record a command that was executed, pushing it onto the undo stack and clearing redo.
     ///
-    /// Applying the command to the world and the selection is up to the caller, and so is
-    /// reverting it after [`undo`](Self::undo).
+    /// This does not run it. [`SceneEditor::run`] does both.
     pub fn execute(&mut self, command: EditorCommand) {
         self.redo_stack.clear();
         self.undo_stack.push(command);

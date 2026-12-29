@@ -7,9 +7,9 @@
 //! Joshua is the game manager layer that sits on top of it. It provides:
 //!
 //! - **Headless simulation** — deterministic tick loop for training and testing
-//! - **NPCs** — perception, memory, scripted and rule-based actions; emotions and
-//!   relationships via bhava (`npc`), instincts via jantu (`creature`), pathfinding via
-//!   raasta (`navigation`)
+//! - **NPCs** — perception, memory, scripted and rule-based actions, walking and talking;
+//!   emotions and relationships via bhava (`npc`), instincts via jantu (`creature`),
+//!   pathfinding via raasta (`navigation`)
 //! - **Deterministic replay** — frame recording and playback
 //! - **Scene format** — TOML-based scene definitions and entity templates
 //! - **Engine bridge** — entity sync and scene conversion for kiran (`engine`)
@@ -21,8 +21,7 @@
 //! - **Multiplayer** — sessions over TCP with majra (`multiplayer`)
 //! - **Audit trail** — signed proof of what happened in a run, via libro (`audit`)
 //! - **Video** — film a simulation, or watch a video, via tarang (`media`)
-//!
-//! The visual editor consists of data types only. Its user interface is up to the application.
+//! - **Editor** — change scenes with undo and redo. The user interface is up to the application
 //!
 //! # Determinism
 //!
@@ -39,7 +38,7 @@
 //! Record it as [`InputEntry`] to replay a run.
 //!
 //! ```
-//! use joshua::{SceneDefinition, Simulation, SimulationConfig, TickEvent};
+//! use joshua::{SceneDefinition, Simulation, SimulationConfig, SimulationState};
 //!
 //! let scene = SceneDefinition::from_toml(r#"
 //!     name = "Gate"
@@ -54,15 +53,13 @@
 //! let mut sim = Simulation::new(SimulationConfig::new().with_max_ticks(Some(60)))?;
 //! let mut npcs = sim.load_scene(&scene)?;
 //! sim.start()?;
-//! while sim.state() == joshua::SimulationState::Running {
-//!     let tick = sim.tick_count() + 1;
-//!     for npc in &mut npcs {
-//!         let action = npc.tick(sim.world(), tick)?;
-//!         sim.emit(TickEvent::NpcAction { npc_id: npc.config.id, action });
-//!     }
+//! npcs[0].decide(joshua::NpcAction::Move { x: 2.0, y: 0.0, z: 0.0 });
+//! while sim.state() == SimulationState::Running {
+//!     sim.tick_npcs(&mut npcs)?;
 //!     let result = sim.step()?;
-//!     assert_eq!(result.tick, tick);
+//!     // `result.events` says what has happened.
 //! }
+//! assert_eq!(sim.world().get(npcs[0].entity_id).unwrap().position, [2.0, 0.0, 0.0]);
 //! assert_eq!(sim.tick_count(), 60);
 //! # Ok::<(), joshua::JoshuaError>(())
 //! ```
@@ -106,7 +103,7 @@ pub mod logging;
 pub use audit::AuditTrail;
 #[cfg(feature = "creature")]
 pub use creature::{CreatureState, DriveLevel, Instinct, InstinctType, SocialRole, SurvivalState};
-pub use editor::{EditorCommand, EditorMode, EditorState, InspectorPanel, Selection};
+pub use editor::{EditorCommand, EditorMode, EditorState, InspectorPanel, SceneEditor, Selection};
 pub use engine::{EngineConfig, EngineEntityMapping, RenderHint};
 #[cfg(feature = "engine")]
 pub use engine::{

@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **replay** — `ReplayRecorder::finish`, and loading a `Recording`, return an error if the frames are not in ascending order after the initial snapshot. Loading also checks the format version and the frame count.
 - **multiplayer** — `Session::add_player` returns an error for a player who is already in the session, for a second host, and after the session has ended. The first used to replace the player.
 - **npc** — a `Scripted` NPC starts with its first action. It used to start with the second.
+- **npc** — an NPC only remembers changes: other entities in sight, or another action. It used to remember both in every tick, so that its memory reached back for a second. Migration: none, unless you count the entries.
 
 ### Added
 
@@ -31,6 +32,14 @@ These features used to pull in a crate that no code used.
 - **media** (tarang) — `VideoRecorder` films a simulation from above as an MP4 file. `VideoReader` decodes videos, and `watch` finds their scenes.
 - **multiplayer** (majra) — `GameServer` and `GameClient` connect a session over TCP. The server checks passwords, senders, sizes and rates, and removes players who do not answer. The connection is not encrypted.
 - **security** (t-ron) — `NpcGuard` checks what AI-driven NPCs do against a policy, and keeps prompt injections from the models. `AiDirector::with_guard` puts it to use.
+
+#### NPCs and editor
+
+These parts used to be types without behavior.
+
+- **npc** — `Simulation::tick_npcs` lets NPCs act: they walk at their new `speed` until they arrive, face where they go, and hear what others say. Scripts go on when the NPC has arrived. `tick_npcs_on` finds the way around obstacles, with `Navigator::route` or another function. `Npc::walk` and `destination`.
+- **creature** — `CreatureState::act` turns instincts into actions: creatures look for entities with the tags `food` and `water`, flee from those with the tag `threat`, projectiles and rivals, or fight or freeze, and rest, explore and seek company. `instinct_action`, which only waited or thought, is deprecated.
+- **editor** — `SceneEditor` opens a scene, runs commands on it, undoes and redoes them exactly, and gives the scene back. New commands: `ToggleSelection`, `UpdateEntity`, `SetNpc` and `Group`. `EditorState::snap`.
 
 #### Core
 
@@ -63,7 +72,7 @@ These features used to pull in a crate that no code used.
 - **Tracing** — instrumented simulation start/stop/step, world spawn/despawn, NPC tick/action selection, scene spawn_into, replay finish/seek.
 - **Builder APIs** — `SimulationConfig::with_*`, `NpcConfig::with_*`, `SceneEntity::with_*`, `SceneDefinition::new`, `PlayerInfo::new`/`with_host` for ergonomic construction of `#[non_exhaustive]` types.
 - **Benchmark suite** — 8 criterion benchmarks: `world_spawn_100`, `world_query_radius_1000`, `simulation_step`, `simulation_100_ticks`, `npc_tick`, `world_snapshot_500`, `replay_record_100_frames`, `scene_spawn_100`.
-- 319 tests (unit, integration and documentation). `tests/everything.rs` uses scripts, physics, replay, audit and video in one simulation, twice, with the same result.
+- 359 tests (unit, integration and documentation). `tests/everything.rs` uses scripts, physics, replay, audit and video in one simulation, twice, with the same result.
 
 ### Changed
 
@@ -102,6 +111,7 @@ These features used to pull in a crate that no code used.
 - **npc** — mood contagion affected the wrong NPCs if one of them had no entity.
 - **npc** — of several rules with the same priority, the last one won instead of the first.
 - **npc** — a memory with a capacity of 0 kept one entry.
+- **creature** — drives grew with the number of ticks instead of time, and creatures started out afraid without a reason.
 - **creature** — a threat calmed down a creature whose fear was above 0.8.
 - **creature** — `set_drive` ignored instincts that the creature did not have yet.
 - **navigation** — positions up to one cell outside of the lower edges, and NaN, counted as inside the grid.
@@ -126,12 +136,15 @@ Before and after the audit, both with Rust 1.101. The fastest of many single run
 | `query_radius_indexed`, 10,000 entities | 5.17 µs | 3.28 µs | −36% |
 | Spawn a scene of 100 entities | 19.6 µs | 16.8 µs | −14% |
 | `World::snapshot`, 1000 entities | 36.3 µs | 31.4 µs | −13% |
-| `Npc::tick`, 50 entities nearby | 15.4 µs | 15.2 µs | −1% |
+| `Npc::tick`, 26 entities nearby | 8.4 µs | 2.5 µs | −70% |
 
-Despawning got slower because it keeps the order of the other entities.
+Despawning got slower because it keeps the order of the other entities. `Npc::tick` got
+faster because the NPC does not write down what it knows already.
 
 The new integrations, on the same busy machine:
 
+- `tick_100_npcs`: 0.27 ms for 100 NPCs that see each other and walk
+- `editor_delete_undo_1000`: 40 µs, to delete an entity of 1000 and bring it back
 - `physics_step_100_bodies`: 0.88 ms, including the sync in both directions
 - `audit_1000_frames`: 1.6 ms, so 1.6 µs per frame
 - `video_frame_720p`: 18 ms, to draw and encode it

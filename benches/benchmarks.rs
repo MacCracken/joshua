@@ -129,6 +129,49 @@ fn bench_npc_tick(c: &mut Criterion) {
     });
 }
 
+/// 100 NPCs that see each other and walk to and fro.
+fn bench_tick_npcs(c: &mut Criterion) {
+    let mut sim = Simulation::with_defaults().unwrap();
+    let mut npcs: Vec<_> = (0..100)
+        .map(|i| {
+            let mut e = Entity::new(format!("npc_{i}"), EntityKind::Npc);
+            e.position = [(i % 10) as f64 * 5.0, 0.0, (i / 10) as f64 * 5.0];
+            let [x, y, z] = e.position;
+            let actions = [z, z + 20.0].map(|z| NpcAction::Move { x, y, z });
+            let strategy = ReasoningStrategy::Scripted {
+                actions: actions.into(),
+            };
+            let config = NpcConfig::new("npc").with_perception_radius(15.0);
+            Npc::new(config, sim.world_mut().spawn(e), strategy)
+        })
+        .collect();
+    sim.start().unwrap();
+    c.bench_function("tick_100_npcs", |b| {
+        b.iter(|| {
+            sim.tick_npcs(&mut npcs).unwrap();
+            sim.step().unwrap()
+        });
+    });
+}
+
+fn bench_editor(c: &mut Criterion) {
+    let mut scene = SceneDefinition::new("bench");
+    for i in 0..1000 {
+        let entity = SceneEntity::new(format!("e_{i}"), EntityKind::Prop);
+        scene.entities.push(entity);
+    }
+    let mut editor = SceneEditor::open(&scene).unwrap();
+    let entity_id = editor.world().entities().nth(500).unwrap().id;
+    c.bench_function("editor_delete_undo_1000", |b| {
+        b.iter(|| {
+            editor
+                .run(EditorCommand::DeleteEntity { entity_id })
+                .unwrap();
+            black_box(editor.undo());
+        });
+    });
+}
+
 fn bench_world_snapshot(c: &mut Criterion) {
     let mut world = World::new();
     for i in 0..500 {
@@ -185,6 +228,8 @@ criterion_group!(
     bench_simulation_step,
     bench_simulation_100_ticks,
     bench_npc_tick,
+    bench_tick_npcs,
+    bench_editor,
     bench_world_snapshot,
     bench_replay_record,
     bench_scene_spawn,

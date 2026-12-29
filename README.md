@@ -11,9 +11,9 @@ v0.1.0, pre-release.
 | Module | Feature | What it does |
 |---|---|---|
 | `simulation`, `world`, `replay`, `scene` | — | Deterministic tick loop, entities, recordings, TOML scenes |
-| `npc` | — | Perception, memory, scripted and rule-based actions |
+| `npc` | — | Perception, memory, scripted and rule-based actions, walking and talking |
 | `npc`, `npc::ai` | `npc` | Emotions and relationships (bhava); decisions and conversations by language models (agnosai) |
-| `creature` | `creature` | Instincts (jantu). They do not lead to actions yet |
+| `creature` | `creature` | Instincts (jantu): creatures eat, drink, rest, explore, flee and fight |
 | `navigation` | `navigation` | Grid pathfinding (raasta) |
 | `engine` | `engine` | Entity sync and scene conversion for kiran 1.1 |
 | `physics` | `physics` | Rigid bodies, collisions and raycasts (impetus) |
@@ -23,7 +23,7 @@ v0.1.0, pre-release.
 | `media` | `media` | Film a simulation, or watch a video (tarang). Needs a C++ compiler |
 | `security` | `security` | Policy and prompt injection checks for AI-driven NPCs (t-ron) |
 | `logging` | `logging` | `tracing` output, set up with `JOSHUA_LOG` |
-| `editor` | — | Data types only: no user interface, and commands do not change the world |
+| `editor` | — | Changes scenes, with undo and redo. The user interface is up to the application |
 
 ## Use
 

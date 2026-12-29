@@ -18,7 +18,7 @@
 - [x] raasta integration — Navigator (grid pathfinding), NavPath, PathTarget, step_path, NPC path planning
 - [x] Tracing instrumentation — simulation start/stop/step, world spawn/despawn, NPC tick/action, scene spawn, replay
 - [x] Audit round — #[non_exhaustive] on all public structs, #[must_use] audit, select_action optimization, full cleanliness pass
-- [x] Benchmark suite — 13 benchmarks covering world, simulation, NPC, replay, scene operations
+- [x] Benchmark suite — 19 benchmarks covering world, simulation, NPC, replay, scene operations
 - [x] Deterministic RNG — `SimRng` (PCG32), saved with the simulation
 - [x] World spatial index — k-d tree, same results as the scan
 - [x] jantu integration, first part — instincts and survival state (`CreatureState`)
@@ -30,6 +30,9 @@
 - [x] t-ron security — `NpcGuard`: policy, rate limits and injection detection for AI-driven NPCs
 - [x] tarang integration — video export of simulations, watching videos
 - [x] majra integration — `GameServer` and `GameClient` over TCP
+- [x] NPC actions — `Simulation::tick_npcs`: NPCs walk, also around obstacles, and hear each other
+- [x] Creature behavior — `CreatureState::act`: instincts lead to eating, drinking, resting, exploring, flight and fight
+- [x] Scene editor — `SceneEditor`: commands that change a scene, exact undo and redo, saving
 - [x] P(-1) audit — Rust 1.100, current dependencies, byte-for-byte determinism, bug fixes with 35 regression tests (see CHANGELOG)
 
 ## Backlog
@@ -37,12 +40,10 @@
 ### Core Systems
 
 - [ ] Simulation tick hooks — user-defined callbacks per tick for game logic (on_tick, on_entity_spawn, on_entity_despawn)
-- [ ] Editor undo — `DeleteEntity` does not hold the entity and `SpawnFromTemplate` not the new ID, so neither can be reverted from the command alone
 
 ### NPC & AI
 
-- [ ] Carry out actions — `NpcAction::Move` is returned, but the application has to move the entity
-- [ ] jantu integration, rest — actions from instincts (`instinct_action` only waits or thinks), swarm behavior, pack hunting, territory
+- [ ] jantu integration, rest — swarm behavior, pack hunting, territory
 - [ ] bhava personality traits — wire bhava::traits::PersonalityProfile to NPC config, trait-driven mood baselines
 - [ ] bhava reasoning — use bhava::reasoning::select_reasoning_strategy for personality-driven action selection
 - [ ] Dialogue system — conversation trees, branching dialogue, NPC-to-NPC and NPC-to-player exchanges

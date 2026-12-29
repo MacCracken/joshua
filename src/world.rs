@@ -267,6 +267,29 @@ impl World {
         }
     }
 
+    /// The entity that was spawned next after another one, of those that are left.
+    pub(crate) fn next_after(&self, id: EntityId) -> Option<EntityId> {
+        let slot = *self.index.get(&id)?;
+        let next = self.slots[slot + 1..].iter().flatten().next()?;
+        Some(next.id)
+    }
+
+    /// Spawn an entity as if it had been spawned right before another one, or as the last one
+    /// if that is not there.
+    pub(crate) fn spawn_before(&mut self, entity: Entity, next: Option<EntityId>) {
+        let next = next.filter(|next| *next != entity.id && self.index.contains_key(next));
+        let Some(next) = next else {
+            self.spawn(entity);
+            return;
+        };
+        self.despawn(entity.id);
+        if let Some(slot) = self.index.get(&next).copied() {
+            self.slots.insert(slot, Some(entity));
+        }
+        self.compact();
+        self.spatial_index = None;
+    }
+
     /// Get an immutable reference to an entity.
     #[must_use]
     pub fn get(&self, id: EntityId) -> Option<&Entity> {

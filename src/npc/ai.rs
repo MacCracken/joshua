@@ -170,10 +170,7 @@ struct Pending {
 /// loop {
 ///     let tick = sim.tick_count() + 1;
 ///     let decisions = director.update(&mut npcs, sim.world(), tick)?; // record these
-///     for npc in &mut npcs {
-///         let action = npc.tick(sim.world(), tick)?;
-///         // ...
-///     }
+///     sim.tick_npcs(&mut npcs)?;
 ///     sim.step()?;
 /// }
 /// # }

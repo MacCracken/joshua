@@ -68,6 +68,9 @@ pub struct SceneNpcConfig {
     /// Memory capacity.
     #[serde(default = "default_memory_capacity")]
     pub memory_capacity: usize,
+    /// How fast the NPC walks, in world units per second.
+    #[serde(default = "crate::npc::default_speed")]
+    pub speed: f64,
     /// Reasoning strategy.
     #[serde(default = "default_strategy")]
     pub strategy: ReasoningStrategy,
@@ -82,6 +85,7 @@ impl SceneNpcConfig {
             personality_prompt: personality_prompt.into(),
             perception_radius: default_perception_radius(),
             memory_capacity: default_memory_capacity(),
+            speed: crate::npc::default_speed(),
             strategy: default_strategy(),
         }
     }
@@ -248,8 +252,8 @@ impl SceneDefinition {
     /// Check for mistakes that would make the scene spawn wrong or not at all.
     ///
     /// Returns an error if two templates have the same name, an entity refers to a template
-    /// that does not exist, a position or rotation is not finite, or a perception radius is
-    /// negative or NaN.
+    /// that does not exist, a position or rotation is not finite, or the perception radius or
+    /// speed of an NPC is negative or NaN.
     pub fn validate(&self) -> Result<()> {
         let error = |message: String| {
             Err(JoshuaError::InvalidParameter(format!(
@@ -257,9 +261,17 @@ impl SceneDefinition {
                 self.name
             )))
         };
-        let bad_radius = |npc: &Option<SceneNpcConfig>| {
-            npc.as_ref()
-                .is_some_and(|n| n.perception_radius.is_nan() || n.perception_radius < 0.0)
+        let check_npc = |owner: &str, name: &str, npc: &Option<SceneNpcConfig>| {
+            let Some(npc) = npc else {
+                return Ok(());
+            };
+            if npc.perception_radius.is_nan() || npc.perception_radius < 0.0 {
+                return error(format!("{owner} '{name}' has a bad perception radius"));
+            }
+            if !npc.speed.is_finite() || npc.speed < 0.0 {
+                return error(format!("{owner} '{name}' has a bad speed"));
+            }
+            Ok(())
         };
 
         let mut templates = HashSet::new();
@@ -267,12 +279,7 @@ impl SceneDefinition {
             if !templates.insert(template.name.as_str()) {
                 return error(format!("there are two templates '{}'", template.name));
             }
-            if bad_radius(&template.npc) {
-                return error(format!(
-                    "template '{}' has a bad perception radius",
-                    template.name
-                ));
-            }
+            check_npc("template", &template.name, &template.npc)?;
         }
         for entity in &self.entities {
             if let Some(name) = &entity.template
@@ -290,12 +297,7 @@ impl SceneDefinition {
                     entity.name
                 ));
             }
-            if bad_radius(&entity.npc) {
-                return error(format!(
-                    "entity '{}' has a bad perception radius",
-                    entity.name
-                ));
-            }
+            check_npc("entity", &entity.name, &entity.npc)?;
         }
         Ok(())
     }
@@ -339,7 +341,8 @@ impl SceneDefinition {
                 let config = NpcConfig::new(definition.name.clone())
                     .with_personality(npc.personality_prompt.clone())
                     .with_perception_radius(npc.perception_radius)
-                    .with_memory_capacity(npc.memory_capacity);
+                    .with_memory_capacity(npc.memory_capacity)
+                    .with_speed(npc.speed);
                 (config, npc.strategy.clone())
             });
         Ok((entity, npc))
@@ -432,6 +435,7 @@ mod tests {
                 personality_prompt: "You are a guard.".into(),
                 perception_radius: 30.0,
                 memory_capacity: 50,
+                speed: 3.0,
                 strategy: ReasoningStrategy::Random,
             }),
         };
@@ -537,6 +541,7 @@ template = "guard_template"
                         personality_prompt: "Hello".into(),
                         perception_radius: 50.0,
                         memory_capacity: 100,
+                        speed: 3.0,
                         strategy: ReasoningStrategy::Random,
                     }),
                     template: None,
@@ -571,6 +576,7 @@ template = "guard_template"
                     personality_prompt: "Guard duty.".into(),
                     perception_radius: 30.0,
                     memory_capacity: 50,
+                    speed: 3.0,
                     strategy: ReasoningStrategy::Random,
                 }),
             }],
@@ -653,6 +659,7 @@ template = "guard_template"
             personality_prompt: "test".into(),
             perception_radius: 10.0,
             memory_capacity: 50,
+            speed: 3.0,
             strategy: ReasoningStrategy::Random,
         };
         let json = serde_json::to_string(&cfg).unwrap();
