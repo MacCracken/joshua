@@ -19,7 +19,7 @@
 | **0.4 Oracle and ledger** | **done** 2027-01-01: 29 references by two methods, and a [ledger](ledger.md) of 347 tests, 542 items and 18 benchmarks |
 | **0.5 Sweep for conflicts** | **done** 2027-01-01: C1 to C20 in the [register](conflicts.md). The maintainer has decided all that change what a game does |
 | **1.1** Errors, IDs, random numbers, logging, settings | **done** 2027-01-01 |
-| **1.2** JSON, on bayan | **done** 2027-01-01. Two questions are open: [C21 and C22](conflicts.md#e-open-found-in-phase-12-and-not-decided) |
+| **1.2** JSON, on bayan | **done** 2027-01-01 |
 | **2.1** The world | next |
 | M3 to M10 | not started |
 

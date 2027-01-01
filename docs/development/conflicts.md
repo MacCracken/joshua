@@ -5,7 +5,7 @@ not only digits, needs the maintainer's word before it is built.
 
 "Exact" comes from the [oracle](../guides/oracle.md). The values of 0.2.0 are worked out from its formulas, in its order, in f64 and f32 (`scripts/oracle/old.py`). The Rust code was not run. What no formula shows was read in the code.
 
-**State, 2027-01-01**: the sweep of phase 0.5 is done. The maintainer has accepted section A as it was proposed ("Accept all"); the others follow from the rule that was accepted with the plan (D6). New rows are added in the phase that finds them. **C21 and C22 wait for the maintainer** (section E).
+**State, 2027-01-01**: the sweep of phase 0.5 is done. The maintainer has accepted section A as it was proposed ("Accept all"); the others follow from the rule that was accepted with the plan (D6). New rows are added in the phase that finds them. None waits for an answer.
 
 **Built so far**: C3, C4 and C6, and how a setting is read (phase 1.1).
 
@@ -107,11 +107,9 @@ Without any difference: the random numbers themselves, `next_f64`, `next_f32`, t
 - **Physics isn't saved with a simulation.** One that is saved in the middle and has bodies doesn't go on exactly as the original would. impetus can write its world, so this can be added after 1.0.0.
 - **The rotation that `sync_world` hands to kiran** was not swept: it goes through f32 sines of a library. It is exact in the port.
 
-## E. Open: found in phase 1.2, and not decided
+## E. Found in phase 1.2
 
-Until they are, the port does what 0.2.0 does.
-
-| # | Case | Rust 0.2.0 | Proposed |
+| # | Case | Rust 0.2.0 | joshua 1.0.0 |
 |---|---|---|---|
-| **C21** | Something with a place that is no number, or infinite, is saved | It is saved as `null`, without a word. Loading it then fails: "invalid type: null, expected f64". bayan writes `null` as well, as serde_json does | Saving it is an error that says so. *Costs*: a game that saves such a thing gets the error earlier, and no file |
-| **C22** | A saved generator whose `inc` is even, which none that joshua has made can be. PCG needs an odd one: with an even one the draws repeat much sooner | It is loaded, and gives bad numbers | It is refused: "`inc` has to be odd". *Costs*: a file that was changed by hand, or is broken, doesn't load any more. *It goes away with tyche's generator (D15), which has no `inc`* |
+| **C21** | Something whose place is no number, or infinite, is saved | It is saved as `null`, without a word. Loading it then fails: "invalid type: null, expected f64". bayan writes `null` as well, as serde_json does | **Decided by the maintainer, 2027-01-01**: saving it is an error that says so, before bayan gets to write it. A game hears of it at once, and gets no file. It is built with the first type that has a place (2.1), and holds for every f64 that is saved |
+| **C22** | A saved generator whose `inc` is even, which none that joshua has made can be. PCG needs an odd one: with an even one the draws repeat much sooner | It is loaded, and gives bad numbers | As in 0.2.0, until tyche's generator takes its place (D15), which has no `inc` |

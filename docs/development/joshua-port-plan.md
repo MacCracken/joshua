@@ -189,11 +189,11 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 - [x] **1.1 Errors, IDs, random numbers, logging, settings** (2027-01-01). The first code of joshua, in `src/`, and the first bundle, `dist/joshua.cyr`, which a program in a
       project of its own uses on every target. `tests/answers.cyr` puts the port before the oracle from here on. *C3, C4, C6, C13*
 - [x] **1.2 JSON** (2027-01-01): bayan reads and writes it, and joshua holds each field to being there, once, and of its kind ([0005](../adr/0005-bayan-reads-and-writes-json.md)). IDs and random
-      numbers are saved and loaded. *C21 and C22 were found, and are open.*
+      numbers are saved and loaded. *C21 and C22 were found.*
 
 ### M2 — World (360 lines, 28 tests)
 
-- [ ] **2.1** Entities in the order of spawning, queries with and without the index, snapshots. *C5, C19, C20*
+- [ ] **2.1** Entities in the order of spawning, queries with and without the index, snapshots. *C5, C19, C20, C21*
 
 ### M3 — Simulation and replay (779 lines, 47 tests)
 

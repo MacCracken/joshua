@@ -41,6 +41,7 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 24 | `EntityId::new` and `NpcId::new` end the program when the system has no random numbers | They return an error | No function of the library ends the program | phase 1.1 |
 | 25 | An I/O error has the system's words: `No such file or directory (os error 2)` | What was being done, and the number: `… (errno 2)`. The number is in the record as well | The words differ between systems | phase 1.1 |
 | 26 | What is wrong with a JSON text is a `serde_json::Error`, in its words, with a line and a column | A `JoshuaError`. What is no JSON has bayan's words, a line and a column. A field that is missing or of another kind has its name: `` `inc` is missing `` | bayan reads it. The place of a field comes with K9 | phase 1.2 |
+| 27 | A number that is none, or infinite, is saved as `null`, and the file can't be loaded | Saving it is an error that says so | A game should hear of it while it still has the simulation | C21 |
 
 ## Consequences
 
