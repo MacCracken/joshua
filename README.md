@@ -6,7 +6,7 @@ Joshua is NOT a game engine — that's [kiran](https://github.com/MacCracken/kir
 
 ## Status
 
-v0.1.0, pre-release.
+v0.2.0, pre-release. This is the last version in Rust: the port to Cyrius is [planned](docs/development/joshua-port-plan.md).
 
 | Module | Feature | What it does |
 |---|---|---|
@@ -31,7 +31,7 @@ Joshua needs Rust 1.100 or later. It is not on crates.io:
 
 ```toml
 [dependencies]
-joshua = { git = "https://github.com/MacCracken/joshua" }
+joshua = { git = "https://github.com/MacCracken/joshua", tag = "0.2.0" }
 ```
 
 `cargo doc --open --all-features` shows the documentation. It starts with an example, and with what an application has to do for its runs to be reproducible.

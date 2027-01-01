@@ -12,9 +12,9 @@
 
 | Thing | Value | Source |
 |---|---|---|
-| Rust source | `3d7880a`, `VERSION` 0.1.0, no tag in the local clone. **8,110** lines of library code without tests, comments and blanks; 7,112 without video | counted 2027-01-01 |
+| Rust source | joshua **0.2.0**, prepared on 2027-01-01 for the maintainer to tag (D8). Its `src/` is that of `3d7880a`. **8,110** lines of library code without tests, comments and blanks; 7,112 without video | counted 2027-01-01 |
 | Public surface | 348 functions and methods, 74 structs, 23 enums, 2 traits (`EngineBridge`, `PhysicsBridge`); 86 types with serde derives | pattern counts, same day |
-| Rust tests | 360: 276 unit, 76 integration, 8 doc tests. 13 of them need video. (The changelog says 359) | `cargo test --all-features -- --list`, 2027-01-01; not run for this plan |
+| Rust tests | 360: 276 unit, 76 integration, 8 doc tests. 13 of them need video, and one of these is only run by hand | `cargo test --all-features`, 2027-01-01: 359 passed, 1 ignored |
 | Benchmarks | 19 criterion benches in 2 files | `benches/` |
 | Number formats | f64 in world, simulation, NPCs, navigation and physics; f32 for feelings and drives | `src/` |
 | Dependencies | hisab, and 11 optional AGNOS crates. All are in Cyrius but tarang (§1) | `Cargo.toml`, `~/Repos` |

@@ -64,13 +64,13 @@ impl Run {
     fn play(&mut self, ticks: u64) {
         for _ in 0..ticks {
             let tick = self.sim.tick_count() + 1;
-            if tick % 3 == 0 {
+            if tick.is_multiple_of(3) {
                 let mut arrow = Entity::new(format!("arrow_{tick}"), EntityKind::Projectile);
                 arrow.id = self.sim.next_entity_id();
                 arrow.position = std::array::from_fn(|_| self.sim.rand_range(-9.0, 9.0));
                 self.sim.spawn(arrow);
             }
-            if tick % 5 == 0 {
+            if tick.is_multiple_of(5) {
                 let oldest = self.sim.world().query_kind(&EntityKind::Projectile)[0].id;
                 self.sim.despawn(oldest);
             }

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+The last release in Rust. joshua is being ported to Cyrius, and 1.0.0 will be the first release of the port: see the [port plan](docs/development/joshua-port-plan.md).
+
 ### Breaking
 
 - **toolchain** — the minimum supported Rust version is 1.100, as kiran 1.1, bhava 2.1, raasta 1.1 and jantu 1.2 need it. It was 1.89.
@@ -71,8 +75,8 @@ These parts used to be types without behavior.
 - **raasta integration** (`navigation` feature) — `Navigator` grid-based pathfinder with world↔grid coordinate conversion. `NavPath` waypoint sequence with advancement. `PathTarget` (position or entity). `find_path`, `find_path_for_npc`, `step_path`, `next_move` for full NPC path planning.
 - **Tracing** — instrumented simulation start/stop/step, world spawn/despawn, NPC tick/action selection, scene spawn_into, replay finish/seek.
 - **Builder APIs** — `SimulationConfig::with_*`, `NpcConfig::with_*`, `SceneEntity::with_*`, `SceneDefinition::new`, `PlayerInfo::new`/`with_host` for ergonomic construction of `#[non_exhaustive]` types.
-- **Benchmark suite** — 8 criterion benchmarks: `world_spawn_100`, `world_query_radius_1000`, `simulation_step`, `simulation_100_ticks`, `npc_tick`, `world_snapshot_500`, `replay_record_100_frames`, `scene_spawn_100`.
-- 359 tests (unit, integration and documentation). `tests/everything.rs` uses scripts, physics, replay, audit and video in one simulation, twice, with the same result.
+- **Benchmark suite** — 19 criterion benchmarks, among them `world_spawn_100`, `world_query_radius_1000`, `simulation_step`, `simulation_100_ticks`, `npc_tick`, `world_snapshot_500`, `replay_record_100_frames`, `scene_spawn_100`.
+- 360 tests (unit, integration and documentation), one of which is only run by hand: it writes a video to look at. `tests/everything.rs` uses scripts, physics, replay, audit and video in one simulation, twice, with the same result.
 
 ### Changed
 
@@ -149,6 +153,14 @@ The new integrations, on the same busy machine:
 - `audit_1000_frames`: 1.6 ms, so 1.6 µs per frame
 - `video_frame_720p`: 18 ms, to draw and encode it
 - `script_call`: 10.6 ms, most of which is starting the sandbox
+
+The rows of 2027-01-01 in `bench-history.csv` were recorded while other work kept the machine busy (a load of about 30). They are about twice as high as the older rows, and the code is not the reason. Side by side on that day, `217a15a` from before the audit against this version, medians of three runs:
+
+- `world_spawn_100`: 33.0 µs before, 31.0 µs now
+- `world_query_radius_1000`: 5.76 µs before, 4.34 µs now
+- `npc_tick`: 14.4 µs before, 2.47 µs now
+- `world_snapshot_500`: 52.3 µs before, 52.4 µs now
+- `scene_spawn_100`: 31.6 µs before, 31.3 µs now
 
 Earlier numbers, from another run:
 
