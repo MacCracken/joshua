@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- **port** — `main` is being ported to Cyrius. The Rust code of 0.2.0 is frozen in `rust-old/`, and `src/` starts anew. Migration: whoever uses the Rust crate from git has to name the tag `0.2.0`.
+
 ## [0.2.0] - 2027-01-01
 
 The last release in Rust. joshua is being ported to Cyrius, and 1.0.0 will be the first release of the port: see the [port plan](docs/development/joshua-port-plan.md).

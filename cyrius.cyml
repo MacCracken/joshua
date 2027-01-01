@@ -1,0 +1,17 @@
+[package]
+name = "joshua"
+version = "${file:VERSION}"
+description = "joshua — Cyrius port (from 17075 lines of Rust)"
+license = "GPL-3.0-only"
+language = "cyrius"
+cyrius = "6.7.24"
+
+[build]
+entry = "src/main.cyr"
+output = "build/joshua"
+
+[deps]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args"]
+
+[test]
+stdlib = ["assert", "bench"]

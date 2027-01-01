@@ -37,7 +37,7 @@
 
 ## Cyrius port
 
-The [port plan](joshua-port-plan.md) was accepted on 2027-01-01. The port begins when the last Rust release is tagged. Video comes after v1, once drishti has reached its v1 and tarang is ported.
+The [port plan](joshua-port-plan.md) was accepted on 2027-01-01, and the port began the same day. [state.md](state.md) says where it stands. Video comes after v1, once drishti has reached its v1 and tarang is ported.
 
 ## Backlog
 

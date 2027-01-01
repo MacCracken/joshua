@@ -6,7 +6,7 @@ Joshua is NOT a game engine — that's [kiran](https://github.com/MacCracken/kir
 
 ## Status
 
-v0.2.0, pre-release. This is the last version in Rust: the port to Cyrius is [planned](docs/development/joshua-port-plan.md).
+v0.2.0, pre-release. This is the last version in Rust. `main` is being [ported to Cyrius](docs/development/joshua-port-plan.md) and does not do anything yet: for a working joshua, use the tag `0.2.0`, which this page describes.
 
 | Module | Feature | What it does |
 |---|---|---|

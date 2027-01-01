@@ -1,7 +1,7 @@
 # joshua Rust → Cyrius port plan
 
-> **ACCEPTED, 2027-01-01**: D1 and D2 (§0.2) are the maintainer's own, and they took D3 to D14 (§0.3) as proposed. Nothing has been
-> moved or ported yet: the port begins when the last Rust release is tagged (D8).
+> **ACCEPTED, 2027-01-01**: D1 and D2 (§0.2) are the maintainer's own, and they took D3 to D14 (§0.3) as proposed. The port
+> began the same day, with phase 0.1. Where it stands is in [`state.md`](state.md).
 >
 > It follows the house [port method](../../../agnosticos/docs/development/planning/port-method.md) and the plan of
 > [kiran](../../../kiran/docs/development/kiran-port-plan.md), which joshua sits on.
@@ -12,7 +12,7 @@
 
 | Thing | Value | Source |
 |---|---|---|
-| Rust source | joshua **0.2.0**, prepared on 2027-01-01 for the maintainer to tag (D8). Its `src/` is that of `3d7880a`, but for the memory limit of scripts. **8,114** lines of library code without tests, comments and blanks; 7,116 without video | counted 2027-01-01 |
+| Rust source | joshua **0.2.0**, tag `0.2.0`, `21e9d77` (D8). Its `src/` is that of `3d7880a`, but for the memory limit of scripts. **8,114** lines of library code without tests, comments and blanks; 7,116 without video | counted 2027-01-01 |
 | Public surface | 348 functions and methods, 74 structs, 23 enums, 2 traits (`EngineBridge`, `PhysicsBridge`); 86 types with serde derives | pattern counts, same day |
 | Rust tests | 361: 277 unit, 76 integration, 8 doc tests. 13 of them need video, and one of these is only run by hand | `cargo test --all-features`, 2027-01-01: 360 passed, 1 ignored |
 | Benchmarks | 19 criterion benches in 2 files | `benches/` |
@@ -67,7 +67,7 @@ The first five change what gets built, so they matter most.
 
 ## 1. What has to be ready
 
-**Nothing but the tag of the last Rust release (D8).** Every dependency of 1.0.0 is released on cyrius 6.7.24.
+**Nothing.** The last Rust release is tagged (D8), and every dependency of 1.0.0 is released on cyrius 6.7.24.
 
 | Used for | Rust crate | Cyrius, 2027-01-01 |
 |---|---|---|
@@ -187,8 +187,8 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 
 *Done when* every function has a source for its right values, and every gate has been seen to fail on a planted fault.
 
-- [ ] **0.1 Freeze.** The maintainer tags the last Rust release (D8). Then `cargo clean` and `cyrius port`. A dry run on 2027-01-01 moves `src/`, `benches/`,
-      `tests/` and the Cargo files to `rust-old/`, and keeps `VERSION`, `CLAUDE.md` and the roadmap.
+- [x] **0.1 Freeze** (2027-01-01). The maintainer tagged 0.2.0 (`21e9d77`). `cyrius port` moved the Rust code to `rust-old/`; the two scripts went there by hand, as in
+      the sibling ports. Every file is the same as before.
 - [ ] **0.2 Scaffold.** `cyrius.cyml`, CI for three targets, `state.md`, `CLAUDE.md` rewritten for Cyrius. ADRs: the port; its API divergences; the limit of
       accuracy; joshua beside kiran (D7).
 - [ ] **0.3 Probes** (§6).
