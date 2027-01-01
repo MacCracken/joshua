@@ -1,0 +1,156 @@
+# answers.cyr — what the port answers to the oracle: the program that scripts/oracle/sweep.py asks (the gate `truth`).
+# It reads the calls from the standard input, a line for each: a reference's name and its arguments as kind:bits, in
+# hexadecimal. It prints the results in the same way, or - for a function that joshua doesn't have yet. Each number is
+# taken exactly as its bits say, and a decimal (s) as its text.
+
+const ARGS = 1000;
+
+var word: i64[ARGS];                                       # the whole number, or the bits of an f32, f64 or setting
+var args = 0;
+var name = 0;
+var name_len = 0;
+var said = 0;                                              # a str_builder with all answers, written at the end
+
+# Whether the call is for this reference.
+fn asked(what: cstring): i64 { return strlen(what) == name_len && memeq(what, name, name_len) == 1; }
+
+# Argument k as an f64.
+fn double(k): f64 {
+    var x: f64 = word[k];
+    return x;
+}
+
+# Puts a result: its kind, and its bits in hexadecimal.
+fn put(kind: cstring, x): i64 {
+    var b: u8[16];
+    var n = 16;
+    while (n == 16 || x != 0) {
+        n = n - 1;
+        b[n] = (x & 15) + 48 + 39 * ((x & 15) > 9);
+        x = x >> 4;
+        if (n == 0) { break; }
+    }
+    str_builder_add_cstr(said, kind);
+    str_builder_add(said, str_new(&b + n, 16 - n));
+    return str_builder_putc(said, 32);
+}
+
+# Puts a whole number, or a decision.
+fn put_int(n): i64 { return put("i:", n); }
+
+# Puts an f64.
+fn put_f64(x: f64): i64 { return put("d:", load64(&x)); }
+
+# Puts an f32.
+fn put_f32(x: f32): i64 {
+    var b: f32[1];
+    b[0] = x;
+    return put("f:", load32(&b));
+}
+
+# What is made of random numbers, settings and IDs. Returns 1 when the call was for one of them.
+fn foundation(): i64 {
+    if (asked("rng.draw") == 1) {
+        var r: JoshuaRng;
+        joshua_rng_init(&r, word[0], word[1]);
+        for (var k = 1; k < word[2]; k += 1) { joshua_rng_u32(&r); }
+        put_int(joshua_rng_u32(&r));
+        return 1;
+    }
+    if (asked("rng.f64") == 1) {
+        put_f64(_joshua_draw_f64(word[0]));
+        return 1;
+    }
+    if (asked("rng.f32") == 1) {
+        put_f32(_joshua_draw_f32(word[0]));
+        return 1;
+    }
+    if (asked("rng.range") == 1) {
+        var x: f64 = _joshua_draw_range(double(0), double(1), word[2]);
+        put_f64(x);
+        put_int(x < double(1));
+        return 1;
+    }
+    if (asked("rng.normal") == 1) {
+        put_f64(_joshua_draw_normal(word[0], word[1]));
+        return 1;
+    }
+    if (asked("ids.entity") == 1) {
+        var id: JoshuaEntityId;
+        joshua_entity_id_from_seed(&id, word[0], word[1]);
+        put_int(id.high);
+        put_int(id.low);
+        return 1;
+    }
+    if (asked("ids.npc") == 1) {
+        var id: JoshuaNpcId;
+        joshua_npc_id_from_seed(&id, word[0], word[1]);
+        put_int(id.high);
+        put_int(id.low);
+        return 1;
+    }
+    if (asked("setting.written") == 1) {
+        var s: JoshuaSetting;
+        if (_joshua_setting_of(&s, double(0)) == 0) { return 0; }
+        put_int(s.digits);
+        put_int(s.power);
+        return 1;
+    }
+    return 0;
+}
+
+# Reads one argument, the bytes from p to before e. The text of a decimal is not kept: nothing takes one yet.
+fn read(p, e): i64 {
+    var v = 0;
+    for (var q = p + 2; q < e; q += 1) {
+        var c = load8(q);
+        v = (v << 4) + c - 48 - 39 * (c > 57);
+    }
+    if (args < ARGS) {
+        word[args] = v;
+        args = args + 1;
+    }
+    return 0;
+}
+
+# The harness: takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    said = str_builder_new();
+    var calls = str_builder_new();
+    var some = alloc(65536);
+    var n = 1;
+    while (n > 0) {
+        n = sys_read(0, some, 65536);
+        if (n > 0) { str_builder_add(calls, str_new(some, n)); }
+    }
+    if (n < 0) { return 5; }
+    var text: Str = str_builder_build(calls);
+    var p = str_data(text);
+    var end = p + str_len(text);
+    while (p < end) {
+        var e = p;
+        while (e < end && load8(e) > 32) { e = e + 1; }
+        name = p;
+        name_len = e - p;
+        args = 0;
+        while (e < end && load8(e) != 10) {
+            while (e < end && load8(e) == 32) { e = e + 1; }
+            var from = e;
+            while (e < end && load8(e) > 32) { e = e + 1; }
+            if (e > from) { read(from, e); }
+        }
+        if (foundation() == 0) { str_builder_putc(said, 45); }
+        str_builder_putc(said, 10);
+        p = e + 1;
+    }
+    var all: Str = str_builder_build(said);
+    for (var from = 0; from < str_len(all); from = from + n) {
+        n = sys_write(1, str_data(all) + from, str_len(all) - from);
+        if (n <= 0) { return 2; }
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,0 +1,147 @@
+# rng.tcyr — the random numbers: the same as everybody's PCG32, and inside of their limits. Each expected value is from
+# scripts/oracle/refs.py, or from who published it. Whether all others are right is for the oracle to say
+# (scripts/oracle/sweep.py, rng.).
+
+# The bits of an f64.
+fn bits(x: f64): i64 { return load64(&x); }
+
+# What M. O'Neill's own program prints for the seed 42 and the stream 54 (pcg-c, pcg32-demo, round 1).
+fn test_published() {
+    test_group("the numbers of PCG32");
+    var r: JoshuaRng;
+    joshua_rng_init(&r, 42, 54);
+    assert_eq(joshua_rng_u32(&r), 0xA15C02B7, "the first number");
+    assert_eq(joshua_rng_u32(&r), 0x7B47F409, "the second");
+    assert_eq(joshua_rng_u32(&r), 0xBA1D3330, "the third");
+    assert_eq(joshua_rng_u32(&r), 0x83D2F293, "the fourth");
+    assert_eq(joshua_rng_u32(&r), 0xBFA4784B, "the fifth");
+    assert_eq(joshua_rng_u32(&r), 0xCBED606E, "the sixth");
+    return 0;
+}
+
+# The first draw of a seed and a stream, the 1000th, and what the next four make as an f64, from -3 to 9, and as a
+# normal number.
+fn goes_on(seed, stream, first, last, plain, between, normal): i64 {
+    var r: JoshuaRng;
+    joshua_rng_init(&r, seed, stream);
+    assert_eq(joshua_rng_u32(&r), first, "the first draw");
+    for (var i = 1; i < 999; i += 1) { joshua_rng_u32(&r); }
+    assert_eq(joshua_rng_u32(&r), last, "the 1000th");
+    var x: f64 = joshua_rng_f64(&r);
+    assert_eq(bits(x), plain, "from 0 to 1");
+    x = joshua_rng_range(&r, -3.0, 9.0);
+    assert_eq(bits(x), between, "from -3 to 9");
+    x = joshua_rng_normal(&r);
+    return assert_eq(bits(x), normal, "a normal one");
+}
+
+# 0.2.0 compares with hisab's generator, which has only one stream since it is in Cyrius. So the numbers come from the
+# oracle, which has them from PCG's own description, by two methods.
+# rust src/rng.rs: same_numbers_as_hisab
+fn test_seeds() {
+    test_group("seeds and streams");
+    goes_on(0, 0, 0xE4C14788, 0x155AAB4B, 0x3FDC398232400000, 0x40144D9525200000, 0x3FF0BBFFF053B647);
+    goes_on(42, 0, 0x21B756EE, 0xD9EA5B81, 0x3FE0B0762B000000, 0x3FF1494C36800000, 0x3FE326DD56C20B02);
+    goes_on(-1, 7, 0xDB7B2723, 0x56A0EBEF, 0x3FE0B570EDC00000, 0xBFFF495997400000, 0xBFEE553123909D04);
+    goes_on(1, -1, 0xFFF00001, 0xD8BFA0CD, 0x3FC5AD2C4A800000, 0x400CEB8C86600000, 0x3FE318168A5D844D);
+    # Both numbers of the state are all that there is to it.
+    var a: JoshuaRng;
+    joshua_rng_init(&a, 1983, 0);
+    for (var i = 0; i < 17; i += 1) { joshua_rng_u32(&a); }
+    var b = JoshuaRng { a.state, a.inc };
+    var same = 1;
+    for (var i = 0; i < 100; i += 1) { same = same && joshua_rng_u32(&a) == joshua_rng_u32(&b); }
+    assert_eq(same, 1, "who has the state goes on with the same numbers");
+    return 0;
+}
+
+# rust src/rng.rs: next_f32_stays_below_one
+fn test_f32() {
+    test_group("numbers in an f32");
+    var b: f32[1];
+    b[0] = _joshua_draw_f32(0xFFFFFFFF);
+    assert_eq(load32(&b), 0x3F7FFFFF, "the largest draw is the largest f32 below 1");
+    var r: JoshuaRng;
+    joshua_rng_init(&r, 3, 0);
+    var inside = 0;
+    for (var i = 0; i < 10000; i += 1) {
+        var x: f64 = f32_to(joshua_rng_f32(&r));
+        inside = inside + (x >= 0.0 && x < 1.0);
+    }
+    assert_eq(inside, 10000, "all of them are from 0 to below 1");
+    return 0;
+}
+
+# C3 and C6 of docs/development/conflicts.md.
+fn test_range() {
+    test_group("ranges");
+    var end: f64 = 0x4024000020000000;                     # 10 + 2^-20
+    var x: f64 = _joshua_draw_range(10.0, end, 0xFFFFFFFF);
+    assert_eq(bits(x), 0x402400001FFFFFFF, "the largest draw stays below the upper end");
+    x = _joshua_draw_range(5.0, 5.0, 0xFFFFFFFF);
+    assert_eq(bits(x), bits(5.0), "a range of nothing has its one number");
+    x = _joshua_draw_range(-0.0, 1.0, 0);
+    assert_eq(bits(x), 0, "a zero has no sign");
+    x = _joshua_draw_range(-1.0, 1.0, 0x80000000);
+    assert_eq(bits(x), 0, "nor has the middle");
+    x = _joshua_draw_range(9.0, -3.0, 0x40000000);
+    assert_eq(bits(x), bits(6.0), "from above to below");
+    var most: f64 = 0x7FEFFFFFFFFFFFFF;
+    x = _joshua_draw_range(-most, most, 0x80000000);
+    assert_eq(bits(x), 0, "the widest range has a middle");
+    x = _joshua_draw_range(-most, most, 0xC0000000);
+    assert_eq(bits(x), 0x7FDFFFFFFFFFFFFF, "and three quarters");
+    var one = 1;                                           # the bits of 2^-1074
+    var least: f64 = one;
+    x = _joshua_draw_range(0.0, least, 0xFFFFFFFF);
+    assert_eq(bits(x), 0, "nothing lies between 0 and the smallest number");
+    x = _joshua_draw_range(-least, 0.0, 0xFFFFFFFF);
+    assert_eq(bits(x), bits(-least), "nor below 0");
+    x = _joshua_draw_range(0.0, F64_INFINITY, 0x80000000);
+    assert_eq(bits(x), bits(F64_INFINITY), "without an end it is infinite");
+    x = _joshua_draw_range(0.0, F64_INFINITY, 0);
+    assert_eq(bits(x), bits(F64_NAN), "or no number, and the same one on every target");
+    x = _joshua_draw_range(F64_NAN, 1.0, 7);
+    assert_eq(bits(x), bits(F64_NAN), "as from a NaN");
+    return 0;
+}
+
+# C4 of docs/development/conflicts.md, and that the numbers are spread as they should be.
+fn test_normal() {
+    test_group("normal numbers");
+    var x: f64 = _joshua_draw_normal(0, 0);
+    assert_eq(bits(x), 0x401B0E08D9986A8D, "a draw of 0 is the farthest from the middle, 6.764");
+    x = _joshua_draw_normal(7, 0x40000000);
+    assert_eq(bits(x), 0, "a quarter of a turn is 0");
+    x = _joshua_draw_normal(7, 0xC0000000);
+    assert_eq(bits(x), 0, "and so are three");
+    var r: JoshuaRng;
+    joshua_rng_init(&r, 1983, 0);
+    var near = 0;
+    var above = 0;
+    for (var i = 0; i < 100000; i += 1) {
+        x = joshua_rng_normal(&r);
+        near = near + (x > -1.0 && x < 1.0);
+        above = above + (x > 0.0);
+    }
+    # 68.27 % and a half, and five standard deviations of a count: 736 and 791.
+    assert(near > 67533 && near < 69005, "two thirds are within one standard deviation");
+    assert(above > 49209 && above < 50791, "and as many above 0 as below");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_published();
+    test_seeds();
+    test_f32();
+    test_range();
+    test_normal();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,10 +1,9 @@
-# main.cyr — says where the port stands. joshua is a library: its modules come with M1
-# (docs/development/joshua-port-plan.md).
+# main.cyr — says where the port stands (docs/development/state.md). joshua is a library: games include dist/joshua.cyr.
 
 # Prints that line; its return value is the exit status.
 fn main() {
     alloc_init();
-    println("joshua: the port to Cyrius has just begun; the tag 0.2.0 has the Rust crate");
+    println("joshua: the port to Cyrius has its foundation; the tag 0.2.0 has the Rust crate");
     return 0;
 }
 

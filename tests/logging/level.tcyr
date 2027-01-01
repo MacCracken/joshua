@@ -1,0 +1,87 @@
+# level.tcyr — how much joshua tells: what JOSHUA_LOG can say, and that only the first call counts.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + (level == SK_WARN);
+    return 0;
+}
+
+# The level that a value of JOSHUA_LOG asks for, or -1.
+fn level_of(text: cstring): i64 { return _joshua_log_list(text, strlen(text)); }
+
+# What can be written.
+fn test_words() {
+    test_group("what JOSHUA_LOG can say");
+    assert_eq(level_of("trace"), SK_TRACE, "trace");
+    assert_eq(level_of("debug"), SK_DEBUG, "debug");
+    assert_eq(level_of("info"), SK_INFO, "info");
+    assert_eq(level_of("warn"), SK_WARN, "warn");
+    assert_eq(level_of("error"), SK_ERROR, "error");
+    assert_eq(level_of("off"), 0, "off");
+    assert_eq(level_of("WaRn"), SK_WARN, "in any case");
+    assert_eq(level_of("4"), SK_DEBUG, "or as a number");
+    assert_eq(level_of("0"), 0, "0 is off");
+    assert_eq(level_of(""), 0, "and so is nothing");
+    assert_eq(level_of(",,"), 0, "however it is written");
+    assert_eq(level_of("info,debug"), SK_DEBUG, "the last one counts");
+    assert_eq(level_of("joshua=trace"), SK_TRACE, "one for joshua");
+    assert_eq(level_of("joshua=trace,error"), SK_TRACE, "counts more than one for all");
+    assert_eq(level_of("joshua=trace,error,joshua=info"), SK_INFO, "and the last of those");
+    return 0;
+}
+
+# What can't.
+fn test_odd() {
+    test_group("what it can't say");
+    assert_eq(level_of("warning"), -1, "another word");
+    assert_eq(level_of("war"), -1, "half of one");
+    assert_eq(level_of("warn "), -1, "a blank behind it");
+    assert_eq(level_of("6"), -1, "a number that is none");
+    assert_eq(level_of("/"), -1, "what stands before the digits");
+    assert_eq(level_of("joshua="), -1, "no level");
+    assert_eq(level_of("joshua::world=debug"), -1, "a module");
+    assert_eq(level_of("kiran=debug"), -1, "another library");
+    assert_eq(level_of("info,loud"), -1, "one good word doesn't help");
+    return 0;
+}
+
+# rust src/logging.rs: second_init_does_not_panic
+# rust tests/regressions.rs: logging_can_be_initialized_twice
+fn test_init() {
+    test_group("the first call");
+    sakshi_set_emit_hook(&keep);
+    assert_eq(_joshua_log_start("loud"), SK_WARN, "what is not understood gives warn");
+    assert_streq(&line, "joshua::logging: JOSHUA_LOG is not understood, and warn is used", "and is told");
+    assert_eq(_joshua_log_start(0), SK_WARN, "without the variable it is warn");
+    assert_eq(_joshua_log_start("joshua=debug"), SK_DEBUG, "or what the variable says");
+    assert_eq(told, 1, "and nothing is told");
+    assert_eq(sakshi_get_level(), SK_DEBUG, "it is sakshi's level");
+    assert_eq(joshua_log_init(), SK_DEBUG, "a second call changes nothing");
+    sakshi_set_level(SK_ERROR);
+    assert_eq(joshua_log_init(), SK_ERROR, "nor does it take back what the program has set since");
+    # As in a program that has just begun. What the variable says here nobody knows, but it is a level.
+    _joshua_log_level = -1;
+    var level = joshua_log_init();
+    assert(level >= 0 && level <= SK_TRACE, "the variable is read");
+    assert_eq(joshua_log_init(), level, "once");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_words();
+    test_odd();
+    test_init();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -59,12 +59,14 @@ def quaternion():
     return [F64.nearest(Q(random.gauss(0, 1))) for _ in range(4)]
 
 
+FELT = "0.4 -0.4 -0.3 0.2 0.05 0.1 -0.1 0.02".split()
 CASES = {
     "rng.draw": lambda: [random.getrandbits(64), random.choice((0, random.getrandbits(63), random.randrange(9999))), random.randint(1, 300)],
     "rng.f64": lambda: [draw()], "rng.f32": lambda: [draw()],
-    "rng.range": lambda: sorted(some(2), key=F64.value) + [draw()], "rng.normal": lambda: [draw() | 1, draw()],
+    "rng.range": lambda: sorted(some(2), key=F64.value) + [draw()], "rng.normal": lambda: [draw(), draw()],
     "ids.entity": lambda: [random.getrandbits(64), random.randrange(10 ** random.randint(1, 18))],
     "ids.npc": lambda: [random.getrandbits(64), random.randrange(10 ** random.randint(1, 18))],
+    "setting.written": lambda: [random.choice((number(100), above(10), random.getrandbits(64) & ~(1 << 62)))],
     "sim.dt": lambda: [rate(), scale()], "sim.time": lambda: [random.randrange(10 ** random.randint(1, 9)), rate(), scale()],
     "world.distance": lambda: some(6), "world.within": lambda: some(6) + [above(150)],
     "text.tenths": lambda: [number(1000)],
@@ -76,8 +78,8 @@ CASES = {
     "creature.drive": lambda: [F32.nearest(Q(random.random())), random.choice("0.06 0.03 0.02 -0.5 -0.2 -0.3 -0.44".split()), random.randint(0, 400), rate(), scale()],
     "creature.wander": lambda: some(3) + [draw(), draw()], "creature.flee": lambda: some(3, 30) + some(3 * random.randint(1, 4), 30),
     "creature.keeps_going": lambda: some(6, 30) + some(3 * random.randint(1, 3), 30),
-    "feelings.threat": lambda: [above(60), above(60), number(1)],
-    "feelings.fade": lambda: [number(1), number(1), random.choice((D("300"), above(600))), random.randrange(90000), rate(), scale()],
+    "feelings.grow": lambda: [random.choice(FELT), rate(), scale()], "feelings.threat": lambda: [above(60), above(60), random.choice(FELT), rate(), scale()],
+    "feelings.fade": lambda: [number(1), number(1), random.choice((D("300"), above(600))), random.randrange(9000), rate(), scale()],
     "body.rotation": lambda: some(3, 7), "engine.rotation": lambda: some(3, 7), "body.euler": quaternion,
     "body.steps": lambda: [random.randint(0, 400), rate(), scale(), random.choice((D("0.01"), F64.nearest(Q(1, 60)), above(1)))],
     "engine.nested": lambda: [single(50) for _ in range(3 * random.randint(1, 6))],
@@ -89,20 +91,25 @@ EDGES = [
     ("rng.draw", [0, 0, 1]), ("rng.draw", [TOP, TOP >> 1, 1]), ("rng.draw", [42, 54, 6]),
     ("rng.f64", [0]), ("rng.f64", [0xFFFFFFFF]), ("rng.f32", [0]), ("rng.f32", [0xFFFFFFFF]), ("rng.f32", [255]),
     ("rng.range", [D("10"), F64.nearest(10 + Q(1, 1 << 20)), 0xFFFFFFFF]), ("rng.range", [NONE, ONE, 0]), ("rng.range", [AT[0], AT[0], 7]),
-    ("rng.normal", [1, 0]), ("rng.normal", [0xFFFFFFFF, 1 << 31]), ("rng.normal", [1, 1 << 30]), ("rng.normal", [1, 3 << 30]), ("rng.normal", [1 << 31, 1]),
+    ("rng.normal", [0, 0]), ("rng.normal", [0, 1 << 31]), ("rng.normal", [1, 0]), ("rng.normal", [0xFFFFFFFF, 1 << 31]), ("rng.normal", [1, 1 << 30]), ("rng.normal", [1, 3 << 30]), ("rng.normal", [1 << 31, 1]), ("rng.normal", [0xFFFFFFFF, (1 << 30) + 1]), ("rng.normal", [7, (3 << 30) - 1]), ("rng.normal", [7, 1 << 29]), ("rng.normal", [7, 7 << 29]),
     ("ids.entity", [0, 0]), ("ids.entity", [TOP, 1]), ("ids.entity", [1983, (1 << 62) - 1]), ("ids.npc", [0, 0]), ("ids.npc", [TOP, 0]),
+    ("rng.range", [D("-1"), ONE, 1 << 31]), ("rng.range", [D("-1"), ONE, (1 << 31) + 1]), ("rng.range", [D("3"), ONE, 0xFFFFFFFF]), ("rng.range", [D("-1e-300"), NONE, 0xFFFFFFFF]),
+    ("rng.range", [D("-1e308"), D("1e308"), 1 << 31]), ("rng.range", [1 << 63 | F64.infinity - 1, F64.infinity - 1, 0xFFFFFFFF]), ("rng.range", [1, 2, 0xFFFFFFFF]), ("rng.range", [1, F64.infinity - 1, 0]), ("rng.range", [1 << 63 | 1, NONE, 1]),
+    ("setting.written", [NONE]), ("setting.written", [1 << 63]), ("setting.written", [D("0.1")]), ("setting.written", [D("-300")]), ("setting.written", [1]), ("setting.written", [F64.infinity - 1]), ("setting.written", [D("1e23")]),
+    ("setting.written", [F64.nearest(Q(1, 1 << 44))]), ("setting.written", [F64.nearest(Q(1, 1 << 25))]), ("setting.written", [F64.nearest(Q(1 << 53) + 2)]), ("setting.written", [UP]),     # where one of the neighbours is nearer, and between two decimals
     ("sim.dt", [1, ONE]), ("sim.dt", [60, D("0.1")]), ("sim.time", [0, 60, ONE]), ("sim.time", [3, 20, ONE]), ("sim.time", [1 << 53, 60, ONE]),
     ("world.distance", AT + AT), ("world.distance", [D("3"), NONE, NONE, NONE, D("4"), NONE]),
     ("world.within", [D("3"), NONE, NONE, NONE, D("4"), NONE, D("5")]),                        # exactly at the edge
-    ("world.within", [D("0.1")] + [NONE] * 5 + [D("0.1")]), ("world.within", AT + AT + [NONE]), ("world.within", AT + AT + [D("-1")]),
+    ("world.within", [D("0.1")] + [NONE] * 5 + [D("0.1")]), ("world.within", [D("4.8"), D("1.6"), D("-2.4")] + [NONE] * 3 + [D("5.6")]), ("world.within", AT + AT + [NONE]), ("world.within", AT + AT + [D("-1")]),
     ("world.within", [D("1e200")] + [NONE] * 5 + [D("1e160")]), ("world.within", [D("1e-170")] + [NONE] * 5 + [D("1e-200")]),
     ("text.tenths", [D("0.25")]), ("text.tenths", [D("0.35")]), ("text.tenths", [D("0.75")]), ("text.tenths", [D("-0.05")]), ("text.tenths", [NONE]),
     ("npc.walk", [10, 60, ONE, D("3")] + [NONE] * 3 + [HALF, NONE, NONE]),                      # arrives just now: C1
+    ("npc.walk", [600, 60, ONE, D("0.3")] + [NONE] * 3 + [D("3"), NONE, NONE]), ("npc.walk", [599, 60, ONE, D("0.3")] + [NONE] * 3 + [D("3"), NONE, NONE]),
     ("npc.walk", [9, 60, ONE, D("3")] + [NONE] * 3 + [HALF, NONE, NONE]), ("npc.walk", [0, 60, ONE, D("3")] + [NONE] * 3 + AT),
     ("npc.walk", [50, 60, ONE, NONE] + [NONE] * 3 + AT), ("npc.walk", [20, 60, ONE, D("3")] + [NONE] * 3 + [NONE, D("5"), NONE]),   # straight up
     ("npc.walk", [400, 60, ONE, D("3")] + [NONE] * 3 + [ONE, NONE, NONE, ONE, NONE, D("-1")]),
-    ("editor.snap", [HALF, ONE]), ("editor.snap", [D("-0.5"), ONE]), ("editor.snap", [D("2.5"), ONE]), ("editor.snap", [NONE, D("0.1")]), ("editor.snap", [D("0.3"), D("0.1")]),
-    ("nav.cell", [D("101.5"), D("-0.5"), NONE, NONE, D("0.1")]), ("nav.cell", [ONE, D("-1"), ONE, NONE, ONE]), ("nav.cell", [D("1e300"), D("-1e300"), NONE, NONE, ONE]),
+    ("editor.snap", [HALF, ONE]), ("editor.snap", [D("-0.5"), ONE]), ("editor.snap", [D("2.5"), ONE]), ("editor.snap", [NONE, D("0.1")]), ("editor.snap", [D("0.3"), D("0.1")]), ("editor.snap", [D("1e22"), D("0.1")]),
+    ("nav.cell", [D("101.5"), D("-0.5"), NONE, NONE, D("0.1")]), ("nav.cell", [D("-714"), D("7"), NONE, NONE, D("0.7")]), ("nav.cell", [ONE, D("-1"), ONE, NONE, ONE]), ("nav.cell", [D("1e300"), D("-1e300"), NONE, NONE, ONE]),
     ("nav.centre", [0, -1, NONE, ONE, D("0.1")]), ("nav.length", AT), ("nav.length", AT + AT), ("nav.length", [NONE] * 3 + [D("3"), D("9"), D("4")]),
     ("nav.reached", [D("3"), NONE, NONE, D("4"), D("5")]), ("nav.reached", [NONE] * 5), ("nav.reached", [NONE] * 4 + [D("-1")]),
     ("creature.drive", [S("0.5"), "0.06", 300, 60, ONE]), ("creature.drive", [S("1"), "0.06", 9, 60, ONE]), ("creature.drive", [S("0.01"), "-0.5", 60, 60, ONE]),
@@ -114,19 +121,27 @@ EDGES = [
     # Cosines of 0.753, 0.70007 and 0.6997
     ("creature.keeps_going", [NONE] * 3 + [D("8"), NONE, D("7"), D("-1"), NONE, NONE]), ("creature.keeps_going", [NONE] * 3 + [D("10"), NONE, D("10.2"), D("-1"), NONE, NONE]),
     ("creature.keeps_going", [NONE] * 3 + [D("10"), NONE, D("10.21"), D("-1"), NONE, NONE]),
-    ("feelings.threat", [NONE, D("50"), D("0.8")]), ("feelings.threat", [D("50"), D("50"), D("0.8")]), ("feelings.threat", [D("51"), D("50"), D("0.8")]),
+    ("feelings.grow", ["0.05", 60, ONE]), ("feelings.grow", ["0.05", 20, ONE]), ("feelings.grow", ["-0.1", 144, D("2")]),                  # C14
+    ("feelings.threat", [NONE, D("50"), "0.4", 60, ONE]), ("feelings.threat", [D("50"), D("50"), "0.4", 60, ONE]), ("feelings.threat", [D("51"), D("50"), "0.4", 20, ONE]),
     ("feelings.fade", [D("0.8"), NONE, D("300"), 18000, 60, ONE]), ("feelings.fade", [D("0.8"), D("0.1"), D("300"), 0, 60, ONE]),
     ("body.rotation", [NONE] * 3), ("engine.rotation", [NONE] * 3), ("body.rotation", [D("3.14159265358979323846"), NONE, NONE]),
     ("body.euler", [NONE, NONE, NONE, ONE]), ("body.euler", [HALF, HALF, D("-0.5"), HALF]), ("body.euler", [D("-0.5"), HALF, HALF, HALF]),   # straight up, straight down
     ("body.euler", [ONE, NONE, NONE, ONE]), ("body.euler", [NONE, D("2"), NONE, NONE]),
-    ("body.steps", [1, 60, ONE, UP]), ("body.steps", [60, 60, ONE, UP]), ("body.steps", [0, 60, ONE, UP]), ("body.steps", [1, 60, ONE, D("0.5")]),
+    ("body.steps", [114, 60, ONE, D("0.01")]), ("body.steps", [1, 60, ONE, UP]), ("body.steps", [60, 60, ONE, UP]), ("body.steps", [0, 60, ONE, UP]), ("body.steps", [1, 60, ONE, D("0.5")]),
     ("body.steps", [3, 4, ONE, D("0.25")]), ("body.steps", [2, 4, ONE, D("0.5")]),                # exactly now
     ("engine.nested", [S("0.1"), S("0.2"), S("0.3")]),
 ]
 
 
+def setting(bits):
+    """The decimal that an f64 stands for, by the second method."""
+    from second import SECOND
+    digits, power = SECOND["setting.written"](F64.value(bits))
+    return digits * Q(10) ** power
+
+
 def asked(name, bits):
-    return [{"f": F32.value, "d": F64.value, "i": int, "s": Q}[k](b) for k, b in zip(kinds(REFS[name].args, len(bits)), bits)]
+    return [{"f": F32.value, "d": F64.value, "w": setting, "i": int, "s": Q}[k](b) for k, b in zip(kinds(REFS[name].args, len(bits)), bits)]
 
 
 def differ(name, bits):

@@ -1,0 +1,39 @@
+# consumer.cyr — a program that takes joshua as a game does: the bundle, and what dist/joshua.deps lists.
+# scripts/gates.sh builds it in a project of its own, on each target, with logging and without, and runs it.
+
+include "lib/joshua.cyr"
+
+# Ends with 0 when what it asked of joshua came back right.
+fn main(): i64 {
+    alloc_init();
+    #ifdef JOSHUA_LOGGING
+    joshua_log_init();
+    #endif
+    var err: JoshuaError;
+    var t, code = joshua_fail(&err, JOSHUA_ERR_INVALID_PARAMETER, "a strange game");
+    println(joshua_error_text(&err));
+    if (t != Err || code != JOSHUA_ERR_INVALID_PARAMETER) { return 1; }
+    var r: JoshuaRng;
+    joshua_rng_init(&r, 42, 54);
+    if (joshua_rng_u32(&r) != 0xA15C02B7) { return 2; }
+    var x: f64 = joshua_rng_normal(&r);
+    if (x < -7.0 || x > 7.0) { return 3; }
+    var s: JoshuaSetting;
+    if (_joshua_setting_of(&s, 0.1) == 0 || s.digits != 1 || s.power != -1) { return 4; }
+    var id: JoshuaEntityId;
+    var v = 0;
+    t, v = joshua_entity_id_new(&id, &err);
+    if (t == Err) { return 5; }
+    # Nothing of this takes memory.
+    var used = alloc_used();
+    for (var i = 0; i < 1000; i += 1) {
+        t, v = joshua_entity_id_new(&id, &err);
+        x = joshua_rng_range(&r, -1.0, 1.0);
+        if (_joshua_setting_of(&s, x) == 0) { return 6; }
+    }
+    if (alloc_used() != used) { return 7; }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

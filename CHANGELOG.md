@@ -6,12 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **bundle** — `dist/joshua.cyr`, the Cyrius library in one file. So far it has what follows here; the rest of 0.2.0 comes phase by phase.
+- **errors** — `JoshuaError`: a code and a text that says what is wrong, in a record that takes no memory of its own. The ten kinds of 0.2.0, and one for when there is no memory.
+- **ids** — `JoshuaEntityId` and `JoshuaNpcId`, random ones and those of a seed, which are the same as in 0.2.0.
+- **rng** — `JoshuaRng`, with the same draws as `SimRng`. What is made of them is now the same on every platform, and within 1 ulp of the exact result. A range never returns its upper end, and a normal number is at most 6.76 away from 0.
+- **settings** — a setting such as a cell of 0.1 is read as the decimal that is written.
+- **logging** — `joshua_log_init` and `JOSHUA_LOG`, in programs that are compiled with `-D JOSHUA_LOGGING`.
+
 ### Changed
 
 - **port** — `main` is being ported to Cyrius. The Rust code of 0.2.0 is frozen in `rust-old/`, and `src/` starts anew. Migration: whoever uses the Rust crate from git has to name the tag `0.2.0`.
 - **gates** — `scripts/gates.sh` is every check there is, and CI runs it on x86_64 Linux, aarch64 Linux and Windows. `scripts/gates_faults.py` plants faults to see whether they are caught.
 - **ci** — runs on versions of Ubuntu by their number, and no longer on `ubuntu-latest`, which changed under 0.2.0 and broke its tests.
 - **oracle** — the right values of every function that computes a number, by two methods that share no code ([guide](docs/guides/oracle.md)).
+- **conflicts** — where 0.2.0 gives something else than exact mathematics or its own documentation, with both values ([register](docs/development/conflicts.md)).
 - **ledger** — every test, public item and benchmark of 0.2.0 that is ported, and by what ([ledger](docs/development/ledger.md)).
 - **probes** — `scripts/probes/` and `scripts/port-fit.py` ask the libraries below what the port has to know, and [the report](docs/development/probes.md) has the answers.
 - **docs** — decision records, among them [what is different from Rust](docs/adr/0002-differences-from-rust.md) and [what belongs to joshua and what to kiran](docs/adr/0004-joshua-beside-kiran.md).

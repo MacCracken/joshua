@@ -75,6 +75,8 @@ The [port plan](joshua-port-plan.md) was accepted on 2027-01-01, and the port be
 
 ## Future
 
+- [ ] Save physics with a simulation, so that one with bodies goes on exactly after loading
+- [ ] Sources for how creatures and feelings change: hunger, tiredness, boredom, and what a friend does to somebody's joy
 - [ ] Training harness — headless batch runs for RL agent training
 - [ ] Scenario DSL — declarative scenario definitions
 - [ ] Replay analysis — post-hoc analysis of simulation recordings

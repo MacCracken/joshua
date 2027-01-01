@@ -1,0 +1,74 @@
+# level.fcyr — what JOSHUA_LOG says comes from outside. Lists of good words are held against the level that they were
+# made for, and lists with anything in them may only give a level, or none.
+
+const CASES = 200000;
+
+var r = 0;
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# The word for a level.
+fn word(level): cstring {
+    match level {
+        0 => { return "off"; }
+        1 => { return "error"; }
+        2 => { return "warn"; }
+        3 => { return "info"; }
+        4 => { return "debug"; }
+        _ => { return "trace"; }
+    }
+    return "";
+}
+
+# Whether one list is read as it should be.
+fn one(): i64 {
+    var b: u8[128];
+    var n = 0;
+    var all = 0;
+    var own = -1;
+    for (var k = below(6); k > 0; k = k - 1) {
+        var level = below(6);
+        if (below(3) == 0) {
+            memcpy(&b + n, "joshua=", 7);
+            n = n + 7;
+            own = level;
+        } else { all = level; }
+        if (below(3) == 0) {
+            b[n] = 48 + level;
+            n = n + 1;
+        } else {
+            var w = word(level);
+            for (var i = 0; i < strlen(w); i += 1) { b[n + i] = load8(w + i) - 32 * below(2); }
+            n = n + strlen(w);
+        }
+        if (k > 1) {
+            b[n] = 44;
+            n = n + 1;
+        }
+    }
+    if (own < 0) { own = all; }
+    var p = alloc(n);                                      # in a block of its own, so that a byte too far is seen
+    memcpy(p, &b, n);
+    if (_joshua_log_list(p, n) != own) { return 0; }
+    if (n == 0) { return 1; }
+    store8(p + below(n), below(256));
+    var level = _joshua_log_list(p, n);
+    return level >= -1 && level <= 5;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    r = alloc(sizeof(JoshuaRng));
+    joshua_rng_init(r, 1983, 2);
+    var right = 0;
+    for (var i = 0; i < CASES; i += 1) { right = right + one(); }
+    assert_eq(right, CASES, "lists of levels");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

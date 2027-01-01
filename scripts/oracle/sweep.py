@@ -7,7 +7,8 @@
 
 PROGRAM (tests/answers.cyr) reads lines with a reference's name and its arguments, and answers each with the results, or with - if it has no
 such function. Arguments and results are kind:word, and a word is the 64 bits of it in hexadecimal digits: f:3f800000 d:3ff0000000000000
-i:7 i:ffffffffffffffff, which is -1. A decimal stands as it is, s:0.06.
+i:7 i:ffffffffffffffff, which is -1. A setting is an f64 as well, w:3fb999999999999a, and stands for the decimal 0.1. A decimal stands as
+it is, s:0.06.
 
 It gets CASES random calls for each (200 otherwise) of the input that a game has, the edges of cross.py, and for what takes numbers of any
 size the whole range of f64. A result is wrong if it is more than 1 ulp off, which is to say that it is neither of the two numbers that the
@@ -33,12 +34,19 @@ def positive(n):
     return [b & ~F64.sign or 1 for b in wild(n)]
 
 
+def cancelling():
+    """A range and a draw that meet next to 0, where nearly all digits cancel out."""
+    high, d = positive(1)[0], random.choice((draw(), random.randrange(1, 9), (1 << 32) - random.randrange(1, 9))) or 1
+    low = F64.nearest(-F64.value(high) * Q(d, (1 << 32) - d))
+    return [low + random.randint(-2, 2), high, d] if F64.finite(low + 2) else [F64.sign | high, high, d]
+
+
 RANGE = {
-    "rng.range": lambda: sorted(wild(2), key=F64.value) + [draw()], "sim.dt": lambda: [rate()] + positive(1),
+    "rng.range": lambda: random.choice((cancelling, lambda: sorted(wild(2), key=F64.value) + [draw()]))(), "setting.written": lambda: wild(1), "sim.dt": lambda: [rate()] + positive(1),
     "sim.time": lambda: [random.getrandbits(53), rate()] + positive(1),
     "world.distance": lambda: wild(6), "world.within": lambda: wild(6) + wild(1), "editor.snap": lambda: wild(1) + positive(1),
     "nav.cell": lambda: wild(4) + positive(1), "nav.length": lambda: wild(9), "nav.reached": lambda: wild(5),
-    "feelings.threat": lambda: positive(2) + wild(1), "body.euler": lambda: wild(4),
+    "body.euler": lambda: wild(4),
 }
 
 
@@ -145,12 +153,13 @@ def judge(jobs, lines, quiet=False):
 
 
 def due():
-    """The references of functions that the ledger has as ported, or whose phase is done."""
+    """The references of functions that the ledger has as ported, or whose phase is done, and of those that only the port has: these come with
+    their functions."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     import ledger
     (items, _), (done, _), phases = ledger.everything(), ledger.ported(), ledger.plan()
     have = {(i.file, i.name) for i in items if i.kind == "item" and (phases.get(i.phase) or (i.kind, i.file, i.name) in done)}
-    return {r.name for r in REFS.values() if have & set(r.rust)}
+    return {r.name for r in REFS.values() if not r.rust or have & set(r.rust)}
 
 
 def main():

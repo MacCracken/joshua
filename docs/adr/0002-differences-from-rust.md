@@ -10,8 +10,8 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 
 ## Decision
 
-**Each difference in what joshua offers is a row here, with its reason.** A difference in a number, and not in the offer, is a row in the register of conflicts, which phase
-0.5 begins; until then they are in the plan's [§3.1](../development/joshua-port-plan.md#31-conflicts-known-so-far). The guide for moving from Rust is written from both.
+**Each difference in what joshua offers is a row here, with its reason.** A difference in a number, and not in the offer, is a row in the
+[register of conflicts](../development/conflicts.md). The guide for moving from Rust is written from both.
 
 | # | Rust 0.2.0 | joshua 1.0.0 | Why | From |
 |---|---|---|---|---|
@@ -28,6 +28,18 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 11 | The network, scripts and models run on tokio | On threads | There is no tokio | D13 |
 | 12 | `CreatureState::instinct_action` | Not there | Deprecated in 0.2.0. `act` does what it was meant to do | plan §4 |
 | 13 | `media`: video | Not in 1.0.0. It comes after it | tarang isn't ported yet | D1 |
+| 14 | A setting such as a cell of 0.1 is the nearest f64 | It is the decimal that is written | Otherwise whole places lie in the wrong cells, and whoever walks at 0.3 arrives a tick late | C1, C2, C9, C13 |
+| 15 | Physics gets the length of its step from the game, usually `dt()` | One step for each tick, unless a game gives a length | A rounded 1/60 is none, and needed a tolerance | C9 |
+| 16 | Feelings grow by the tick | By time, as fast as at 60 Hz | They faded by time already | C14 |
+| 17 | Who hears somebody depends on the order of the NPCs | On where everybody was when the tick began | As for seeing | C15 |
+| 18 | NPCs see entities of the kind `Trigger` | They don't | They are documented as invisible | C16 |
+| 19 | `step_physics` works in a simulation that is paused or over | It returns an error | As `step` and `tick_npcs` do | C17 |
+| 20 | Who can't get somewhere tries again after 1 to 60 ticks | After 60 | So it is documented | C18 |
+| 21 | A random range can give its upper end, a normal number can be 37, and a huge range gives infinity | Never the end, 6.76 at the most, and a number | So it is documented, or the exact value | C3, C4, C6 |
+| 22 | `JOSHUA_LOG` takes a filter for each module, as `tracing` has them: `joshua::world=debug` | One level: `debug`, or `joshua=debug`. Anything else gives `warn`, and a warning | sakshi has one level for the whole process. raasta and bhava read their variables in the same way | phase 1.1 |
+| 23 | `logging::try_init` does nothing if the program has a subscriber already | `joshua_log_init` sets sakshi's level the first time it is called. A program that sets the level itself doesn't call it | sakshi can't tell whether somebody has set it up | phase 1.1 |
+| 24 | `EntityId::new` and `NpcId::new` end the program when the system has no random numbers | They return an error | No function of the library ends the program | phase 1.1 |
+| 25 | An I/O error has the system's words: `No such file or directory (os error 2)` | What was being done, and the number: `… (errno 2)`. The number is in the record as well | The words differ between systems | phase 1.1 |
 
 ## Consequences
 

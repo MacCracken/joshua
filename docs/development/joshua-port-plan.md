@@ -133,22 +133,7 @@ platform only. With ganita's correctly rounded functions it does on all three.
 
 ### 3.1 Conflicts known so far
 
-Computed on 2027-01-01 from the formulas in `src/`, in Python floats against exact fractions. The Rust code was not run. M0 sweeps the rest.
-
-| # | Call | Rust | Exact | What it means |
-|---|---|---|---|---|
-| C1 | `tick_npcs`: walking 0.5 units at 3 units/s and 60 Hz | 11 ticks | 10 | One tick late in 2,954 of 6,000 distances and speeds tried. **Behaviour** |
-| C2 | `world_to_grid`: x = 101.5 with cells of 0.1 | cell 1015 | 1014 | The f64 `0.1` is a little more than 1/10. Whoever writes 0.1 means 1015. **Behaviour: what does 0.1 mean?** |
-| C3 | `rand_range(10, 10 + 2⁻²⁰)` with the largest draw | the upper end | below it | The documentation excludes the upper end. **Behaviour** |
-| C4 | `next_normal` when the raw draw is 0 | 37.17 | — | The next smallest draw gives 6.66. Happens once in 2³² draws. **Behaviour** |
-| C5 | `query_radius`: entity at 1e200, radius 1e160 | found | not found | The squares overflow. Likewise 1e-170 with radius 1e-200, where they vanish |
-| C6 | `rand_range(-1e308, 1e308)` | infinite | finite | `hi − lo` overflows |
-| C7 | hunger of a creature after 300 ticks | 0.7999961 | 0.8 | 65 ulp of f32: a sum of rounded steps |
-| C8 | `sim_time` at 20 Hz, tick 3 | 0.15000000000000002 | 0.15 | Within 1 ulp, but not correctly rounded in a third of all ticks |
-| C9 | `ImpetusBridge::step` | adds a tolerance of 10⁻⁶ steps | none | Read, not run. With whole ticks per second the number of steps can be exact |
-| C10 | `sync_world`, which removes stale kiran entities | in the order of a hash map | in the world's order | Read, not run. That order differs from run to run, against "determinism is sacred" |
-| C11 | joy of 0.8 with a half-life of 300 s, after 300 s of ticks | 0.4000000000002755, in f64 | 0.4 | A sum of rounded steps. Found by [P6](probes.md#p6--feelings); decided in phase 6.1 |
-| C12 | the yaw of somebody who walks exactly towards +Z | −π | π | Half a turn has two names. −π comes from a negative zero; any other way that is nearly +Z gives the one or the other. Found by the [oracle](../guides/oracle.md) |
+They are in the [register](conflicts.md), C1 to C20, with both values for each. Phase 0.5 has looked for them with the oracle, by 0.2.0's own formulas and by reading. The Rust code was not run.
 
 ---
 
@@ -196,16 +181,17 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 - [x] **0.3 Probes** (2027-01-01), answered in [`probes.md`](probes.md). Three things change: joshua reads and writes JSON itself, `contact.rs` doesn't port, and scripts can be limited in steps, which phase 8.1 decides.
 - [x] **0.4 Oracle and ledger** (2027-01-01). The [oracle](../guides/oracle.md) has 29 references by two methods, MPFR and exact fractions. The [ledger](ledger.md) has the
       347 tests, 542 public items and 18 benchmarks that 1.0.0 ports, each with its phase, and the source of every number.
-- [ ] **0.5 Sweep for conflicts.** All rows that change behaviour go to the maintainer together.
+- [x] **0.5 Sweep for conflicts** (2027-01-01). The [register](conflicts.md) has C1 to C20. The maintainer decided the eleven rows that change what a game does, and the oracle knows their answers.
 
 ### M1 — Foundation (218 lines, 7 tests)
 
-- [ ] **1.1** Errors, UUIDs, `SimRng`, logging. *C3, C4, C6*
+- [x] **1.1 Errors, IDs, random numbers, logging, settings** (2027-01-01). The first code of joshua, in `src/`, and the first bundle, `dist/joshua.cyr`, which a program in a
+      project of its own uses on every target. `tests/answers.cyr` puts the port before the oracle from here on. *C3, C4, C6, C13*
 - [ ] **1.2** JSON: a writer, and a strict reader that says where a text is wrong ([P5](probes.md#p5--json)).
 
 ### M2 — World (360 lines, 28 tests)
 
-- [ ] **2.1** Entities in the order of spawning, queries with and without the index, snapshots. *C5*
+- [ ] **2.1** Entities in the order of spawning, queries with and without the index, snapshots. *C5, C19, C20*
 
 ### M3 — Simulation and replay (779 lines, 47 tests)
 
@@ -219,7 +205,7 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 *Done when* the example in `lib.rs` runs: a scene is loaded, a guard walks to where they were sent, and the run is the same each time. From here on
 joshua can be used without a window.
 
-- [ ] **4.1** NPCs: perception, memory, strategies, walking, hearing. *C1*
+- [ ] **4.1** NPCs: perception, memory, strategies, walking, hearing. *C1, C12, C15, C16, C18*
 - [ ] **4.2** Scenes in TOML and CYML, templates, `load_scene`.
 
 ### M5 — Editor (530 lines, 20 tests)
@@ -228,7 +214,7 @@ joshua can be used without a window.
 
 ### M6 — Feelings, creatures, navigation (648 lines and the bhava part of `npc`, 17 tests)
 
-- [ ] **6.1** Feelings, relationships, contagion.
+- [ ] **6.1** Feelings, relationships, contagion. *C11, C14*
 - [ ] **6.2** Creatures. *C7*
 - [ ] **6.3** Navigation. *C2*
 
@@ -236,7 +222,7 @@ joshua can be used without a window.
 
 *Done when* a ball that an NPC kicks rolls the same way on three targets, and kiran shows it where joshua has it.
 
-- [ ] **7.1** Physics in 3D. *C9*
+- [ ] **7.1** Physics in 3D. *C9, C17*
 - [ ] **7.2** The bridge to kiran 2, `JoshuaSystem`, scenes both ways. *C10*
 
 ### M8 — Scripts, models, guard (1,161 lines, 35 tests)
@@ -290,6 +276,7 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K5 | drishti, tarang | drishti 1.0.0, then the port of tarang | video, after v1 (D1) |
 | K6 | impetus | A public call for the contacts of a step. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-where-do-two-bodies-touch.md) | nothing: joshua reads the internal list, as kiran does |
 | K7 | impetus | A hull lies 32 mm deep in the floor, and a box of the same size 10. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-a-hull-lies-deeper-than-a-box.md) | nothing |
+| K8 | ganita | Public names for its steps with two and three f64s. `src/rng.cyr` calls them by their private ones, `_gcr_two_prod`, `_gcr_ln_core` and three others, which a release may rename. The build would then fail. kiran has the same row (its L17). Not filed: ganita is part of the stdlib | nothing |
 
 K1 to K3, K6 and K7 were filed in their repositories on 2027-01-01. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
 there, so neither needs an issue.

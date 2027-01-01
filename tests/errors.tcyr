@@ -1,0 +1,114 @@
+# errors.tcyr — errors say what kind they are and what is wrong, and their text never leaves its record.
+
+# A text of `n` bytes, each of them `c`.
+fn row(c, n): cstring {
+    var p = alloc(n + 1);
+    memset(p, c, n);
+    store8(p + n, 0);
+    return p;
+}
+
+# rust src/error.rs: error_display
+# rust tests/integration.rs: error_types_accessible
+fn test_display() {
+    test_group("what an error says");
+    var err: JoshuaError;
+    var t, code = joshua_fail(&err, JOSHUA_ERR_INVALID_PARAMETER, "bad tick rate");
+    assert_eq(t, Err, "it is a failure");
+    assert_eq(code, JOSHUA_ERR_INVALID_PARAMETER, "with its code");
+    assert_eq(err.code, JOSHUA_ERR_INVALID_PARAMETER, "which the record has as well");
+    assert_eq(err.os, 0, "and the system had nothing to do with it");
+    assert_streq(joshua_error_text(&err), "invalid parameter: bad tick rate", "its text");
+    t, code = _joshua_fail_about(&err, JOSHUA_ERR_NPC, "there is no such NPC: ", "Falken", 6);
+    assert_streq(joshua_error_text(&err), "NPC error: there is no such NPC: Falken", "a name behind it");
+    t, code = joshua_fail(0, JOSHUA_ERR_REPLAY, "nobody asks why");
+    assert(t == Err && code == JOSHUA_ERR_REPLAY, "who gives no record gets the code");
+    return 0;
+}
+
+# Each of 0.2.0's ten kinds has its words, and its number for good.
+fn test_kinds() {
+    test_group("kinds of errors");
+    assert_streq(joshua_error_kind(JOSHUA_ERR_NONE), "no error", "0");
+    assert_streq(joshua_error_kind(1), "invalid parameter", "1");
+    assert_streq(joshua_error_kind(2), "simulation error", "2");
+    assert_streq(joshua_error_kind(3), "NPC error", "3");
+    assert_streq(joshua_error_kind(4), "script error", "4");
+    assert_streq(joshua_error_kind(5), "replay error", "5");
+    assert_streq(joshua_error_kind(6), "audit error", "6");
+    assert_streq(joshua_error_kind(7), "media error", "7");
+    assert_streq(joshua_error_kind(8), "network error", "8");
+    assert_streq(joshua_error_kind(9), "security error", "9");
+    assert_streq(joshua_error_kind(10), "I/O error", "10");
+    assert_streq(joshua_error_kind(11), "out of memory", "11");
+    assert_streq(joshua_error_kind(12), "unknown error", "a number that is none");
+    assert_streq(joshua_error_kind(-1), "unknown error", "and one below 0");
+    return 0;
+}
+
+# rust src/error.rs: error_from_io
+fn test_io() {
+    test_group("errors of the system");
+    var err: JoshuaError;
+    var t, code = _joshua_fail_io(&err, "missing", -2);
+    assert(t == Err && code == JOSHUA_ERR_IO, "it is a failure, with its code");
+    assert_eq(err.os, 2, "and the number that the system gave");
+    assert_streq(joshua_error_text(&err), "I/O error: missing (errno 2)", "its text");
+    t, code = joshua_fail(&err, JOSHUA_ERR_SCRIPT, "it prints too much");
+    assert_eq(err.os, 0, "the next error doesn't keep that number");
+    t, code = _joshua_fail_io(0, "missing", -2);
+    assert(t == Err && code == JOSHUA_ERR_IO, "and a record isn't needed");
+    return 0;
+}
+
+# The record has 1,007 bytes for a text. What is longer is cut between two characters.
+fn test_length() {
+    test_group("long texts");
+    assert_eq(sizeof(JoshuaError), 1024, "the record is 1 KiB");
+    var err: JoshuaError;
+    var text = joshua_error_text(&err);
+    var kind = strlen("audit error: ");
+    var t, code = joshua_fail(&err, JOSHUA_ERR_AUDIT, row(97, 1007 - kind));
+    assert_eq(strlen(text), 1007, "a text that just fits");
+    assert_eq(load8(text + 1006), 97, "is whole");
+    t, code = joshua_fail(&err, JOSHUA_ERR_AUDIT, row(97, 1008 - kind));
+    assert_eq(strlen(text), 1007, "one byte more, and it is as long");
+    assert_streq(text + 1003, "a…", "and has a mark at its end");
+    t, code = joshua_fail(&err, JOSHUA_ERR_AUDIT, row(97, 100000));
+    assert_eq(strlen(text), 1007, "however long it is");
+    # é is two bytes. The mark begins at byte 1004 or, where that is the second half of an é, one before it.
+    var many = str_builder_new();
+    for (var i = 0; i < 600; i += 1) { str_builder_add_cstr(many, "é"); }
+    var s: Str = str_builder_build(many);
+    t, code = _joshua_fail_about(&err, JOSHUA_ERR_AUDIT, "", str_data(s), str_len(s));
+    assert_streq(text + 1001, "é…", "no character is cut in half");
+    t, code = _joshua_fail_about(&err, JOSHUA_ERR_AUDIT, "-", str_data(s), str_len(s));
+    assert_streq(text + 1002, "é…", "wherever it begins");
+    # What comes behind a text that is cut is left out.
+    var b: u8[16];
+    var x: JoshuaText;
+    _joshua_text_begin(&x, &b, 8);
+    _joshua_text_cstr(&x, "abcdefgh");
+    _joshua_text_cstr(&x, "i");
+    assert_streq(&b, "abcd…", "nothing stands behind the mark");
+    _joshua_text_begin(&x, &b, 8);
+    _joshua_text_cstr(&x, "abcdefg");
+    _joshua_text_cstr(&x, "h");
+    assert_streq(&b, "abcd…", "the mark takes the place of what was there");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_display();
+    test_kinds();
+    test_io();
+    test_length();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

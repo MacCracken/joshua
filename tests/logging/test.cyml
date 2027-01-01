@@ -1,0 +1,4 @@
+# What is compiled with `-D JOSHUA_LOGGING`. Every other suite is without it, and without sakshi.
+[test]
+stdlib = ["sakshi", "io"]
+defines = ["JOSHUA_LOGGING"]

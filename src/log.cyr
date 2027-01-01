@@ -1,0 +1,90 @@
+# log.cyr — how much joshua tells while it runs, on the stdlib's sakshi. The whole file is compiled only with
+# `-D JOSHUA_LOGGING`: without it joshua has no trace of logging, and needs no sakshi. A program that sets the flag
+# lists `sakshi` and `io` itself.
+#
+# Levels are sakshi's: SK_ERROR, SK_WARN, SK_INFO, SK_DEBUG and SK_TRACE, 1 to 5, and 0 for none. There is one for the
+# whole process, which every library on sakshi shares.
+
+#ifdef JOSHUA_LOGGING
+
+# The level that the first call of joshua_log_init has set, or -1 before it.
+var _joshua_log_level = -1;
+
+# Sets the level from the environment variable JOSHUA_LOG, or `warn` when it is not there or not understood, and returns
+# it. Only the first call does something, and a program that sets sakshi's level itself needs none. Call it before
+# there are other threads.
+#
+# JOSHUA_LOG is what raasta's RAASTA_LOG is, too: a list with commas. An item is `trace`, `debug`, `info`, `warn`,
+# `error` or `off` in any case, or 5 to 0; or one of these behind `joshua=`, which counts more than one that is for all.
+# The last one counts, and a list with nothing in it is off. Anything else, such as the level of one module, is not
+# understood, and a warning says so.
+# rust src/logging.rs: try_init
+fn joshua_log_init(): i64 {
+    if (_joshua_log_level >= 0) { return sakshi_get_level(); }
+    return _joshua_log_start(getenv("JOSHUA_LOG"));
+}
+
+# The first call, where `text` is what JOSHUA_LOG says, or 0 when it is not there.
+fn _joshua_log_start(text): i64 {
+    var level = SK_WARN;
+    if (text != 0) { level = _joshua_log_list(text, strlen(text)); }
+    var odd = level < 0;
+    if (odd == 1) { level = SK_WARN; }
+    _joshua_log_level = level;
+    sakshi_set_level(level);
+    if (odd == 1) {
+        var said = "joshua::logging: JOSHUA_LOG is not understood, and warn is used";
+        sakshi_warn(said, strlen(said));
+    }
+    return level;
+}
+
+# The level that the `n` bytes at `p` ask for, or -1 when they are not understood.
+#must_use
+fn _joshua_log_list(p, n): i64 {
+    var all = 0;                                           # the last level that is for everybody
+    var own = -1;                                          # the last one behind `joshua=`
+    var at = 0;
+    while (at < n) {
+        var end = at;
+        while (end < n && load8(p + end) != 44) { end = end + 1; }
+        var q = p + at;
+        var len = end - at;
+        at = end + 1;
+        if (len == 0) { continue; }
+        var level = -1;
+        if (len > 7 && memeq(q, "joshua=", 7) == 1) {
+            level = _joshua_log_word(q + 7, len - 7);
+            own = level;
+        } else {
+            level = _joshua_log_word(q, len);
+            all = level;
+        }
+        if (level < 0) { return -1; }
+    }
+    if (own >= 0) { return own; }
+    return all;
+}
+
+# The level that the `n` bytes at `p` name, at least one, or -1.
+#must_use
+fn _joshua_log_word(p, n): i64 {
+    if (n == 1 && load8(p) >= 48 && load8(p) <= 53) { return load8(p) - 48; }
+    var words = "off  errorwarn info debugtrace";          # each in five places
+    if (n > 5) { return -1; }
+    for (var level = 0; level <= SK_TRACE; level += 1) {
+        var k = 0;
+        while (k < 5) {
+            var c = 32;
+            if (k < n) { c = load8(p + k); }
+            if (k < n && c == 32) { break; }
+            if (c >= 65 && c <= 90) { c = c + 32; }
+            if (c != load8(words + 5 * level + k)) { break; }
+            k = k + 1;
+        }
+        if (k == 5) { return level; }
+    }
+    return -1;
+}
+
+#endif

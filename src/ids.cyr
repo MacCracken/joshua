@@ -1,0 +1,138 @@
+# ids.cyr — who is who: the IDs of entities and of NPCs, each a UUID (RFC 9562, version 4).
+#
+#     var id: JoshuaEntityId;
+#     joshua_entity_id_from_seed(&id, 1983, 0);            # the same one in every run
+#     var text: u8[JOSHUA_ID_TEXT];
+#     println(joshua_entity_id_text(&id, &text));          # a1865103-f158-4212-974a-59cd15caa5f8
+#
+# A simulation takes its IDs from its seed, so that two runs write the same output. One from joshua_entity_id_new is
+# another in every run.
+
+# The bytes of an ID's text, with its NUL.
+const JOSHUA_ID_TEXT = 37;
+
+# The ID of an entity: the upper and the lower 64 bits of the UUID.
+# rust src/world.rs: EntityId
+struct JoshuaEntityId { high; low; }
+
+# The ID of an NPC, in the same way.
+# rust src/npc.rs: NpcId
+struct JoshuaNpcId { high; low; }
+
+# A new random ID, `Ok(0)`. It differs in every run. `Err(JOSHUA_ERR_IO)` when the system has no random numbers.
+# rust src/world.rs: EntityId::new, EntityId::default
+#must_use
+fn joshua_entity_id_new(id: *JoshuaEntityId, err: *JoshuaError): Result { return _joshua_uuid_new(id, err); }
+
+# The same for an NPC.
+# rust src/npc.rs: NpcId::new, NpcId::default
+#must_use
+fn joshua_npc_id_new(id: *JoshuaNpcId, err: *JoshuaError): Result { return _joshua_uuid_new(id, err); }
+
+# The `index`-th ID that belongs to `seed`. Always the same for the same arguments, and never the same for two indices
+# from 0 to 2^62 - 1 of a seed.
+# rust src/world.rs: EntityId::from_seed
+fn joshua_entity_id_from_seed(id: *JoshuaEntityId, seed, index): i64 { return _joshua_uuid_of(id, seed, index); }
+
+# The same for an NPC. It is another one than the entity's.
+# rust src/npc.rs: NpcId::from_seed
+fn joshua_npc_id_from_seed(id: *JoshuaNpcId, seed, index): i64 { return _joshua_uuid_of(id, ~seed, index); }
+
+# Whether two IDs are the same.
+#must_use
+fn joshua_entity_id_same(a: *JoshuaEntityId, b: *JoshuaEntityId): i64 { return a.high == b.high && a.low == b.low; }
+
+# The same for NPCs.
+#must_use
+fn joshua_npc_id_same(a: *JoshuaNpcId, b: *JoshuaNpcId): i64 { return a.high == b.high && a.low == b.low; }
+
+# -1, 0 or 1: which of two IDs comes first. That is the order of their texts.
+#must_use
+fn joshua_entity_id_order(a: *JoshuaEntityId, b: *JoshuaEntityId): i64 {
+    return _joshua_uuid_order(a.high, a.low, b.high, b.low);
+}
+
+# The same for NPCs.
+#must_use
+fn joshua_npc_id_order(a: *JoshuaNpcId, b: *JoshuaNpcId): i64 {
+    return _joshua_uuid_order(a.high, a.low, b.high, b.low);
+}
+
+# Writes the text of an ID into the JOSHUA_ID_TEXT bytes at `out`, and returns it: 32 small hexadecimal digits in groups
+# of 8, 4, 4, 4 and 12.
+# rust src/world.rs: EntityId::display
+fn joshua_entity_id_text(id: *JoshuaEntityId, out): cstring { return _joshua_uuid_text(id.high, id.low, out); }
+
+# The same for an NPC.
+# rust src/npc.rs: NpcId::display
+fn joshua_npc_id_text(id: *JoshuaNpcId, out): cstring { return _joshua_uuid_text(id.high, id.low, out); }
+
+# ── UUIDs ────────────────────
+
+# Both kinds of ID are two words at `to`. This stores them, with the version 4 and the variant of RFC 9562 in their
+# places.
+fn _joshua_uuid_set(to, high, low): i64 {
+    store64(to, (high & 0xFFFFFFFFFFFF0FFF) | 0x4000);
+    store64(to + 8, (low & 0x3FFFFFFFFFFFFFFF) | 0x8000000000000000);
+    return 0;
+}
+
+# A random one, from the system.
+#must_use
+fn _joshua_uuid_new(to, err: *JoshuaError): Result {
+    var b: i64[2];
+    var n = random_bytes(&b, 16);
+    if (n != 16) {
+        if (n >= 0) { n = -5; }                            # EIO: it stopped halfway, and gave no reason
+        return _joshua_fail_io(err, "the system has no random numbers", n);
+    }
+    return Ok(_joshua_uuid_set(to, b[0], b[1]));
+}
+
+# The one of a seed and an index. The upper half depends on the seed alone, and the lower half on the index as well.
+# Mixing is one to one, and the version takes bits of the upper half alone, so indices below 2^62 never meet.
+fn _joshua_uuid_of(to, seed, index): i64 {
+    var high = _joshua_mix(seed);
+    return _joshua_uuid_set(to, high, index ^ (_joshua_mix(high) >> 2));
+}
+
+# The last step of SplitMix64: G. Steele, D. Lea and C. Flood, Fast Splittable Pseudorandom Number Generators, OOPSLA
+# 2014.
+#must_use
+fn _joshua_mix(x): i64 {
+    x = x + 0x9E3779B97F4A7C15;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EB;
+    return x ^ (x >> 31);
+}
+
+# -1, 0 or 1, for words without a sign.
+#must_use
+fn _joshua_uuid_order(a, a2, b, b2): i64 {
+    if (a == b) {
+        a = a2;
+        b = b2;
+    }
+    if (a == b) { return 0; }
+    # With the highest bit the other way round, words without a sign have the order of those with one.
+    if ((a ^ 0x8000000000000000) < (b ^ 0x8000000000000000)) { return -1; }
+    return 1;
+}
+
+# See joshua_entity_id_text.
+fn _joshua_uuid_text(high, low, out): cstring {
+    var at = out;
+    for (var i = 0; i < 32; i += 1) {
+        var word = high;
+        if (i >= 16) { word = low; }
+        if (i == 8 || i == 12 || i == 16 || i == 20) {
+            store8(at, 45);                                # -
+            at = at + 1;
+        }
+        var digit = (word >> (60 - 4 * (i & 15))) & 15;
+        store8(at, digit + 48 + 39 * (digit > 9));
+        at = at + 1;
+    }
+    store8(at, 0);
+    return out;
+}

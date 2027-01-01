@@ -1,0 +1,131 @@
+# ids.tcyr — the IDs of entities and NPCs: their texts, their order, and that no two are the same. Each expected value
+# is from scripts/oracle/refs.py (ids.entity, ids.npc), its text from Python's uuid.
+
+# What makes an ID one of version 4 (RFC 9562): a 4 in its 13th digit, and 8, 9, a or b in its 17th.
+fn is_version_4(high, low): i64 { return ((high >> 12) & 15) == 4 && (low >> 62) == 2; }
+
+# rust src/world.rs: entity_id_display
+# rust src/npc.rs: npc_id_display
+fn test_text() {
+    test_group("texts");
+    var id: JoshuaEntityId;
+    var b: u8[JOSHUA_ID_TEXT];
+    joshua_entity_id_from_seed(&id, 1983, 0);
+    assert_streq(joshua_entity_id_text(&id, &b), "a1865103-f158-4212-974a-59cd15caa5f8", "an entity");
+    var who: JoshuaNpcId;
+    joshua_npc_id_from_seed(&who, 1983, 0);
+    assert_streq(joshua_npc_id_text(&who, &b), "b67ebd3c-3262-4bc0-9061-5e7c38765590", "an NPC");
+    id.high = 0;
+    id.low = -1;
+    assert_streq(joshua_entity_id_text(&id, &b), "00000000-0000-0000-ffff-ffffffffffff", "every digit has its place");
+    return 0;
+}
+
+# The i-th of some IDs.
+fn nth(ids, i): *JoshuaEntityId { return ids + i * sizeof(JoshuaEntityId); }
+
+# Which of two of them comes first.
+fn order(ids, a, b): i64 { return joshua_entity_id_order(nth(ids, a), nth(ids, b)); }
+
+# rust src/world.rs: entity_ids_from_seed
+fn test_seeds() {
+    test_group("IDs of a seed");
+    var a: JoshuaEntityId;
+    var b: JoshuaEntityId;
+    joshua_entity_id_from_seed(&a, 7, 3);
+    joshua_entity_id_from_seed(&b, 7, 3);
+    assert_eq(joshua_entity_id_same(&a, &b), 1, "the same arguments give the same ID");
+    assert(a.high == 0x63CBE1E459324DD7 && a.low == 0xAE2D30A5DFAAF392, "which is this one");
+    joshua_entity_id_from_seed(&b, 7, 4);
+    assert_eq(joshua_entity_id_same(&a, &b), 0, "another index gives another one");
+    # 4,000 IDs, sorted, so that two that are the same would be neighbours.
+    var n = 4000;
+    var ids = alloc(n * sizeof(JoshuaEntityId));
+    var right = 0;
+    for (var i = 0; i < n; i += 1) {
+        var id: *JoshuaEntityId = nth(ids, i);
+        joshua_entity_id_from_seed(id, i / 1000, i % 1000);
+        right = right + is_version_4(id.high, id.low);
+    }
+    assert_eq(right, n, "each is of version 4");
+    for (var gap = n / 2; gap > 0; gap = gap / 2) {
+        for (var i = gap; i < n; i += 1) {
+            for (var k = i; k >= gap && order(ids, k, k - gap) < 0; k = k - gap) {
+                var x: *JoshuaEntityId = nth(ids, k);
+                var y: *JoshuaEntityId = nth(ids, k - gap);
+                var keep: JoshuaEntityId = *x;
+                *x = *y;
+                *y = keep;
+            }
+        }
+    }
+    right = 1;
+    for (var i = 1; i < n; i += 1) { right = right + (order(ids, i - 1, i) < 0); }
+    assert_eq(right, n, "and no two of four seeds are the same");
+    return 0;
+}
+
+# rust src/npc.rs: npc_and_entity_ids_of_a_seed_differ
+fn test_npcs() {
+    test_group("IDs of NPCs");
+    var a: JoshuaNpcId;
+    var b: JoshuaNpcId;
+    joshua_npc_id_from_seed(&a, 1, 2);
+    joshua_npc_id_from_seed(&b, 1, 2);
+    assert_eq(joshua_npc_id_same(&a, &b), 1, "the same arguments give the same ID");
+    assert(a.high == 0xF3203E9039F44821 && a.low == 0xA7276F4326F84088, "which is this one");
+    var e: JoshuaEntityId;
+    joshua_entity_id_from_seed(&e, 1, 2);
+    assert(e.high != a.high && e.low != a.low, "and no entity has it");
+    return 0;
+}
+
+# IDs are in the order of their texts, which is that of numbers without a sign.
+fn test_order() {
+    test_group("order");
+    var a = JoshuaEntityId { 1, 5 };
+    var b = JoshuaEntityId { -1, 0 };
+    assert_eq(joshua_entity_id_order(&a, &b), -1, "0000… is before ffff…");
+    assert_eq(joshua_entity_id_order(&b, &a), 1, "and the other way round");
+    b.high = 1;
+    b.low = -1;
+    assert_eq(joshua_entity_id_order(&a, &b), -1, "the lower half decides when the upper ones are the same");
+    assert_eq(joshua_entity_id_order(&a, &a), 0, "one is as itself");
+    var c = JoshuaNpcId { 2, 0 };
+    var d = JoshuaNpcId { 1, 9 };
+    assert_eq(joshua_npc_id_order(&c, &d), 1, "the same for NPCs");
+    return 0;
+}
+
+# Random ones. What they are can't be said, only what they are not.
+fn test_new() {
+    test_group("new IDs");
+    var a: JoshuaEntityId;
+    var b: JoshuaEntityId;
+    var c: JoshuaNpcId;
+    var err: JoshuaError;
+    var t, v = joshua_entity_id_new(&a, &err);
+    assert_eq(t, Ok, "an entity gets one");
+    t, v = joshua_entity_id_new(&b, 0);
+    assert(t == Ok && joshua_entity_id_same(&a, &b) == 0, "the next one another");
+    t, v = joshua_npc_id_new(&c, &err);
+    assert(t == Ok && is_version_4(c.high, c.low) == 1, "and an NPC too");
+    assert(is_version_4(a.high, a.low) == 1 && is_version_4(b.high, b.low) == 1, "all of version 4");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_text();
+    test_seeds();
+    test_npcs();
+    test_order();
+    test_new();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

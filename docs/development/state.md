@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 0.4
+**Last updated**: 2027-01-01, after phase 1.1, **the first code of joshua itself**
 
 ## Version
 
@@ -17,25 +17,47 @@
 | **0.2 Scaffold** | **done** 2027-01-01: manifest, gates, CI for three targets, `CLAUDE.md`, decisions 0001 to 0004 |
 | **0.3 Probes** | **done** 2027-01-01: all seven are answered ([report](probes.md)) |
 | **0.4 Oracle and ledger** | **done** 2027-01-01: 29 references by two methods, and a [ledger](ledger.md) of 347 tests, 542 items and 18 benchmarks |
-| **0.5 Sweep for conflicts** | next. It ends with questions for the maintainer |
-| M1 to M10 | not started |
+| **0.5 Sweep for conflicts** | **done** 2027-01-01: C1 to C20 in the [register](conflicts.md). The maintainer has decided all that change what a game does |
+| **1.1** Errors, IDs, random numbers, logging, settings | **done** 2027-01-01 |
+| **1.2** JSON: a writer, and a strict reader | next |
+| M2 to M10 | not started |
 
-Nothing of joshua itself is ported yet. `src/main.cyr` prints one line.
+The [ledger](ledger.md) has 11 of 347 tests and 20 of 542 public items. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
 
-## Checks after phase 0.4
+| File in `src/` | What it is |
+|---|---|
+| `text.cyr` | texts of a limited length, without memory of their own |
+| `error.cyr` | `JoshuaError`: a code, and a text that says what is wrong |
+| `setting.cyr` | the decimal that a setting stands for. Its first caller comes with the simulation (3.1) |
+| `rng.cyr` | `JoshuaRng`: PCG32, and what is made of its draws |
+| `ids.cyr` | `JoshuaEntityId` and `JoshuaNpcId` |
+| `log.cyr` | `JOSHUA_LOG`, only with `-D JOSHUA_LOGGING` |
+
+## Checks after phase 1.1
 
 On cyrius 6.7.24:
 
-- `scripts/gates.sh` passes, but for two parts that have nothing to look at yet: benchmarks and fuzzers, which begin with M1.
-- One suite, `tests/scaffold.tcyr`, with 8 checks: products and shifts of 64 bits, and five of the functions that joshua computes with. It prints the
-  same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine).
-- `scripts/gates_faults.py` plants 35 faults in these checks. Each is refused, by the part that is there for it.
-- CI passed on all three targets with phase 0.2.
-- The oracle's two methods agree on 8,792 calls, random ones and edges. 35 faults are planted in it, at least one for each reference, and each is noticed.
-- The judge for the port's own answers lets exact ones pass, and none that is a step off. It has nothing to judge yet.
-- The four probes in `scripts/probes/` print the same on x86_64 Linux, aarch64 (qemu) and Windows (wine). CI doesn't run them: they need the
-  repositories of the libraries beside this one.
+- `scripts/gates.sh` passes, and nothing is skipped any more.
+- Six suites with 168 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to 247 calls of the oracle.
+- The oracle has 31 references, and the port answers 8 of them: 8,500 calls in the gate, none wrong. The worst normal number in 16,000 draws that are hard is 0.49995 ulp off.
+- A program in a project of its own uses `dist/joshua.cyr` on all three targets, and on x86_64 with logging.
+- Three fuzzers: ranges and settings of any f64, texts of any pieces, and what `JOSHUA_LOG` can say.
+- Each public function is run by a suite (`cyrius coverage --exec`: 20 of 20).
+- `scripts/gates_faults.py` plants 45 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
+- CI passed on all three targets with phases 0.2 to 0.4. It has not seen 0.5 and 1.1 yet.
+
+## Speed
+
+`cyrius bench tests/foundation.bcyr` on the maintainer's machine, x86_64, the average of three runs. 0.2.0 has no benchmarks for these.
+
+| | ns | | ns |
+|---|---:|---|---:|
+| a draw | 6 | an ID of a seed | 17 |
+| a number from 0 to 1 | 9 | a random ID | 570 |
+| a number of a range | 48 | the text of an ID | 98 |
+| a normal number | 169 | a setting of 0.1, of 1/60 | 170, 1,120 |
+| an error with its text | 97 | one that nobody wants to read | 8 |
 
 ## Waiting for others
 
-K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus. The maintainer says when they are repaired. None holds up M0 to M7.
+K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus. The maintainer says when they are repaired. None holds up M0 to M7. K8 is noted there and not filed.

@@ -1,0 +1,27 @@
+# setting.cyr — what somebody means who sets a cell to 0.1: one tenth, and not the f64 that is nearest to it.
+#
+# A setting is the decimal that is written: the shortest one that names its f64 (ADR 0003, the maintainer). The size of
+# a cell, the spacing of a grid, a speed, a radius, a half-life, the scale of time and the length of a step of physics
+# are settings. Places, and whatever else a run works out, are the numbers that they are.
+
+# digits · 10^power. `digits` has at most 17 of them and no 0 at its end, and is below 0 for a number that is. For 0
+# both are 0.
+struct JoshuaSetting { digits; power; }
+
+# The decimal that `x` stands for. Returns 1, or 0 for an infinity or a NaN, which are none.
+#must_use
+fn _joshua_setting_of(s: *JoshuaSetting, x: f64): i64 {
+    var digit: u8[24];
+    var first: i64[1];                                     # the power of ten of the first digit
+    s.digits = 0;
+    s.power = 0;
+    var n = fmt_float_digits_buf(x, &digit, 1, &first);
+    if (n == 0) { return 0; }
+    var all = 0;
+    for (var i = 0; i < n; i += 1) { all = all * 10 + digit[i] - 48; }
+    if (all == 0) { return 1; }
+    if (x < 0.0) { all = 0 - all; }
+    s.digits = all;
+    s.power = first[0] - n + 1;
+    return 1;
+}

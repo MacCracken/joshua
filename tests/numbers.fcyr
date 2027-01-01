@@ -1,0 +1,84 @@
+# numbers.fcyr — ranges between any two f64s, and settings of any f64: what holds for every one of them, whatever its
+# bits say. That the numbers themselves are right is for the oracle to say.
+
+const CASES = 400000;
+
+var r = 0;
+
+# 64 random bits.
+fn word(): i64 { return (joshua_rng_u32(r) << 32) | joshua_rng_u32(r); }
+
+# An f64 of any bits, or one that is near another one, or at an end of what there is.
+fn any(near): i64 {
+    var k = joshua_rng_u32(r) & 15;
+    if (k == 0) { return 0; }
+    if (k == 1) { return 0x7FEFFFFFFFFFFFFF; }
+    if (k == 2) { return 1; }
+    if (k == 3) { return 0x7FF0000000000000; }
+    if (k < 8) { return near + (joshua_rng_u32(r) & 7) - 3; }
+    if (k == 8) { return near ^ 0x8000000000000000; }
+    return word();
+}
+
+# What is wrong with a number from low to high, or 0.
+fn range(low: f64, high: f64, draw): i64 {
+    var x: f64 = _joshua_draw_range(low, high, draw);
+    var bits = load64(&x);
+    if (bits == 0x8000000000000000) { return 1; }
+    if (x != x) { return 2 * (bits != load64(&F64_NAN) || (f64_is_finite(low) == 1 && f64_is_finite(high) == 1)); }
+    if (f64_is_finite(low) == 0 || f64_is_finite(high) == 0) { return 0; }
+    if (low < high) { return 3 * (x < low || x >= high); }
+    return 4 * (x > low || x < high);
+}
+
+# What is wrong with the decimal of x, or 0.
+fn setting(x: f64): i64 {
+    var s: JoshuaSetting;
+    if (_joshua_setting_of(&s, x) == 0) { return 5 * (f64_is_finite(x) == 1); }
+    if (x == 0.0) { return 6 * (s.digits != 0 || s.power != 0); }
+    if ((s.digits < 0) != (x < 0.0)) { return 7; }
+    var size = s.digits;
+    if (size < 0) { size = 0 - size; }
+    return 8 * (size % 10 == 0 || size >= 100000000000000000 || s.power < -324 || s.power > 308);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    r = alloc(sizeof(JoshuaRng));
+    joshua_rng_init(r, 1983, 0);
+    var wrong = 0;
+    for (var i = 0; i < CASES; i += 1) {
+        var a = word();
+        var b = any(a);
+        var low: f64 = a;
+        var high: f64 = b;
+        var what = range(low, high, joshua_rng_u32(r));
+        if (what == 0) { what = range(high, low, 0xFFFFFFFF); }
+        if (what == 0 && (i & 3) == 0) { what = setting(high); }
+        if (what != 0) {
+            wrong = wrong + 1;
+            if (wrong < 10) {
+                fmt_int(what);
+                sys_write(1, " ", 1);
+                fmt_hex(a);
+                sys_write(1, " ", 1);
+                fmt_hex(b);
+                println("");
+            }
+        }
+    }
+    assert_eq(wrong, 0, "ranges and settings of any f64");
+    for (var i = 0; i < CASES; i += 1) {
+        var x: f64 = joshua_rng_normal(r);
+        var y: f64 = f32_to(joshua_rng_f32(r));
+        wrong = wrong + !(x > -6.77 && x < 6.77 && y >= 0.0 && y < 1.0);
+    }
+    assert_eq(wrong, 0, "normal numbers, and those in an f32");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

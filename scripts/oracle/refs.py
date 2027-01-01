@@ -2,18 +2,20 @@
 (exact.py). Never from the order in which Rust computes, and never from the port.
 
 REFS has one entry for each: the items of 0.2.0 whose right values it has, the kinds of its arguments and results, and the function that
-works out the exact results. A kind is f (f32), d (f64), i (a whole number, or a decision as 1 or 0) or s (a decimal as its source prints
-it); a digit in front repeats it, and a star behind takes all that is left. Numbers go in as their bits and come out as fractions or Reals.
+works out the exact results. A kind is f (f32), d (f64), w (a setting: an f64 that stands for the decimal that is written), i (a whole
+number, or a decision as 1 or 0) or s (a decimal as its source prints it); a digit in front repeats it, and a star behind takes all that is
+left. Numbers go in as their bits and come out as fractions or Reals.
+
+A setting is the shortest decimal that names its f64 (0003, decided by the maintainer on 2027-01-01): a cell of 0.1 is one of 1/10.
 
 second.py has the same functions by another way, and cross.py holds the two against each other.
 
     scripts/oracle/refs.py                            lists the references
     scripts/oracle/refs.py sim.time 3 20 1            prints one's results for these arguments, as they are stored
     scripts/oracle/refs.py rng.f32 4294967295         an f32 or f64 may be given as its bits as well, 0x3f800000
-
-What waits for the maintainer (phase 0.5) is marked OPEN: there the documentation and the code of 0.2.0 part, or it says nothing.
 """
 import collections, re, sys
+from decimal import Decimal
 from fractions import Fraction as Q
 
 from exact import F32, F64, _exactly, atan2, cos, less, ln, pi, power, sin, sqrt, whole
@@ -24,8 +26,8 @@ M64 = (1 << 64) - 1
 
 
 def ref(name, rust, args, out):
-    """Keeps a reference. `rust` is "file: name, name; file: name"."""
-    items = [(f"src/{part.split(': ')[0]}", n) for part in rust.split("; ") for n in part.split(": ")[1].split(", ")]
+    """Keeps a reference. `rust` is "file: name, name; file: name", or nothing for what only the port has."""
+    items = [(f"src/{part.split(': ')[0]}", n) for part in rust.split("; ") if part for n in part.split(": ")[1].split(", ")]
 
     def keep(work):
         REFS[name] = Ref(name, items, args, out, work)
@@ -37,7 +39,7 @@ def kinds(text, count):
     """The kinds of `count` arguments, one letter each: "3fd*" with 6 is fffddd. A star repeats what stands before it: "i3d*" has
     whole triples."""
     out, rest = "", None
-    for n, k, star in re.findall(r"(\d*)([fdis])(\*?)", text):
+    for n, k, star in re.findall(r"(\d*)([fdwis])(\*?)", text):
         if star:
             rest = (int(n) if n else 1) * k
         else:
@@ -48,10 +50,15 @@ def kinds(text, count):
     return out
 
 
+def written(bits):
+    """The decimal that an f64 stands for in a setting. Python writes the shortest one that is read back as the same number."""
+    return Q(repr(float(F64.value(bits))))
+
+
 def results(name, bits):
     """The exact results of a reference for arguments given as bits."""
     r = REFS[name]
-    return r.work(*({"f": F32.value, "d": F64.value, "i": int, "s": Q}[k](b) for k, b in zip(kinds(r.args, len(bits)), bits)))
+    return r.work(*({"f": F32.value, "d": F64.value, "w": written, "i": int, "s": Q}[k](b) for k, b in zip(kinds(r.args, len(bits)), bits)))
 
 
 def dot(a, b):
@@ -100,15 +107,15 @@ def _(draw):
 
 @ref("rng.range", "rng.rs: SimRng::next_f64_range; simulation.rs: Simulation::rand_range", "2di", "di")
 def _(low, high, draw):
-    """In [low, high): and whether it is below the upper end, as the documentation says. OPEN: C3, C6."""
+    """In [low, high), and whether it is below the upper end: where the nearest number is the end itself, the one below it is right (C3)."""
     return [low + (high - low) * Q(draw, 1 << 32), int(low < high)]
 
 
 @ref("rng.normal", "rng.rs: SimRng::next_normal", "2i", "d")
 def _(first, second):
     """N(0, 1) from two draws: G. Box and M. Muller, A Note on the Generation of Random Normal Deviates, Ann. Math. Statist. 29 (1958).
-    OPEN: a first draw of 0 has no logarithm (C4), so it is no argument here."""
-    return [sqrt(-2 * ln(Q(first, 1 << 32))) * turned(Q(second, 1 << 32))[0]]
+    A first draw of 0 stands for all from 0 to 2^-32, and is taken as the middle of them (C4)."""
+    return [sqrt(-2 * ln(Q(first, 1 << 32) if first else Q(1, 1 << 33))) * turned(Q(second, 1 << 32))[0]]
 
 
 def seeded(seed, index):
@@ -135,15 +142,26 @@ def _(seed, index):
     return seeded(seed ^ M64, index)
 
 
+# ── settings ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("setting.written", "", "d", "2i")
+def _(x):
+    """The decimal that an f64 stands for in a setting, as a whole number that doesn't end with a 0, and the power of ten that belongs to it. 0
+    has a power of 0."""
+    sign, digits, power = Decimal(repr(float(x))).normalize().as_tuple()
+    whole_ = int("".join(map(str, digits)))
+    return [-whole_ if sign else whole_, power if whole_ else 0]
+
+
 # ── time: src/simulation.rs ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-@ref("sim.dt", "simulation.rs: SimulationConfig::dt", "id", "d")
+@ref("sim.dt", "simulation.rs: SimulationConfig::dt", "iw", "d")
 def _(rate, scale):
     """Seconds for each tick."""
     return [scale / rate]
 
 
-@ref("sim.time", "simulation.rs: Simulation::sim_time, Simulation::step", "2id", "d")
+@ref("sim.time", "simulation.rs: Simulation::sim_time, Simulation::step", "2iw", "d")
 def _(ticks, rate, scale):
     """The number of ticks times the exact length of one, and not times its f64."""
     return [ticks * scale / rate]
@@ -156,9 +174,10 @@ def _(*p):
     return [sqrt(sum((a - b) ** 2 for a, b in zip(p[:3], p[3:])))]
 
 
-@ref("world.within", "world.rs: World::query_radius, World::query_radius_indexed", "7d", "i")
+@ref("world.within", "world.rs: World::query_radius, World::query_radius_indexed; simulation.rs: Simulation::tick_npcs", "6dw", "i")
 def _(*a):
-    """Whether a place is within a radius of a centre. Exactly at the edge counts, and a negative radius reaches nothing."""
+    """Whether a place is within a radius of a centre: for seeing, for hearing and for moods alike (C19). Exactly at the edge counts, and a
+    negative radius reaches nothing."""
     return [int(a[6] >= 0 and sum((x - y) ** 2 for x, y in zip(a[:3], a[3:6])) <= a[6] ** 2)]
 
 
@@ -168,7 +187,7 @@ def _(x):
     return [round(x * 10)]
 
 
-@ref("npc.walk", "npc.rs: Npc::walk; simulation.rs: Simulation::tick_npcs, Simulation::tick_npcs_on", "2i2d3d3d*", "3didi")
+@ref("npc.walk", "npc.rs: Npc::walk; simulation.rs: Simulation::tick_npcs, Simulation::tick_npcs_on", "2i2w3d3d*", "3didi")
 def _(ticks, rate, scale, speed, *points):
     """Where somebody is who has walked for some ticks along points, no two of which that follow each other are the same: the place;
     whether they have turned, and their yaw, 0 towards -Z, above -pi and up to pi; and how many points are left. A point is reached when the way so far is long
@@ -190,7 +209,7 @@ def _(ticks, rate, scale, speed, *points):
 
 # ── the editor: src/editor.rs ───────────────────────────────────────────────────────────────────────────────────────────────
 
-@ref("editor.snap", "editor.rs: EditorState::snap", "2d", "d")
+@ref("editor.snap", "editor.rs: EditorState::snap", "dw", "d")
 def _(x, spacing):
     """The nearest multiple of the spacing, and of two alike the one farther from 0."""
     steps = abs(x) / spacing + Q(1, 2)
@@ -199,14 +218,13 @@ def _(x, spacing):
 
 # ── finding ways: src/navigation.rs ─────────────────────────────────────────────────────────────────────────────────────────
 
-@ref("nav.cell", "navigation.rs: Navigator::world_to_grid", "2d2dd", "2i")
+@ref("nav.cell", "navigation.rs: Navigator::world_to_grid", "4dw", "2i")
 def _(x, z, origin_x, origin_z, cell):
-    """The cell in which a place is. What is too far out for a whole number of 32 bits is at its end. OPEN: C2, whether the cell's size is
-    the f64 or the decimal that somebody wrote. This is the f64."""
+    """The cell in which a place is. What is too far out for a whole number of 32 bits is at its end."""
     return [max(-1 << 31, min((1 << 31) - 1, ((p - o) / cell).__floor__())) for p, o in ((x, origin_x), (z, origin_z))]
 
 
-@ref("nav.centre", "navigation.rs: Navigator::grid_to_world", "2i2dd", "2d")
+@ref("nav.centre", "navigation.rs: Navigator::grid_to_world", "2i2dw", "2d")
 def _(x, z, origin_x, origin_z, cell):
     return [o + (n + Q(1, 2)) * cell for n, o in ((x, origin_x), (z, origin_z))]
 
@@ -218,7 +236,7 @@ def _(*points):
     return [sum((sqrt((b[0] - a[0]) ** 2 + (b[2] - a[2]) ** 2) for a, b in zip(points, points[1:])), Q(0))]
 
 
-@ref("nav.reached", "navigation.rs: Navigator::step_path", "5d", "i")
+@ref("nav.reached", "navigation.rs: Navigator::step_path", "4dw", "i")
 def _(x, z, to_x, to_z, near):
     """Whether a waypoint is as near as is asked for, in the plane of X and Z."""
     return [int(near >= 0 and (x - to_x) ** 2 + (z - to_z) ** 2 <= near ** 2)]
@@ -226,7 +244,7 @@ def _(x, z, to_x, to_z, near):
 
 # ── creatures: src/creature.rs ──────────────────────────────────────────────────────────────────────────────────────────────
 
-@ref("creature.drive", "creature.rs: CreatureState::drive, CreatureState::set_drive, CreatureState::tick, CreatureState::act", "fs2id", "f")
+@ref("creature.drive", "creature.rs: CreatureState::drive, CreatureState::set_drive, CreatureState::tick, CreatureState::act", "fs2iw", "f")
 def _(level, rate, ticks, hz, scale):
     """A drive that changes at a rate for each second, after some ticks. It stays between 0 and 1."""
     return [max(Q(0), min(Q(1), level + rate * ticks * scale / hz))]
@@ -277,15 +295,22 @@ def _(*numbers):
 
 # ── feelings: src/npc.rs ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-@ref("feelings.threat", "npc.rs: Npc::tick", "3d", "d")
-def _(distance, radius, strength):
-    """How strong a threat is felt: as strong as it is right here, and not at all at the edge of what is seen."""
-    return [max(Q(0), 1 - distance / radius) * strength]
+@ref("feelings.grow", "npc.rs: Npc::tick", "siw", "d")
+def _(strength, rate, scale):
+    """How much a feeling grows in a tick when somebody is in sight. The strength is that of a tick at 60 Hz, and it grows by time (C14)."""
+    return [strength * 60 * scale / rate]
 
 
-@ref("feelings.fade", "npc.rs: Npc::tick, Npc::with_decay_half_life, Npc::with_tick_secs", "3d2id", "d")
+@ref("feelings.threat", "npc.rs: Npc::tick", "dwsiw", "d")
+def _(distance, radius, strength, rate, scale):
+    """The same for a threat: as strong as it is right here, and not at all at the edge of what is seen."""
+    return [max(Q(0), 1 - distance / radius) * strength * 60 * scale / rate]
+
+
+@ref("feelings.fade", "npc.rs: Npc::tick, Npc::with_decay_half_life, Npc::with_tick_secs", "2dw2iw", "d")
 def _(mood, baseline, half_life, ticks, rate, scale):
-    """A mood that goes back to its baseline, half of the way in each half-life. OPEN: C11, bhava only takes whole microseconds."""
+    """A mood that goes back to its baseline, half of the way in each half-life. How the port gets there is decided in phase 6.1 (C11): bhava takes
+    whole microseconds only."""
     return [baseline + (mood - baseline) * power(Q(2), -ticks * scale / rate / half_life)]
 
 
@@ -315,9 +340,10 @@ def _(x, y, z, w):
     return [pitch, atan2(back[0], back[2]), atan2(2 * (x * y + w * z), w * w - x * x + y * y - z * z)]
 
 
-@ref("body.steps", "physics.rs: PhysicsBridge::step; simulation.rs: Simulation::step_physics", "2i2d", "i")
+@ref("body.steps", "physics.rs: PhysicsBridge::step; simulation.rs: Simulation::step_physics", "2i2w", "i")
 def _(ticks, rate, scale, step):
-    """How many steps of physics fit into some ticks. What is left counts for the next ones."""
+    """How many steps of physics fit into some ticks, for a game that asks for steps of a length of their own. What is left counts for the
+    next ones. Without such a length there is one step for each tick (C9)."""
     return [(ticks * scale / rate / step).__floor__()]
 
 

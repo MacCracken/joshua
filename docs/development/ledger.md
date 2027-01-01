@@ -6,7 +6,7 @@
 
 | Phase | Tests | Public items | Benches |
 |---|---:|---:|---:|
-| 1.1 | 0 of 11 | 0 of 20 |  |
+| 1.1, done | 11 of 11 | 20 of 20 |  |
 | 1.2 | 0 of 4 | 0 of 3 |  |
 | 2.1 | 0 of 32 | 0 of 34 | 0 of 8 |
 | 3.1 | 0 of 37 | 0 of 54 | 0 of 2 |
@@ -26,7 +26,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 0 of 347 | 0 of 542 | 0 of 18 |
+| **All** | 11 of 347 | 20 of 542 | 0 of 18 |
 
 ## Not carried
 
@@ -92,10 +92,10 @@
 | `src/engine.rs` | `rotation_is_only_pushed_when_it_changes` | 7.2 |  |
 | `src/engine.rs` | `system_removes_despawned_and_ignores_nan` | 7.2 |  |
 | `src/engine.rs` | `own_tags_can_override_the_kind_of_a_prefab` | 7.2 |  |
-| `src/error.rs` | `error_display` | 1.1 |  |
-| `src/error.rs` | `error_from_io` | 1.1 |  |
+| `src/error.rs` | `error_display` | 1.1 | `tests/errors.tcyr:11` |
+| `src/error.rs` | `error_from_io` | 1.1 | `tests/errors.tcyr:49` |
 | `src/lib.rs` | `doc 40` | 4.2 |  |
-| `src/logging.rs` | `second_init_does_not_panic` | 1.1 |  |
+| `src/logging.rs` | `second_init_does_not_panic` | 1.1 | `tests/logging/level.tcyr:53` |
 | `src/multiplayer.rs` | `session_id_serde_roundtrip` | 9.1 |  |
 | `src/multiplayer.rs` | `player_id_serde_roundtrip` | 9.1 |  |
 | `src/multiplayer.rs` | `player_info_serde_roundtrip` | 9.1 |  |
@@ -131,7 +131,7 @@
 | `src/navigation.rs` | `navigator_next_move` | 6.3 |  |
 | `src/navigation.rs` | `navigator_rejects_unusable_arguments` | 6.3 |  |
 | `src/navigation.rs` | `navigator_serde_roundtrip` | 6.3 |  |
-| `src/npc.rs` | `npc_id_display` | 1.1 |  |
+| `src/npc.rs` | `npc_id_display` | 1.1 | `tests/ids.tcyr:8` |
 | `src/npc.rs` | `npc_id_serde_roundtrip` | 1.2 |  |
 | `src/npc.rs` | `npc_config_serde_roundtrip` | 4.1 |  |
 | `src/npc.rs` | `npc_action_serde_roundtrip` | 3.1 |  |
@@ -149,7 +149,7 @@
 | `src/npc.rs` | `memory_entry_serde_roundtrip` | 4.1 |  |
 | `src/npc.rs` | `failed_tick_changes_nothing` | 4.1 |  |
 | `src/npc.rs` | `highest_priority_wins` | 4.1 |  |
-| `src/npc.rs` | `npc_and_entity_ids_of_a_seed_differ` | 1.1 |  |
+| `src/npc.rs` | `npc_and_entity_ids_of_a_seed_differ` | 1.1 | `tests/ids.tcyr:68` |
 | `src/npc.rs` | `npc_has_emotional_state` | 6.1 |  |
 | `src/npc.rs` | `npc_stimulate_and_classify` | 6.1 |  |
 | `src/npc.rs` | `npc_apply_mood_trigger` | 6.1 |  |
@@ -212,8 +212,8 @@
 | `src/replay.rs` | `empty_recording_is_finished` | 3.2 |  |
 | `src/replay.rs` | `broken_recordings_are_not_loaded` | 3.2 |  |
 | `src/replay.rs` | `frame_from_a_tick_result` | 3.2 |  |
-| `src/rng.rs` | `same_numbers_as_hisab` | 1.1 |  |
-| `src/rng.rs` | `next_f32_stays_below_one` | 1.1 |  |
+| `src/rng.rs` | `same_numbers_as_hisab` | 1.1 | `tests/rng.tcyr:40` |
+| `src/rng.rs` | `next_f32_stays_below_one` | 1.1 | `tests/rng.tcyr:58` |
 | `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 |  |
 | `src/scene.rs` | `scene_entity_serde_roundtrip` | 4.2 |  |
 | `src/scene.rs` | `entity_template_serde_roundtrip` | 4.2 |  |
@@ -285,7 +285,7 @@
 | `src/simulation.rs` | `sim_time_does_not_drift` | 3.1 |  |
 | `src/simulation.rs` | `simulation_reads_the_format_of_0_1_0` | 3.1 | not carried |
 | `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 |  |
-| `src/world.rs` | `entity_id_display` | 1.1 |  |
+| `src/world.rs` | `entity_id_display` | 1.1 | `tests/ids.tcyr:7` |
 | `src/world.rs` | `entity_id_serde_roundtrip` | 1.2 |  |
 | `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 |  |
 | `src/world.rs` | `entity_new_defaults` | 2.1 |  |
@@ -306,7 +306,7 @@
 | `src/world.rs` | `world_move_missing_entity` | 2.1 |  |
 | `src/world.rs` | `world_serde_roundtrip` | 2.1 |  |
 | `src/world.rs` | `world_default` | 2.1 |  |
-| `src/world.rs` | `entity_ids_from_seed` | 1.1 |  |
+| `src/world.rs` | `entity_ids_from_seed` | 1.1 | `tests/ids.tcyr:30` |
 | `src/world.rs` | `despawning_keeps_order_and_lookups` | 2.1 |  |
 | `src/world.rs` | `spawning_an_id_again_replaces_the_entity` | 2.1 |  |
 | `src/world.rs` | `indexed_query_equals_the_scan` | 2.1 |  |
@@ -329,7 +329,7 @@
 | `tests/determinism.rs` | `saving_and_loading_makes_no_difference` | 4.2 |  |
 | `tests/determinism.rs` | `recording_of_a_run_plays_back` | 4.2 |  |
 | `tests/everything.rs` | `everything_works_together_and_is_reproducible` | 10.1 |  |
-| `tests/integration.rs` | `error_types_accessible` | 1.1 |  |
+| `tests/integration.rs` | `error_types_accessible` | 1.1 | `tests/errors.tcyr:12` |
 | `tests/integration.rs` | `simulation_config_defaults` | 3.1 |  |
 | `tests/integration.rs` | `npc_id_roundtrip` | 1.2 |  |
 | `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 |  |
@@ -374,7 +374,7 @@
 | `tests/regressions.rs` | `positions_that_are_not_finite_are_rejected` | 4.2 |  |
 | `tests/regressions.rs` | `player_ids_and_hosts_are_unique` | 9.1 |  |
 | `tests/regressions.rs` | `debug_output_hides_the_password` | 9.1 |  |
-| `tests/regressions.rs` | `logging_can_be_initialized_twice` | 1.1 |  |
+| `tests/regressions.rs` | `logging_can_be_initialized_twice` | 1.1 | `tests/logging/level.tcyr:54` |
 | `tests/regressions.rs` | `emotions_fade` | 6.1 |  |
 | `tests/regressions.rs` | `contagion_with_an_npc_that_is_gone` | 6.1 |  |
 | `tests/regressions.rs` | `a_threat_does_not_calm_down` | 6.2 |  |
@@ -517,9 +517,9 @@
 | `src/engine.rs` | `JoshuaBridgeMapResource` | 7.2 |  |  |
 | `src/engine.rs` | `to_kiran_scene` | 7.2 |  |  |
 | `src/engine.rs` | `from_kiran_scene` | 7.2 | `engine.nested` |  |
-| `src/error.rs` | `JoshuaError` | 1.1 |  |  |
-| `src/error.rs` | `Result` | 1.1 |  |  |
-| `src/logging.rs` | `try_init` | 1.1 |  |  |
+| `src/error.rs` | `JoshuaError` | 1.1 |  | `src/error.cyr:15` |
+| `src/error.rs` | `Result` | 1.1 |  | `src/error.cyr:15` |
+| `src/logging.rs` | `try_init` | 1.1 |  | `src/log.cyr:21` |
 | `src/multiplayer.rs` | `SessionId` | 9.1 |  |  |
 | `src/multiplayer.rs` | `SessionId::json` | 9.1 |  |  |
 | `src/multiplayer.rs` | `SessionId::new` | 9.1 |  |  |
@@ -604,12 +604,12 @@
 | `src/navigation.rs` | `Navigator::find_path_for_npc` | 6.3 | the same, from where the NPC is |  |
 | `src/navigation.rs` | `Navigator::next_move` | 6.3 |  |  |
 | `src/navigation.rs` | `Navigator::step_path` | 6.3 | `nav.reached` |  |
-| `src/npc.rs` | `NpcId` | 1.1 |  |  |
+| `src/npc.rs` | `NpcId` | 1.1 |  | `src/ids.cyr:19` |
 | `src/npc.rs` | `NpcId::json` | 1.2 |  |  |
-| `src/npc.rs` | `NpcId::new` | 1.1 |  |  |
-| `src/npc.rs` | `NpcId::from_seed` | 1.1 | `ids.npc` |  |
-| `src/npc.rs` | `NpcId::default` | 1.1 |  |  |
-| `src/npc.rs` | `NpcId::display` | 1.1 |  |  |
+| `src/npc.rs` | `NpcId::new` | 1.1 |  | `src/ids.cyr:28` |
+| `src/npc.rs` | `NpcId::from_seed` | 1.1 | `ids.npc` | `src/ids.cyr:38` |
+| `src/npc.rs` | `NpcId::default` | 1.1 |  | `src/ids.cyr:28` |
+| `src/npc.rs` | `NpcId::display` | 1.1 |  | `src/ids.cyr:67` |
 | `src/npc.rs` | `NpcConfig` | 4.1 |  |  |
 | `src/npc.rs` | `NpcConfig::json` | 4.1 |  |  |
 | `src/npc.rs` | `NpcConfig::new` | 4.1 |  |  |
@@ -652,7 +652,7 @@
 | `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given |  |
 | `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` |  |
 | `src/npc.rs` | `Npc::decide` | 4.1 |  |  |
-| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths`, `feelings.threat`, `feelings.fade` |  |
+| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths`, `feelings.grow`, `feelings.threat`, `feelings.fade` |  |
 | `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  |  |
 | `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` |  |
 | `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  |  |
@@ -759,14 +759,14 @@
 | `src/replay.rs` | `ReplayPlayer::seek` | 3.2 |  |  |
 | `src/replay.rs` | `ReplayPlayer::rewind` | 3.2 |  |  |
 | `src/replay.rs` | `ReplayPlayer::verify_seed` | 3.2 |  |  |
-| `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` |  |
+| `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` | `src/rng.cyr:13` |
 | `src/rng.rs` | `SimRng::json` | 1.2 |  |  |
-| `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` |  |
-| `src/rng.rs` | `SimRng::next_u32` | 1.1 | `rng.draw` |  |
-| `src/rng.rs` | `SimRng::next_f64` | 1.1 | `rng.f64` |  |
-| `src/rng.rs` | `SimRng::next_f32` | 1.1 | `rng.f32` |  |
-| `src/rng.rs` | `SimRng::next_f64_range` | 1.1 | `rng.range` |  |
-| `src/rng.rs` | `SimRng::next_normal` | 1.1 | `rng.normal` |  |
+| `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` | `src/rng.cyr:18` |
+| `src/rng.rs` | `SimRng::next_u32` | 1.1 | `rng.draw` | `src/rng.cyr:26` |
+| `src/rng.rs` | `SimRng::next_f64` | 1.1 | `rng.f64` | `src/rng.cyr:36` |
+| `src/rng.rs` | `SimRng::next_f32` | 1.1 | `rng.f32` | `src/rng.cyr:40` |
+| `src/rng.rs` | `SimRng::next_f64_range` | 1.1 | `rng.range` | `src/rng.cyr:45` |
+| `src/rng.rs` | `SimRng::next_normal` | 1.1 | `rng.normal` | `src/rng.cyr:52` |
 | `src/scene.rs` | `SceneEntity` | 4.2 |  |  |
 | `src/scene.rs` | `SceneEntity::json` | 4.2 |  |  |
 | `src/scene.rs` | `SceneNpcConfig` | 4.2 |  |  |
@@ -880,7 +880,7 @@
 | `src/simulation.rs` | `Simulation::despawn` | 3.1 |  |  |
 | `src/simulation.rs` | `Simulation::emit` | 3.1 |  |  |
 | `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  |  |
-| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `npc.walk` |  |
+| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` |  |
 | `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` |  |
 | `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
 | `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` |  |
@@ -897,12 +897,12 @@
 | `src/simulation.rs` | `Simulation::run_ticks` | 3.1 |  |  |
 | `src/simulation.rs` | `Simulation::run_to_completion` | 3.1 |  |  |
 | `src/simulation.rs` | `Simulation::metrics` | 3.1 |  |  |
-| `src/world.rs` | `EntityId` | 1.1 |  |  |
+| `src/world.rs` | `EntityId` | 1.1 |  | `src/ids.cyr:15` |
 | `src/world.rs` | `EntityId::json` | 1.2 |  |  |
-| `src/world.rs` | `EntityId::new` | 1.1 |  |  |
-| `src/world.rs` | `EntityId::from_seed` | 1.1 | `ids.entity` |  |
-| `src/world.rs` | `EntityId::default` | 1.1 |  |  |
-| `src/world.rs` | `EntityId::display` | 1.1 |  |  |
+| `src/world.rs` | `EntityId::new` | 1.1 |  | `src/ids.cyr:23` |
+| `src/world.rs` | `EntityId::from_seed` | 1.1 | `ids.entity` | `src/ids.cyr:34` |
+| `src/world.rs` | `EntityId::default` | 1.1 |  | `src/ids.cyr:23` |
+| `src/world.rs` | `EntityId::display` | 1.1 |  | `src/ids.cyr:63` |
 | `src/world.rs` | `EntityKind` | 2.1 |  |  |
 | `src/world.rs` | `EntityKind::json` | 2.1 |  |  |
 | `src/world.rs` | `Entity` | 2.1 |  |  |

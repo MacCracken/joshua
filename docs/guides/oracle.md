@@ -12,6 +12,8 @@ python3 scripts/oracle/refs.py                      # lists the references, and 
 python3 scripts/oracle/refs.py sim.time 3 20 1      # the results as they are stored: bits and decimal
 ```
 
+A setting, such as the size of a cell or a speed, stands for the decimal that is written. It is of the kind `w` there; a place is of the kind `d`, and is the number that it is.
+
 ## How it is checked
 
 | File in `scripts/oracle/` | What it is |
@@ -21,8 +23,9 @@ python3 scripts/oracle/refs.py sim.time 3 20 1      # the results as they are st
 | `refs.py` | **The first method**: a reference for each function that computes a number, from its documentation or a cited source |
 | `second.py` | **The second method**, with MPFR, with whole numbers, or with what Python does right by definition |
 | `cross.py` | Holds the two against each other, on random input and on edges |
-| `faults.py` | Plants a fault in one of the two, 35 times, and sees whether `cross.py` notices |
+| `faults.py` | Plants a fault in one of the two, at least one for each reference, and sees whether `cross.py` notices each |
 | `sweep.py` | Holds the port's own answers against the first method |
+| `old.py` | What 0.2.0 computes, by its formulas, for the [register of conflicts](../development/conflicts.md). No value of the port comes from it |
 
 The two agree when their results are the same to 2^-400 of their size and round to the same number. Whole numbers and decisions have to be equal.
 
@@ -37,6 +40,7 @@ What "by another way" means:
 | Drives and steps of physics | one formula for all ticks | tick after tick |
 | Who is within a radius | the sum of squares | the squares multiplied out |
 | Cells of a grid | rounding down | looking for the cell by halving |
+| The decimal of a setting | the one that Python writes | trying one digit after the other, and both neighbours of each length |
 | Fleeing | sums of fractions | lengths and angles |
 | A place somewhere around | sine and cosine | the tangent of half the angle |
 | Turns | the formula for all three angles | Hamilton's product of three turns |
@@ -46,7 +50,7 @@ Where a function is a single operation there is little to do in another way: the
 
 ## Hold the port against it
 
-The port answers through `tests/answers.cyr`, which comes with the first function (phase 1.1). A new function gets its lines there, and the gate `truth` holds it to its reference. The ledger knows which functions are ported, so one without an answer
+The port answers through `tests/answers.cyr`. A new function gets its lines there, and the gate `truth` holds it to its reference. The ledger knows which functions are ported, so one without an answer
 fails the gate. On aarch64, on Windows and with checked bounds the program gets the same calls, and its answers have to be the same to the last character.
 
 ```sh
@@ -59,7 +63,7 @@ A result is wrong when it is not one of the two numbers that the exact one lies 
 
 ## Add a reference
 
-1. Write down in `refs.py` where the right value comes from, which functions it is for, and the exact calculation
+1. Write down in `refs.py` where the right value comes from, which functions of 0.2.0 it is for (none, `""`, for what only the port has), and the exact calculation
 2. Write it again in `second.py`, from the source and not from `refs.py`
 3. Give it random input in `CASES` of `cross.py`, and its edges in `EDGES`: where `<` and `<=` part, zero, nothing to divide by
 4. Plant a fault in `faults.py`

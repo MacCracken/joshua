@@ -232,7 +232,9 @@ def ported():
     out, wrong = {}, []
     for path in sorted(p for d in ("src", "tests", "programs") for p in glob.glob(os.path.join(ROOT, d, "**", "*.*cyr"), recursive=True)):
         where = os.path.relpath(path, ROOT)
-        kind = next(k for k, end in KINDS.items() if where.endswith(end))
+        kind = next((k for k, end in KINDS.items() if where.endswith(end)), None)
+        if kind is None:                                                # a fuzzer: 0.2.0 has none to port
+            continue
         with open(path) as f:
             text = f.read()
         idle = never_run(text) if kind != "item" else ()

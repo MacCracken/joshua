@@ -1,0 +1,80 @@
+# errors.fcyr — texts put together from any pieces, in any room, held against the same thing written once more: put
+# everything one behind the other, and cut it if that is too long.
+
+const CASES = 60000;
+const MOST = 400;
+
+var r = 0;
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# Writes some bytes at p and returns how many: letters, characters of two to four bytes, or anything but a NUL.
+fn piece(p): i64 {
+    var n = below(12);
+    if (below(3) == 0) {
+        for (var i = 0; i < n; i += 1) { store8(p + i, 1 + below(255)); }
+        return n;
+    }
+    var at = 0;
+    for (var i = 0; i < n; i += 1) {
+        var what = below(4);
+        if (what == 0) {
+            memcpy(p + at, "a", 1);
+            at = at + 1;
+        }
+        if (what == 1) {
+            memcpy(p + at, "é", 2);
+            at = at + 2;
+        }
+        if (what == 2) {
+            memcpy(p + at, "…", 3);
+            at = at + 3;
+        }
+        if (what == 3) {
+            memcpy(p + at, "𝄞", 4);
+            at = at + 4;
+        }
+    }
+    return at;
+}
+
+# Whether one text comes out as it should.
+fn one(): i64 {
+    var all: u8[MOST];
+    var said: u8[48];
+    var long = 0;
+    var room = 4 + below(60);
+    var out = alloc(room);                                 # in a block of its own, so that a byte too far is seen
+    var t: JoshuaText;
+    _joshua_text_begin(&t, out, room);
+    for (var k = below(7); k > 0; k = k - 1) {
+        var n = piece(&said);
+        memcpy(&all + long, &said, n);
+        _joshua_text_bytes(&t, &said, n);
+        # A piece that is too long ends the text, and what comes after it is gone.
+        if (t.cut == 0 || long < room) { long = long + n; }
+    }
+    if (strlen(out) != t.len || t.len >= room) { return 0; }
+    if (long < room) { return t.cut == 0 && t.len == long && memeq(out, &all, long) == 1; }
+    # Cut: the longest beginning that leaves room for the mark and splits no character, looking back three bytes.
+    var end = room - 4;
+    for (var back = 0; back < 3 && end > 0 && (all[end] & 0xC0) == 0x80; back += 1) { end = end - 1; }
+    return t.cut == 1 && t.len == end + 3 && memeq(out, &all, end) == 1 && memeq(out + end, "…", 4) == 1;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    r = alloc(sizeof(JoshuaRng));
+    joshua_rng_init(r, 1983, 1);
+    var right = 0;
+    for (var i = 0; i < CASES; i += 1) { right = right + one(); }
+    assert_eq(right, CASES, "texts of any pieces");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

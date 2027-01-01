@@ -1,0 +1,89 @@
+# foundation.bcyr — what random numbers, IDs, settings and errors cost. 0.2.0 has no benchmarks for them.
+
+var r = 0;
+var id = 0;
+var text = 0;
+var err = 0;
+var index = 0;
+
+# See the name of the measurement.
+fn draw() { return joshua_rng_u32(r); }
+# See draw.
+fn plain() {
+    var x: f64 = joshua_rng_f64(r);
+    return x > 0.5;
+}
+# See draw.
+fn range() {
+    var x: f64 = joshua_rng_range(r, -3.0, 9.0);
+    return x > 0.5;
+}
+# See draw.
+fn normal() {
+    var x: f64 = joshua_rng_normal(r);
+    return x > 0.5;
+}
+# See draw.
+fn seeded() {
+    index = index + 1;
+    return joshua_entity_id_from_seed(id, 1983, index);
+}
+# See draw.
+fn random() {
+    var t, v = joshua_entity_id_new(id, 0);
+    return t;
+}
+# See draw.
+fn display() { return joshua_entity_id_text(id, text); }
+# See draw.
+fn tenth() {
+    var s: JoshuaSetting;
+    return _joshua_setting_of(&s, 0.1);
+}
+# See draw.
+fn sixtieth() {
+    var s: JoshuaSetting;
+    return _joshua_setting_of(&s, 1.0 / 60.0);
+}
+# See draw.
+fn fail() {
+    var t, v = joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "bad tick rate");
+    return v;
+}
+# See draw.
+fn fail_silently() {
+    var t, v = joshua_fail(0, JOSHUA_ERR_INVALID_PARAMETER, "bad tick rate");
+    return v;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    r = alloc(sizeof(JoshuaRng));
+    id = alloc(sizeof(JoshuaEntityId));
+    text = alloc(JOSHUA_ID_TEXT);
+    err = alloc(sizeof(JoshuaError));
+    joshua_rng_init(r, 1983, 0);
+    measure("rng/u32", &draw, 10000);
+    measure("rng/f64", &plain, 10000);
+    measure("rng/range", &range, 10000);
+    measure("rng/normal", &normal, 10000);
+    measure("ids/from_seed", &seeded, 10000);
+    measure("ids/new", &random, 1000);
+    measure("ids/text", &display, 1000);
+    measure("settings/0.1", &tenth, 1000);
+    measure("settings/a 60th", &sixtieth, 1000);
+    measure("errors/with a text", &fail, 1000);
+    measure("errors/without", &fail_silently, 10000);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

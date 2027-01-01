@@ -18,6 +18,8 @@ port. Both run in one program.
 raised.** It is kiran's.
 
 - *The exact result* is the documented formula in real arithmetic, for exactly the inputs given. A constant is the decimal that its source prints.
+- **A setting is the decimal that is written**: the size of a cell, the spacing of a grid, a speed, a radius, a half-life, the scale of time, the length of a step. It is the shortest decimal that names its f64, so 0.1 is
+  1/10. Places and whatever else a run works out are the numbers that they are. (The maintainer, 2027-01-01. kiran takes the f64 there, and has calls with whole numbers beside it.)
 - *1 ulp* is the distance between the two neighbouring numbers of that format around the exact result.
 - **State counts, too.** The time, a position on the way or a drive is within the limit after any number of ticks, not only after one.
 - **A decision is the one that the exact value gives**: whether an NPC has arrived, whether somebody is in sight, in which cell a place is, how many steps of physics are due.
@@ -29,14 +31,15 @@ copied back. The gate for the step itself is the same bits on every target.
 
 **Who wins**: a cited source or exact mathematics against Rust's number; Rust's documentation against its code, if it is mathematically right.
 
-**Who decides**: where only digits change, this record does. Where behaviour changes, the maintainer does, with both values before them. The rows known so far are in the
-plan's [§3.1](../development/joshua-port-plan.md#31-conflicts-known-so-far). Phase 0.5 looks for the rest, and the maintainer gets them all together.
+**Who decides**: where only digits change, this record does. Where behaviour changes, the maintainer does, with both values before them. Every row is in the
+[register](../development/conflicts.md). Those that phase 0.5 found were decided on 2027-01-01.
 
 ## Consequences
 
 - **Positive** — The claim is checked and not argued: the port's own output against an oracle that shares no code with it.
 - **Positive** — A run doesn't depend on how long it has been running.
 - **Negative** — Sums that go on for a whole run have to be kept exactly, which costs time and memory. What it costs is measured.
+- **Negative** — A setting has to be turned into a fraction, and a number beside an edge compared with whole numbers.
 - **Negative** — An NPC of 0.2.0 that is replayed from its inputs may stand elsewhere than it did.
 
 ## Alternatives considered

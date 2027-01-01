@@ -15,35 +15,10 @@ NOTHING = "nothing"
 MAIN = "    test_ganita();\n"
 CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "the square root of 2 = 1.414213562373095048...");\n'
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
+ASKED = '    if (asked("rng.f64") == 1) {\n        put_f64(_joshua_draw_f64(word[0]));\n'      # where tests/answers.cyr answers one
+LOOP = "        if (foundation() == 0) { str_builder_putc(said, 45); }\n"
 PLAN, LEDGER, REFS = "docs/development/joshua-port-plan.md", "docs/development/ledger.md", "scripts/oracle/refs.py"
 
-# A program that reads the calls of sweep.py and answers those of `sim.dt`, or none.
-ANSWERS = '''# answers.cyr — answers `sim.dt` with one and the same number, and nothing else.
-
-# Reads the calls and prints an answer for each line.
-fn main(): i64 {
-    alloc_init();
-    var text = alloc(16000000);
-    var n = 0;
-    while (1) {
-        var r = sys_read(0, text + n, 65536);
-        if (r <= 0) { break; }
-        n = n + r;
-    }
-    var start = 1;
-    for (var i = 0; i < n; i = i + 1) {
-        if (start == 1) {
-            if (%s && load8(text + i) == 115 && load8(text + i + 4) == 100) { println("d:0"); } else { println("-"); }
-        }
-        start = 0;
-        if (load8(text + i) == 10) { start = 1; }
-    }
-%s    return 0;
-}
-
-var r = main();
-sys_exit_group(r);
-'''
 MARKED = '''# marked.tcyr — ports a test in a function that nothing calls.
 
 # rust src/world.rs: world_despawn
@@ -114,7 +89,7 @@ def on(macro, code):
 
 # (part, what is planted, [(file, old text or None for a new file, new text)], what the gate has to say)
 FAULTS = [
-    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "oracle", "elf", "bounds", "aarch64", "pe")),
+    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "oracle", "dist", "truth", "elf", "bounds", "aarch64", "pe", "bench", "fuzz")),
     ("hygiene", "an edited file in lib/", [("lib/vec.cyr", "\n", "\n# edited\n")], "=== lock: FAILED"),
     ("hygiene", "a badly formatted line", [("src/main.cyr", "    alloc_init();", "      alloc_init();")], "format of src/main.cyr"),
     ("hygiene", "a line that is too long", [("src/main.cyr", "# Prints that line;", "#" + " long" * 25 + "\n# Prints that line;")], "lint of src/main.cyr"),
@@ -134,10 +109,18 @@ FAULTS = [
     ("oracle", "a mistake in a reference", [(REFS, "4 + 8 * Q(second", "4 + 9 * Q(second")], "the two methods differ"),
     ("oracle", "a comparison that sees nothing", [("scripts/oracle/cross.py", "    sys.exit(wrong > 0)", "    sys.exit(0)")], "a fault in the oracle gets past it"),
     ("oracle", "a judge that lets all pass", [("scripts/oracle/sweep.py", "if f.within(got, x):", "if True:")], "the judge"),
-    ("truth", "an answer that is wrong", [("tests/answers.cyr", None, ANSWERS % ("1 == 1", ""))], "an answer past 1 ulp"),
-    ("truth", "nothing, in a program that says it has no function", [("tests/answers.cyr", None, ANSWERS % ("1 == 0", ""))], None),
-    ("truth", "a function that is ported and not answered for", [("tests/answers.cyr", None, ANSWERS % ("1 == 0", "")), ("src/main.cyr", "# Prints that line;", "# rust src/rng.rs: SimRng::next_f32\n# Prints that line;")], "or none"),
-    ("truth", "a program that answers too much", [("tests/answers.cyr", None, ANSWERS % ("1 == 0", "    println(\"-\");\n"))], "or none"),
+    ("hygiene", "a suite that doesn't compile", [("tests/settings.tcyr", "# The harness.", "fn half(\n# The harness.")], "tests/settings.tcyr"),
+    ("dist", "a bundle that is not current", [("dist/joshua.cyr", "0x9E3779B97F4A7C15", "0x9E3779B97F4A7C16")], "dist/ is not current"),
+    ("dist", "a module that one of the two lists doesn't have", [("cyrius.cyml", '    "src/log.cyr",\n]\n\n# Test,', ']\n\n# Test,')], "have other modules"),
+    ("dist", "a bundle that does something else", [("tests/consumer.cyr", "!= 0xA15C02B7", "== 0xA15C02B7")], "goes wrong"),
+    ("dist", "a module that the bundle doesn't say it needs", [("dist/joshua.deps", "random\n", "")], "dist/ is not current"),
+    ("dist", "a function for logging that is not there", [("tests/consumer.cyr", "joshua_log_init();", "joshua_log_begin();")], "does not build with dist/ -D JOSHUA_LOGGING"),
+    ("truth", "an answer that is wrong", [("tests/answers.cyr", ASKED, ASKED.replace("word[0]", "word[0] ^ 1"))], "an answer past 1 ulp"),
+    ("truth", "a π whose last digits are wrong", [("src/rng.cyr", "0x400921FB54442D18", "0x400921FB54442D1A")], "an answer past 1 ulp"),
+    ("truth", "a range that reaches its end", [("src/rng.cyr", "if (x >= high && low < high)", "if (x > high && low < high)")], "an answer past 1 ulp"),
+    ("truth", "a function that is ported and not answered for", [("tests/answers.cyr", 'asked("rng.f64")', 'asked("rng.f63")')], "or none"),
+    ("truth", "a function of the port's own that is not answered for", [("tests/answers.cyr", 'asked("setting.written")', 'asked("setting.read")')], "or none"),
+    ("truth", "a program that answers too much", [("tests/answers.cyr", LOOP, LOOP + "        if (word[0] == 7) { str_builder_putc(said, 10); }\n")], "or none"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0xBFE62E42FEFA39EF", "0xBFE62E42FEFA39EE")], "scaffold on elf"),
     ("elf", "a suite that ends early", [("tests/silent.tcyr", None, SILENT)], "silent"),
     ("elf", "a warning in a suite", [("tests/scaffold.tcyr", "# The harness.", ONE + "# The harness."), ("tests/scaffold.tcyr", MAIN, MAIN + "    one();\n")], "warnings in scaffold on elf"),
@@ -146,11 +129,10 @@ FAULTS = [
     ("pe", "a check that fails on Windows alone", [on("CYRIUS_TARGET_WIN", '    assert_eq(1, 2, "only here");\n')], "scaffold on pe"),
     ("elf aarch64", "another line on aarch64, without a failure", [on("CYRIUS_ARCH_AARCH64", '    println("=== other ===");\n')], "=== same on aarch64: FAILED"),
     ("elf pe", "another line on Windows, without a failure", [on("CYRIUS_TARGET_WIN", '    println("=== other ===");\n')], "=== same on pe: FAILED"),
-    ("elf aarch64", "an answer that is another one on aarch64", [("tests/answers.cyr", None, ANSWERS % ("1 == 1", '#ifdef CYRIUS_ARCH_AARCH64\n    println("d:1");\n#endif\n'))], "=== same on aarch64: FAILED"),
-    ("bench", "nothing, in a file with a benchmark", [("tests/idle.bcyr", None, BENCH % "0")], None),
+    ("elf aarch64", "an answer that is another one on aarch64", [("tests/answers.cyr", ASKED, ASKED + "#ifdef CYRIUS_ARCH_AARCH64\n        put_int(1);\n#endif\n")], "=== same on aarch64: FAILED"),
     ("bench", "a benchmark that ends with an error", [("tests/idle.bcyr", None, BENCH % "3")], "the benchmarks in"),
-    ("fuzz", "nothing, in a harness that stays inside", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 8, 1);\n    assert_eq(load64(p + 8), 1, \"inside\");", "assert_summary()"))], None),
-    ("fuzz", "a write past the end", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
+    ("fuzz", "a text that is a byte longer than its room", [("src/text.cyr", "    if (n < t.room - t.len) {", "    if (n <= t.room - t.len) {")], "fuzzing, tests/errors.fcyr"),
+    ("fuzz", "a write past the end, in a folder", [("tests/logging/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a read past the end", [("tests/reach.fcyr", None, FUZZER % ("fmt_int(load64(p + 16));\n    println(\"\");\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a harness that does not look at its last block", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);", "0"))], "ends without assert_summary()"),
 ]

@@ -11,21 +11,43 @@ cyrius = "6.7.24"
 entry = "src/main.cyr"
 output = "build/joshua"
 dce = true
+# In front of every compile here: the program, the suites, tests/answers.cyr. The same modules as in [lib]; the gate `dist`
+# holds the two lists together.
+modules = [
+    "src/text.cyr",
+    "src/error.cyr",
+    "src/setting.cyr",
+    "src/rng.cyr",
+    "src/ids.cyr",
+    "src/log.cyr",
+]
 
 # The stdlib modules, vendored into lib/ by `cyrius deps` and put in front of every compile. A module joins with its first
-# caller, so the list never names one that nothing uses. Today's set is what the scaffold needs. Planned
-# (docs/development/joshua-port-plan.md, §2.1 and §5):
+# caller, so the list never names one that nothing uses. Besides what every program needs:
+#   ganita      src/rng.cyr: normal numbers
+#   float_text  src/setting.cyr: the digits of an f64
+#   random      src/ids.cyr: IDs that differ in every run
+# Planned (docs/development/joshua-port-plan.md, §2.1 and §5):
 #   freelist, hashmap   blocks that are freed one by one, and tables (M1, M2)
-#   random              UUIDs that differ in every run (M1)
-#   bayan, float_text   JSON, TOML and CYML, and the text of a number (M1, phase 4.2)
-#   sakshi              logging, set up with JOSHUA_LOG (M1)
+#   bayan               JSON, TOML and CYML (M1, phase 4.2)
 #   thread, net         scripts, language models and the network (M8, M9)
+# Under -D JOSHUA_LOGGING src/log.cyr calls sakshi and io. Only tests/logging has them, and a program that sets the flag
+# lists them itself.
 # A dependency joins in the phase that first needs it: hisab in M2, the others with their bundles (§4).
 [deps]
-stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "fnptr", "result", "math", "ganita"]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "fnptr", "result", "math", "ganita", "float_text", "random"]
 
-# [lib] (dist/joshua.cyr) comes with the first module (M1): its modules in dependency order, and no src/ file includes
-# another. The other bundles of §4 follow as [lib.<name>] with their milestones.
+# dist/joshua.cyr, which is what a game takes: the modules in the order in which they need each other, and no src/ file
+# includes another. `cyrius distlib` writes it. The other bundles of §4 follow as [lib.<name>] with their milestones.
+[lib]
+modules = [
+    "src/text.cyr",
+    "src/error.cyr",
+    "src/setting.cyr",
+    "src/rng.cyr",
+    "src/ids.cyr",
+    "src/log.cyr",
+]
 
 # Test, bench and fuzz compiles only.
 [test]

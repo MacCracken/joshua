@@ -1,0 +1,120 @@
+# error.cyr — what can go wrong in joshua: a code for the program, and a text for whoever reads it.
+#
+# A function that can fail returns `Ok(value)` or `Err(code)`, so `?` passes a failure on. It takes an `err:
+# *JoshuaError` last, or 0 from whoever does not care, and writes to it only when it fails:
+#
+#     var err: JoshuaError;
+#     var id: JoshuaEntityId;
+#     var t, v = joshua_entity_id_new(&id, &err);
+#     if (t == Err) { println(joshua_error_text(&err)); }
+#
+# The record needs no beginning and no end: its text lies in it and takes no memory of its own, as in kiran (its ADR
+# 009).
+
+# Codes 1 to 10 are 0.2.0's variants in their order, the others the port's own. They are never renumbered.
+# rust src/error.rs: JoshuaError, Result
+enum JoshuaErrorCode {
+    JOSHUA_ERR_NONE = 0;
+    # An argument, or a setting, that is not possible.
+    JOSHUA_ERR_INVALID_PARAMETER = 1;
+    # The simulation is not in a state for this.
+    JOSHUA_ERR_SIMULATION = 2;
+    # An NPC that is not there, or can't do this.
+    JOSHUA_ERR_NPC = 3;
+    # A script.
+    JOSHUA_ERR_SCRIPT = 4;
+    # A recording.
+    JOSHUA_ERR_REPLAY = 5;
+    # An audit trail that is broken, or does not match what it is compared with.
+    JOSHUA_ERR_AUDIT = 6;
+    # Video.
+    JOSHUA_ERR_MEDIA = 7;
+    # A connection that failed or was closed, or a message that cannot be sent.
+    JOSHUA_ERR_NETWORK = 8;
+    # A policy that is not valid, or a log that was changed.
+    JOSHUA_ERR_SECURITY = 9;
+    # Something that the system refused. `JoshuaError.os` has its number.
+    JOSHUA_ERR_IO = 10;
+    # An allocation was refused. Rust ends the process there.
+    JOSHUA_ERR_OUT_OF_MEMORY = 11;
+}
+
+# The bytes of an error's text, with its NUL. The record is 1,024 bytes with it. A longer text is cut and marked with
+# `…`.
+const _JOSHUA_ERROR_TEXT = 1008;
+
+# An error: its code, the system's own number for it (an errno, above 0) or 0, and its whole text.
+struct JoshuaError { code; os; text: u8[_JOSHUA_ERROR_TEXT]; }
+
+# The text of an error: `invalid parameter: bad tick rate`. It lies in `err`, and only a failure puts one there.
+#must_use
+fn joshua_error_text(err: *JoshuaError): cstring {
+    var p = err;
+    return p + offsetof(JoshuaError, text);
+}
+
+# What kind of error a code is, in words. They stand in front of its text, as in 0.2.0.
+#must_use
+#pure
+fn joshua_error_kind(code): cstring {
+    match code {
+        JOSHUA_ERR_NONE => { return "no error"; }
+        JOSHUA_ERR_INVALID_PARAMETER => { return "invalid parameter"; }
+        JOSHUA_ERR_SIMULATION => { return "simulation error"; }
+        JOSHUA_ERR_NPC => { return "NPC error"; }
+        JOSHUA_ERR_SCRIPT => { return "script error"; }
+        JOSHUA_ERR_REPLAY => { return "replay error"; }
+        JOSHUA_ERR_AUDIT => { return "audit error"; }
+        JOSHUA_ERR_MEDIA => { return "media error"; }
+        JOSHUA_ERR_NETWORK => { return "network error"; }
+        JOSHUA_ERR_SECURITY => { return "security error"; }
+        JOSHUA_ERR_IO => { return "I/O error"; }
+        JOSHUA_ERR_OUT_OF_MEMORY => { return "out of memory"; }
+        _ => { return "unknown error"; }
+    }
+    return "unknown error";
+}
+
+# Fails with `code` and a text that says what is wrong. A game's own code can use it as well.
+#must_use
+fn joshua_fail(err: *JoshuaError, code, text: cstring): Result {
+    return _joshua_fail_about(err, code, text, 0, 0);
+}
+
+# Begins the error `code` in `err`, which is not 0, with `t` to add the text to, piece by piece. The caller then returns
+# `Err(code)`.
+fn _joshua_error_begin(err: *JoshuaError, code, t: *JoshuaText): i64 {
+    err.code = code;
+    err.os = 0;
+    _joshua_text_begin(t, joshua_error_text(err), _JOSHUA_ERROR_TEXT);
+    _joshua_text_cstr(t, joshua_error_kind(code));
+    return _joshua_text_cstr(t, ": ");
+}
+
+# Fails with `code`, and as its text `what` with the `n` bytes at `p` behind it: `there is no such template: ` and a
+# name.
+#must_use
+fn _joshua_fail_about(err: *JoshuaError, code, what: cstring, p, n): Result {
+    if (err != 0) {
+        var t: JoshuaText;
+        _joshua_error_begin(err, code, &t);
+        _joshua_text_cstr(&t, what);
+        _joshua_text_bytes(&t, p, n);
+    }
+    return Err(code);
+}
+
+# Fails because the system refused something, with the errno that it gave, below 0 as the calls return it.
+#must_use
+fn _joshua_fail_io(err: *JoshuaError, what: cstring, errno): Result {
+    if (err != 0) {
+        var t: JoshuaText;
+        _joshua_error_begin(err, JOSHUA_ERR_IO, &t);
+        _joshua_text_cstr(&t, what);
+        _joshua_text_cstr(&t, " (errno ");
+        _joshua_text_int(&t, 0 - errno);
+        _joshua_text_cstr(&t, ")");
+        err.os = 0 - errno;
+    }
+    return Err(JOSHUA_ERR_IO);
+}

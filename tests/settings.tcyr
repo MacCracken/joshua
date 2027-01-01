@@ -1,0 +1,38 @@
+# settings.tcyr — a setting is the decimal that is written. Whether that holds for every f64 is for the oracle to say
+# (scripts/oracle/sweep.py, setting.written).
+
+# Whether `x` stands for digits · 10^power.
+fn stands_for(x: f64, digits, power, what: cstring): i64 {
+    var s: JoshuaSetting;
+    assert_eq(_joshua_setting_of(&s, x), 1, "it is a number");
+    return assert(s.digits == digits && s.power == power, what);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_group("settings");
+    stands_for(0.1, 1, -1, "a cell of 0.1 is one tenth");
+    stands_for(0.3, 3, -1, "0.3");
+    stands_for(3.0, 3, 0, "the speed of 3 that NPCs have");
+    stands_for(300.0, 3, 2, "zeros at the end are in the power");
+    stands_for(-12.5, -125, -1, "below 0");
+    stands_for(0.0, 0, 0, "0");
+    stands_for(-0.0, 0, 0, "0 with a sign");
+    stands_for(0.01, 1, -2, "a step of 0.01 s");
+    stands_for(1.0 / 60.0, 16666666666666666, -18, "a 60th has as many digits as it needs, and is none any more");
+    var one = 1;                                           # the bits of 2^-1074
+    var least: f64 = one;
+    stands_for(least, 5, -324, "the smallest f64");
+    var most: f64 = 0x7FEFFFFFFFFFFFFF;
+    stands_for(most, 17976931348623157, 292, "the largest one");
+    var s: JoshuaSetting;
+    assert_eq(_joshua_setting_of(&s, F64_INFINITY), 0, "an infinity is none");
+    assert_eq(_joshua_setting_of(&s, F64_NAN), 0, "nor is a NaN");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

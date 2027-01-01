@@ -123,7 +123,7 @@ def _(low, high, draw):
 @second("rng.normal")
 def _(first, second_):
     """The logarithm to the base 2, and the sine of what is left to a quarter of a turn."""
-    long = mul(2, mul(call("log", 2), sub(32, call("log2", first))))
+    long = mul(2, mul(call("log", 2), sub(32, call("log2", first)) if first > 0 else 33))
     angle = mul(circle(), Q(2 ** 30 - second_, 2 ** 31))
     if second_ % 2 ** 30 == 0 and second_ // 2 ** 30 % 2 == 1:
         return [Q(0)]
@@ -155,6 +155,28 @@ def _(seed, index):
 @second("ids.npc")
 def _(seed, index):
     return uuid_of(2 ** 64 - 1 - seed, index)
+
+
+def shortest(x):
+    """(digits, power) of the decimal with the fewest digits that is read as the f64 x, above 0: one digit after the other, and of each length
+    the two around it, the nearer one first. Beside a power of two the nearer one can be read as another number, and the other one not."""
+    far = math.floor(math.log10(x)) + 1                          # may be one off, which the first lengths make up for
+    for n in range(20):
+        power = far - n
+        low = math.floor(Q(x) / Q(10) ** power)
+        for digits in sorted((low, low + 1), key=lambda d: (abs(d * Q(10) ** power - Q(x)), d % 2)):
+            if digits and float(f"{digits}e{power}") == x:
+                return digits, power
+
+
+@second("setting.written")
+def _(x):
+    if x == 0:
+        return [0, 0]
+    digits, power = shortest(float(abs(x)))
+    while digits % 10 == 0:
+        digits, power = digits // 10, power + 1
+    return [digits if x > 0 else -digits, power]
 
 
 @second("sim.dt")
@@ -305,9 +327,15 @@ def _(*numbers):
     return [1 if along.q() > Q(7, 10) + CLOSE else 0]
 
 
+@second("feelings.grow")
+def _(strength, rate, scale):
+    """So much in each second, and the seconds of a tick."""
+    return [(strength * 60) * (scale / rate)]
+
+
 @second("feelings.threat")
-def _(distance, radius, strength):
-    return [strength * (radius - distance) / radius if distance < radius else Q(0)]
+def _(distance, radius, strength, rate, scale):
+    return [(strength * 60) * (scale / rate) * (radius - distance) / radius if distance < radius else Q(0)]
 
 
 @second("feelings.fade")
