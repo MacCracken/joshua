@@ -1,0 +1,963 @@
+# The ledger of the port
+
+> Written by `scripts/ledger.py`, which says how it works. The gate checks it with `--check`. Every test, public item and bench of 0.2.0 gets
+> a counterpart, or a reason why not. Each is due when the plan ticks its phase. The right values of what computes a number come from the
+> [oracle](../guides/oracle.md), by the reference that is named here.
+
+| Phase | Tests | Public items | Benches |
+|---|---:|---:|---:|
+| 1.1 | 0 of 11 | 0 of 20 |  |
+| 1.2 | 0 of 4 | 0 of 3 |  |
+| 2.1 | 0 of 32 | 0 of 34 | 0 of 8 |
+| 3.1 | 0 of 37 | 0 of 54 | 0 of 2 |
+| 3.2 | 0 of 20 | 0 of 38 | 0 of 1 |
+| 4.1 | 0 of 30 | 0 of 42 | 0 of 2 |
+| 4.2 | 0 of 22 | 0 of 24 | 0 of 1 |
+| 5.1 | 0 of 22 | 0 of 46 | 0 of 1 |
+| 6.1 | 0 of 12 | 0 of 11 |  |
+| 6.2 | 0 of 20 | 0 of 12 |  |
+| 6.3 | 0 of 14 | 0 of 25 |  |
+| 7.1 | 0 of 24 | 0 of 33 | 0 of 1 |
+| 7.2 | 0 of 24 | 0 of 40 |  |
+| 8.1 | 0 of 19 | 0 of 40 | 0 of 1 |
+| 8.2 | 0 of 4 | 0 of 1 |  |
+| 8.3 | 0 of 12 | 0 of 23 |  |
+| 8.4 | 0 of 5 | 0 of 13 |  |
+| 9.1 | 0 of 27 | 0 of 59 |  |
+| 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
+| 10.1 | 0 of 1 |  |  |
+| **All** | 0 of 347 | 0 of 542 | 0 of 18 |
+
+## Not carried
+
+- Deprecated in 0.2.0: `act` does what it was meant to do (0002, row 12): `src/creature.rs`: `CreatureState::instinct_action`, `src/creature.rs`: `creature_instinct_action`
+- Files of the Rust versions are not promised to load (D12, and 0002, row 9): `src/world.rs`: `world_reads_the_format_of_0_1_0`, `src/simulation.rs`: `simulation_reads_the_format_of_0_1_0`
+- Video comes after 1.0.0 (D1). It gets phases of its own then: `benches/integrations.rs`: `video_frame_720p`
+- Video comes after 1.0.0 (D1). It gets phases of its own then: the 44 tests and items of `src/media.rs` and `src/media/`
+
+## Tests
+
+| File | Name | Phase | Ported by |
+|---|---|---|---|
+| `src/audit.rs` | `genuine_recording_is_accepted` | 9.2 |  |
+| `src/audit.rs` | `changes_to_the_recording_are_located` | 9.2 |  |
+| `src/audit.rs` | `changes_to_the_trail_are_noticed` | 9.2 |  |
+| `src/audit.rs` | `signature_covers_the_whole_trail` | 9.2 |  |
+| `src/audit.rs` | `other_events_can_be_tracked` | 9.2 |  |
+| `src/audit.rs` | `loaded_unfinished_trail_cannot_be_continued` | 9.2 |  |
+| `src/audit.rs` | `doc 7` | 9.2 |  |
+| `src/blocking.rs` | `blocks_inside_and_outside_of_a_runtime` | 8.3 |  |
+| `src/creature.rs` | `creature_state_defaults` | 6.2 |  |
+| `src/creature.rs` | `creature_set_get_drive` | 6.2 |  |
+| `src/creature.rs` | `creature_dominant_instinct` | 6.2 |  |
+| `src/creature.rs` | `creature_instinct_action` | 6.2 | not carried |
+| `src/creature.rs` | `creature_state_serde_roundtrip` | 6.2 |  |
+| `src/creature.rs` | `creature_tick_drives_increase` | 6.2 |  |
+| `src/creature.rs` | `doc 9` | 6.2 |  |
+| `src/editor.rs` | `selection_operations` | 5.1 |  |
+| `src/editor.rs` | `editor_state_undo_redo` | 5.1 |  |
+| `src/editor.rs` | `editor_state_execute_clears_redo` | 5.1 |  |
+| `src/editor.rs` | `editor_mode_serde_roundtrip` | 5.1 |  |
+| `src/editor.rs` | `editor_command_serde_roundtrip` | 5.1 |  |
+| `src/editor.rs` | `editor_state_serde_roundtrip` | 5.1 |  |
+| `src/editor.rs` | `selection_serde_roundtrip` | 5.1 |  |
+| `src/editor.rs` | `inspector_panel_serde_roundtrip` | 5.1 |  |
+| `src/editor.rs` | `doc 7` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `opening_and_saving_changes_nothing` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `commands_change_the_scene_and_are_undone` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `spawned_entity_is_selected_and_has_a_name_of_its_own` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `deleted_entity_comes_back_to_its_place` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `selection_is_moved_and_deleted_as_one` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `failed_commands_change_nothing` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `positions_snap_to_the_grid` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `templates_are_kept_as_long_as_they_fit` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `it_knows_whether_there_is_something_to_save` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `history_has_an_end` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `edited_scene_runs_in_a_simulation` | 5.1 |  |
+| `src/editor/scene_editor/tests.rs` | `random_edits_can_be_undone` | 5.1 |  |
+| `src/engine.rs` | `engine_config_serde_roundtrip` | 7.2 |  |
+| `src/engine.rs` | `render_hint_serde_roundtrip` | 7.2 |  |
+| `src/engine.rs` | `engine_entity_mapping_serde_roundtrip` | 7.2 |  |
+| `src/engine.rs` | `entity_map_bidirectional` | 7.2 |  |
+| `src/engine.rs` | `kiran_bridge_spawn_and_sync` | 7.2 |  |
+| `src/engine.rs` | `kiran_bridge_update_existing` | 7.2 |  |
+| `src/engine.rs` | `kiran_bridge_remove` | 7.2 |  |
+| `src/engine.rs` | `kiran_bridge_sync_world` | 7.2 |  |
+| `src/engine.rs` | `kiran_bridge_sync_positions_to_joshua` | 7.2 |  |
+| `src/engine.rs` | `kiran_bridge_process_frame` | 7.2 |  |
+| `src/engine.rs` | `kiran_bridge_should_quit` | 7.2 |  |
+| `src/engine.rs` | `scene_conversion_roundtrip` | 7.2 |  |
+| `src/engine.rs` | `joshua_system_creation` | 7.2 |  |
+| `src/engine.rs` | `joshua_system_install_and_run` | 7.2 |  |
+| `src/engine.rs` | `rotation_is_only_pushed_when_it_changes` | 7.2 |  |
+| `src/engine.rs` | `system_removes_despawned_and_ignores_nan` | 7.2 |  |
+| `src/engine.rs` | `own_tags_can_override_the_kind_of_a_prefab` | 7.2 |  |
+| `src/error.rs` | `error_display` | 1.1 |  |
+| `src/error.rs` | `error_from_io` | 1.1 |  |
+| `src/lib.rs` | `doc 40` | 4.2 |  |
+| `src/logging.rs` | `second_init_does_not_panic` | 1.1 |  |
+| `src/multiplayer.rs` | `session_id_serde_roundtrip` | 9.1 |  |
+| `src/multiplayer.rs` | `player_id_serde_roundtrip` | 9.1 |  |
+| `src/multiplayer.rs` | `player_info_serde_roundtrip` | 9.1 |  |
+| `src/multiplayer.rs` | `session_config_serde_roundtrip` | 9.1 |  |
+| `src/multiplayer.rs` | `session_state_serde_roundtrip` | 9.1 |  |
+| `src/multiplayer.rs` | `net_message_serde_roundtrip` | 9.1 |  |
+| `src/multiplayer.rs` | `session_lifecycle` | 9.1 |  |
+| `src/multiplayer.rs` | `session_full_rejects_player` | 9.1 |  |
+| `src/multiplayer.rs` | `session_serde_roundtrip` | 9.1 |  |
+| `src/multiplayer.rs` | `joining_needs_the_password` | 9.1 |  |
+| `src/multiplayer.rs` | `joining_as_the_host_is_an_error` | 9.1 |  |
+| `src/multiplayer.rs` | `ended_session_takes_no_players` | 9.1 |  |
+| `src/multiplayer.rs` | `password_is_saved_but_not_sent` | 9.1 |  |
+| `src/multiplayer/net.rs` | `doc 150` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `players_join_talk_and_leave` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `password_and_places_are_checked` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `world_is_synchronized` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `messages_to_one_player_reach_only_that_one` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `players_cannot_speak_for_others` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `garbage_and_floods_end_the_connection` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `other_protocol_versions_are_told_so` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `silent_players_are_removed` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `kicked_player_is_out` | 9.1 |  |
+| `src/multiplayer/net/tests.rs` | `unusable_messages_and_settings_are_refused` | 9.1 |  |
+| `src/navigation.rs` | `nav_path_lifecycle` | 6.3 |  |
+| `src/navigation.rs` | `nav_path_serde_roundtrip` | 6.3 |  |
+| `src/navigation.rs` | `path_target_serde_roundtrip` | 6.3 |  |
+| `src/navigation.rs` | `navigator_world_grid_conversion` | 6.3 |  |
+| `src/navigation.rs` | `navigator_find_path` | 6.3 |  |
+| `src/navigation.rs` | `navigator_blocked_path_errors` | 6.3 |  |
+| `src/navigation.rs` | `navigator_find_path_for_npc` | 6.3 |  |
+| `src/navigation.rs` | `navigator_step_path` | 6.3 |  |
+| `src/navigation.rs` | `navigator_next_move` | 6.3 |  |
+| `src/navigation.rs` | `navigator_rejects_unusable_arguments` | 6.3 |  |
+| `src/navigation.rs` | `navigator_serde_roundtrip` | 6.3 |  |
+| `src/npc.rs` | `npc_id_display` | 1.1 |  |
+| `src/npc.rs` | `npc_id_serde_roundtrip` | 1.2 |  |
+| `src/npc.rs` | `npc_config_serde_roundtrip` | 4.1 |  |
+| `src/npc.rs` | `npc_action_serde_roundtrip` | 3.1 |  |
+| `src/npc.rs` | `npc_action_move_to` | 3.1 |  |
+| `src/npc.rs` | `memory_push_and_evict` | 4.1 |  |
+| `src/npc.rs` | `memory_recent` | 4.1 |  |
+| `src/npc.rs` | `memory_serde_roundtrip` | 4.1 |  |
+| `src/npc.rs` | `perception_serde_roundtrip` | 4.1 |  |
+| `src/npc.rs` | `npc_perceive_in_world` | 4.1 |  |
+| `src/npc.rs` | `npc_perceive_excludes_self` | 4.1 |  |
+| `src/npc.rs` | `npc_scripted_strategy` | 4.1 |  |
+| `src/npc.rs` | `npc_tick_updates_memory` | 4.1 |  |
+| `src/npc.rs` | `npc_serde_roundtrip` | 4.1 |  |
+| `src/npc.rs` | `reasoning_strategy_serde_roundtrip` | 4.1 |  |
+| `src/npc.rs` | `memory_entry_serde_roundtrip` | 4.1 |  |
+| `src/npc.rs` | `failed_tick_changes_nothing` | 4.1 |  |
+| `src/npc.rs` | `highest_priority_wins` | 4.1 |  |
+| `src/npc.rs` | `npc_and_entity_ids_of_a_seed_differ` | 1.1 |  |
+| `src/npc.rs` | `npc_has_emotional_state` | 6.1 |  |
+| `src/npc.rs` | `npc_stimulate_and_classify` | 6.1 |  |
+| `src/npc.rs` | `npc_apply_mood_trigger` | 6.1 |  |
+| `src/npc.rs` | `npc_relationships` | 6.1 |  |
+| `src/npc.rs` | `npc_emotional_baseline` | 6.1 |  |
+| `src/npc.rs` | `npc_tick_with_emotions` | 6.1 |  |
+| `src/npc.rs` | `mood_contagion_between_npcs` | 6.1 |  |
+| `src/npc.rs` | `emotions_fade_at_the_pace_of_the_simulation` | 6.1 |  |
+| `src/npc.rs` | `emotions_fade_after_a_reset_and_in_old_saves` | 6.1 |  |
+| `src/npc.rs` | `extreme_ticks_do_not_break_the_mood` | 6.1 |  |
+| `src/npc/ai.rs` | `doc 166` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `model_is_told_who_and_where_the_npc_is` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `each_npc_gets_its_own_decision` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `update_does_not_wait_and_does_not_ask_too_often` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `only_ai_driven_npcs_are_asked` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `answers_are_checked` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `unusable_answers_and_silence_are_reported` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `long_texts_do_not_break_the_prompt` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `npcs_discuss_and_remember` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `decisions_can_be_replayed` | 8.3 |  |
+| `src/npc/ai/tests.rs` | `guard_keeps_injections_from_the_model_and_npcs_to_the_policy` | 8.3 |  |
+| `src/physics.rs` | `body_type_serde_roundtrip` | 7.1 |  |
+| `src/physics.rs` | `collider_shape_serde_roundtrip` | 7.1 |  |
+| `src/physics.rs` | `physics_material_serde_roundtrip` | 7.1 |  |
+| `src/physics.rs` | `rigid_body_desc_serde_roundtrip` | 7.1 |  |
+| `src/physics.rs` | `physics_event_serde_roundtrip` | 7.1 |  |
+| `src/physics.rs` | `physics_config_serde_roundtrip` | 7.1 |  |
+| `src/physics.rs` | `new_body_is_at_rest` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `ball_falls_lands_and_rests` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `free_fall_follows_gravity` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `gravity_can_be_off` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `impulses_and_forces_move_bodies` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `moving_an_entity_moves_its_body` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `kinematic_body_carries_its_velocity` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `removing_the_floor_ends_contact_and_wakes_the_ball` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `bouncing_starts_and_ends_contact_in_turn` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `all_shapes_land_on_the_floor` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `turned_box_collides_as_it_is_turned` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `turning_an_entity_turns_its_body` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `euler_angles_survive_the_conversion` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `rays_find_entities` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `unusable_bodies_are_refused` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `time_is_split_into_steps` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `physics_is_deterministic` | 7.1 |  |
+| `src/physics/impetus_bridge/tests.rs` | `simulation_steps_physics_and_reports_it` | 7.1 |  |
+| `src/replay.rs` | `input_entry_serde_roundtrip` | 3.2 |  |
+| `src/replay.rs` | `frame_record_serde_roundtrip` | 3.2 |  |
+| `src/replay.rs` | `replay_header_serde_roundtrip` | 3.2 |  |
+| `src/replay.rs` | `recorder_finish_without_snapshot_errors` | 3.2 |  |
+| `src/replay.rs` | `recorder_produces_recording` | 3.2 |  |
+| `src/replay.rs` | `recording_frame_at` | 3.2 |  |
+| `src/replay.rs` | `recording_serde_roundtrip` | 3.2 |  |
+| `src/replay.rs` | `player_playback` | 3.2 |  |
+| `src/replay.rs` | `player_peek` | 3.2 |  |
+| `src/replay.rs` | `player_seek` | 3.2 |  |
+| `src/replay.rs` | `player_rewind` | 3.2 |  |
+| `src/replay.rs` | `player_serde_roundtrip` | 3.2 |  |
+| `src/replay.rs` | `recorder_serde_roundtrip` | 3.2 |  |
+| `src/replay.rs` | `recording_with_gaps` | 3.2 |  |
+| `src/replay.rs` | `empty_recording_is_finished` | 3.2 |  |
+| `src/replay.rs` | `broken_recordings_are_not_loaded` | 3.2 |  |
+| `src/replay.rs` | `frame_from_a_tick_result` | 3.2 |  |
+| `src/rng.rs` | `same_numbers_as_hisab` | 1.1 |  |
+| `src/rng.rs` | `next_f32_stays_below_one` | 1.1 |  |
+| `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 |  |
+| `src/scene.rs` | `scene_entity_serde_roundtrip` | 4.2 |  |
+| `src/scene.rs` | `entity_template_serde_roundtrip` | 4.2 |  |
+| `src/scene.rs` | `scene_definition_from_toml` | 4.2 |  |
+| `src/scene.rs` | `scene_definition_to_toml_roundtrip` | 4.2 |  |
+| `src/scene.rs` | `scene_spawn_into_world` | 4.2 |  |
+| `src/scene.rs` | `scene_spawn_with_template` | 4.2 |  |
+| `src/scene.rs` | `scene_spawn_missing_template_errors` | 4.2 |  |
+| `src/scene.rs` | `scene_invalid_toml_errors` | 4.2 |  |
+| `src/scene.rs` | `scene_definition_serde_roundtrip` | 4.2 |  |
+| `src/scene.rs` | `scene_npc_config_serde_roundtrip` | 4.2 |  |
+| `src/scene.rs` | `spawn_npcs_keeps_the_strategy` | 4.2 |  |
+| `src/scene.rs` | `validate_finds_mistakes` | 4.2 |  |
+| `src/scene.rs` | `properties_of_the_entity_win` | 4.2 |  |
+| `src/script.rs` | `script_id_display` | 8.1 |  |
+| `src/script.rs` | `script_id_serde_roundtrip` | 8.1 |  |
+| `src/script.rs` | `script_config_serde_roundtrip` | 8.1 |  |
+| `src/script.rs` | `script_event_serde_roundtrip` | 8.1 |  |
+| `src/script.rs` | `script_state_serde_roundtrip` | 8.1 |  |
+| `src/script.rs` | `script_registry_lifecycle` | 8.1 |  |
+| `src/script.rs` | `script_registry_serde_roundtrip` | 8.1 |  |
+| `src/script.rs` | `script_handle_serde_roundtrip` | 8.1 |  |
+| `src/script.rs` | `script_language_serde_roundtrip` | 8.1 |  |
+| `src/script/runner.rs` | `doc 84` | 8.1 |  |
+| `src/script/runner/tests.rs` | `script_gets_the_call_and_answers` | 8.1 |  |
+| `src/script/runner/tests.rs` | `script_cannot_reach_the_system` | 8.2 |  |
+| `src/script/runner/tests.rs` | `script_does_not_see_the_environment_of_the_game` | 8.2 |  |
+| `src/script/runner/tests.rs` | `failing_script_is_not_run_again` | 8.1 |  |
+| `src/script/runner/tests.rs` | `slow_script_is_stopped` | 8.1 |  |
+| `src/script/runner/tests.rs` | `nothing_outlives_a_script` | 8.2 |  |
+| `src/script/runner/tests.rs` | `only_scripts_in_the_directory_are_run` | 8.1 |  |
+| `src/script/runner/tests.rs` | `changed_script_needs_hot_reload` | 8.1 |  |
+| `src/script/runner/tests.rs` | `large_calls_are_refused` | 8.1 |  |
+| `src/script/runner/tests.rs` | `memory_limit_is_exact` | 8.1 |  |
+| `src/script/runner/tests.rs` | `lua_script_runs_within_its_memory` | 8.2 |  |
+| `src/script/runner/tests.rs` | `wasm_module_runs_within_its_memory` | 8.1 |  |
+| `src/security.rs` | `policy_is_enforced` | 8.4 |  |
+| `src/security.rs` | `ordinary_speech_is_allowed_and_injections_are_not` | 8.4 |  |
+| `src/security.rs` | `rate_is_limited` | 8.4 |  |
+| `src/security.rs` | `answers_are_logged` | 8.4 |  |
+| `src/security.rs` | `doc 8` | 8.4 |  |
+| `src/simulation.rs` | `default_config` | 3.1 |  |
+| `src/simulation.rs` | `config_validate_ok` | 3.1 |  |
+| `src/simulation.rs` | `config_validate_zero_tick_rate` | 3.1 |  |
+| `src/simulation.rs` | `config_validate_bad_time_scale` | 3.1 |  |
+| `src/simulation.rs` | `config_dt` | 3.1 |  |
+| `src/simulation.rs` | `config_serde_roundtrip` | 3.1 |  |
+| `src/simulation.rs` | `state_serde_roundtrip` | 3.1 |  |
+| `src/simulation.rs` | `metrics_serde_roundtrip` | 3.1 |  |
+| `src/simulation.rs` | `simulation_lifecycle` | 3.1 |  |
+| `src/simulation.rs` | `simulation_invalid_transitions` | 3.1 |  |
+| `src/simulation.rs` | `simulation_step` | 3.1 |  |
+| `src/simulation.rs` | `simulation_step_requires_running` | 3.1 |  |
+| `src/simulation.rs` | `simulation_max_ticks_auto_stop` | 3.1 |  |
+| `src/simulation.rs` | `simulation_run_to_completion` | 3.1 |  |
+| `src/simulation.rs` | `simulation_run_to_completion_requires_max_ticks` | 3.1 |  |
+| `src/simulation.rs` | `simulation_reset` | 3.1 |  |
+| `src/simulation.rs` | `simulation_rng_deterministic` | 3.1 |  |
+| `src/simulation.rs` | `simulation_rng_reset_reseeds` | 3.1 |  |
+| `src/simulation.rs` | `simulation_rand_range` | 3.1 |  |
+| `src/simulation.rs` | `simulation_world_access` | 3.1 |  |
+| `src/simulation.rs` | `simulation_metrics` | 3.1 |  |
+| `src/simulation.rs` | `simulation_serde_roundtrip` | 3.1 |  |
+| `src/simulation.rs` | `tick_event_serde_roundtrip` | 3.1 |  |
+| `src/simulation.rs` | `tick_result_serde_roundtrip` | 3.1 |  |
+| `src/simulation.rs` | `events_are_delivered_once` | 3.1 |  |
+| `src/simulation.rs` | `reset_drops_pending_events` | 3.1 |  |
+| `src/simulation.rs` | `issued_ids_are_not_in_use` | 3.1 |  |
+| `src/simulation.rs` | `sim_time_does_not_drift` | 3.1 |  |
+| `src/simulation.rs` | `simulation_reads_the_format_of_0_1_0` | 3.1 | not carried |
+| `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 |  |
+| `src/world.rs` | `entity_id_display` | 1.1 |  |
+| `src/world.rs` | `entity_id_serde_roundtrip` | 1.2 |  |
+| `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 |  |
+| `src/world.rs` | `entity_new_defaults` | 2.1 |  |
+| `src/world.rs` | `entity_serde_roundtrip` | 2.1 |  |
+| `src/world.rs` | `entity_position_vec` | 2.1 |  |
+| `src/world.rs` | `entity_distance` | 2.1 |  |
+| `src/world.rs` | `world_spawn_and_get` | 2.1 |  |
+| `src/world.rs` | `world_despawn` | 2.1 |  |
+| `src/world.rs` | `world_query_radius` | 2.1 |  |
+| `src/world.rs` | `world_query_radius_indexed` | 2.1 |  |
+| `src/world.rs` | `world_spatial_index_invalidated_on_spawn` | 2.1 |  |
+| `src/world.rs` | `world_query_radius_indexed_with_inactive_entities` | 2.1 |  |
+| `src/world.rs` | `world_query_kind` | 2.1 |  |
+| `src/world.rs` | `world_query_tag` | 2.1 |  |
+| `src/world.rs` | `world_snapshot_restore` | 2.1 |  |
+| `src/world.rs` | `world_snapshot_serde_roundtrip` | 2.1 |  |
+| `src/world.rs` | `world_move_entity` | 2.1 |  |
+| `src/world.rs` | `world_move_missing_entity` | 2.1 |  |
+| `src/world.rs` | `world_serde_roundtrip` | 2.1 |  |
+| `src/world.rs` | `world_default` | 2.1 |  |
+| `src/world.rs` | `entity_ids_from_seed` | 1.1 |  |
+| `src/world.rs` | `despawning_keeps_order_and_lookups` | 2.1 |  |
+| `src/world.rs` | `spawning_an_id_again_replaces_the_entity` | 2.1 |  |
+| `src/world.rs` | `indexed_query_equals_the_scan` | 2.1 |  |
+| `src/world.rs` | `indexed_query_with_extreme_values` | 2.1 |  |
+| `src/world.rs` | `moving_to_nan_is_an_error` | 2.1 |  |
+| `src/world.rs` | `world_reads_the_format_of_0_1_0` | 2.1 | not carried |
+| `tests/creatures.rs` | `creature_eats_and_then_drinks_until_it_has_had_enough` | 6.2 |  |
+| `tests/creatures.rs` | `creature_searches_for_what_it_does_not_see` | 6.2 |  |
+| `tests/creatures.rs` | `creature_flees_from_threats_and_calms_down` | 6.2 |  |
+| `tests/creatures.rs` | `creature_on_top_of_a_threat_gets_away` | 6.2 |  |
+| `tests/creatures.rs` | `strong_and_aggressive_creature_fights` | 6.2 |  |
+| `tests/creatures.rs` | `slow_creature_freezes` | 6.2 |  |
+| `tests/creatures.rs` | `creatures_seek_company_and_rest` | 6.2 |  |
+| `tests/creatures.rs` | `curious_creature_looks_at_everything_once` | 6.2 |  |
+| `tests/creatures.rs` | `content_creature_does_nothing` | 6.2 |  |
+| `tests/creatures.rs` | `drives_grow_with_time_and_not_with_ticks` | 6.2 |  |
+| `tests/creatures.rs` | `rivals_are_threats` | 6.2 |  |
+| `tests/creatures.rs` | `life_is_reproducible_also_after_saving` | 6.2 |  |
+| `tests/determinism.rs` | `two_runs_are_identical` | 4.2 |  |
+| `tests/determinism.rs` | `saving_and_loading_makes_no_difference` | 4.2 |  |
+| `tests/determinism.rs` | `recording_of_a_run_plays_back` | 4.2 |  |
+| `tests/everything.rs` | `everything_works_together_and_is_reproducible` | 10.1 |  |
+| `tests/integration.rs` | `error_types_accessible` | 1.1 |  |
+| `tests/integration.rs` | `simulation_config_defaults` | 3.1 |  |
+| `tests/integration.rs` | `npc_id_roundtrip` | 1.2 |  |
+| `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 |  |
+| `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 |  |
+| `tests/integration.rs` | `replay_record_and_playback` | 3.2 |  |
+| `tests/integration.rs` | `scene_load_and_spawn` | 4.2 |  |
+| `tests/integration.rs` | `npc_perceive_and_tick` | 4.1 |  |
+| `tests/integration.rs` | `multiplayer_session` | 9.1 |  |
+| `tests/integration.rs` | `script_registry` | 8.1 |  |
+| `tests/integration.rs` | `editor_undo_redo` | 5.1 |  |
+| `tests/npcs.rs` | `npc_walks_at_its_speed_until_it_arrives` | 4.1 |  |
+| `tests/npcs.rs` | `npc_faces_where_it_goes` | 4.1 |  |
+| `tests/npcs.rs` | `npc_can_change_its_mind` | 4.1 |  |
+| `tests/npcs.rs` | `script_goes_on_after_the_npc_has_arrived` | 4.1 |  |
+| `tests/npcs.rs` | `rule_is_followed_as_long_as_it_is_there` | 4.1 |  |
+| `tests/npcs.rs` | `speech_is_heard_by_those_around` | 4.1 |  |
+| `tests/npcs.rs` | `memory_reaches_back_further_than_a_second` | 4.1 |  |
+| `tests/npcs.rs` | `npcs_see_the_same_world_whatever_their_order` | 4.1 |  |
+| `tests/npcs.rs` | `absent_npcs_do_nothing` | 4.1 |  |
+| `tests/npcs.rs` | `impossible_moves_do_no_harm` | 4.1 |  |
+| `tests/npcs.rs` | `unreachable_places_are_remembered_and_tried_again_later` | 4.1 |  |
+| `tests/npcs.rs` | `walking_survives_saving` | 4.1 |  |
+| `tests/npcs.rs` | `speed_comes_from_the_scene` | 4.2 |  |
+| `tests/npcs.rs` | `npc_finds_the_way_around_a_wall` | 6.3 |  |
+| `tests/regressions.rs` | `world_order_is_spawn_order` | 2.1 |  |
+| `tests/regressions.rs` | `world_order_survives_saving` | 2.1 |  |
+| `tests/regressions.rs` | `indexed_query_sees_moves_through_get_mut` | 2.1 |  |
+| `tests/regressions.rs` | `indexed_query_is_exact_far_from_the_origin` | 2.1 |  |
+| `tests/regressions.rs` | `negative_radius_finds_nothing` | 2.1 |  |
+| `tests/regressions.rs` | `properties_are_saved_in_order` | 2.1 |  |
+| `tests/regressions.rs` | `loaded_simulation_continues_with_the_same_random_numbers` | 3.1 |  |
+| `tests/regressions.rs` | `invalid_config_is_rejected_when_loading` | 3.1 |  |
+| `tests/regressions.rs` | `zero_max_ticks_runs_no_tick` | 3.1 |  |
+| `tests/regressions.rs` | `running_an_idle_or_paused_simulation_is_an_error` | 3.1 |  |
+| `tests/regressions.rs` | `metrics_count_active_npcs` | 3.1 |  |
+| `tests/regressions.rs` | `recording_can_start_in_the_middle_of_a_run` | 3.2 |  |
+| `tests/regressions.rs` | `frames_out_of_order_are_an_error` | 3.2 |  |
+| `tests/regressions.rs` | `memory_without_capacity_stays_empty` | 4.1 |  |
+| `tests/regressions.rs` | `script_starts_with_its_first_action` | 4.1 |  |
+| `tests/regressions.rs` | `first_of_equal_rules_wins` | 4.1 |  |
+| `tests/regressions.rs` | `bad_scene_spawns_nothing` | 4.2 |  |
+| `tests/regressions.rs` | `positions_that_are_not_finite_are_rejected` | 4.2 |  |
+| `tests/regressions.rs` | `player_ids_and_hosts_are_unique` | 9.1 |  |
+| `tests/regressions.rs` | `debug_output_hides_the_password` | 9.1 |  |
+| `tests/regressions.rs` | `logging_can_be_initialized_twice` | 1.1 |  |
+| `tests/regressions.rs` | `emotions_fade` | 6.1 |  |
+| `tests/regressions.rs` | `contagion_with_an_npc_that_is_gone` | 6.1 |  |
+| `tests/regressions.rs` | `a_threat_does_not_calm_down` | 6.2 |  |
+| `tests/regressions.rs` | `any_drive_can_be_set` | 6.2 |  |
+| `tests/regressions.rs` | `positions_left_of_the_grid_are_outside` | 6.3 |  |
+| `tests/regressions.rs` | `path_ends_at_the_goal` | 6.3 |  |
+| `tests/regressions.rs` | `nan_is_not_a_position` | 2.1 |  |
+| `tests/regressions.rs` | `remapped_entities_leave_nothing_behind` | 7.2 |  |
+| `tests/regressions.rs` | `rotation_reaches_kiran` | 7.2 |  |
+| `tests/regressions.rs` | `unmoved_positions_keep_their_precision` | 7.2 |  |
+| `tests/regressions.rs` | `system_syncs_both_ways` | 7.2 |  |
+| `tests/regressions.rs` | `scene_conversion_keeps_positions_tags_and_kinds` | 7.2 |  |
+| `tests/regressions.rs` | `scene_conversion_keeps_children_and_prefabs` | 7.2 |  |
+| `tests/regressions.rs` | `tags_reach_kiran_without_the_component` | 7.2 |  |
+
+## Public items
+
+| File | Name | Phase | Right values | Ported by |
+|---|---|---|---|---|
+| `src/audit.rs` | `SigningKey` | 9.2 |  |  |
+| `src/audit.rs` | `SigningKey::generate` | 9.2 |  |  |
+| `src/audit.rs` | `SigningKey::from_bytes` | 9.2 |  |  |
+| `src/audit.rs` | `SigningKey::to_bytes` | 9.2 |  |  |
+| `src/audit.rs` | `SigningKey::verifying_key` | 9.2 |  |  |
+| `src/audit.rs` | `VerifyingKey` | 9.2 |  |  |
+| `src/audit.rs` | `VerifyingKey::json` | 9.2 |  |  |
+| `src/audit.rs` | `TrailSignature` | 9.2 |  |  |
+| `src/audit.rs` | `TrailSignature::json` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::start` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::of_recording` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::record_frame` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::track` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::finish` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::entries` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::head_hash` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::is_finished` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::verify` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::verify_recording` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::sign` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::is_signed_by` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::save` | 9.2 |  |  |
+| `src/audit.rs` | `AuditTrail::load` | 9.2 |  |  |
+| `src/creature.rs` | `FOOD` | 6.2 |  |  |
+| `src/creature.rs` | `WATER` | 6.2 |  |  |
+| `src/creature.rs` | `THREAT` | 6.2 |  |  |
+| `src/creature.rs` | `CreatureState` | 6.2 |  |  |
+| `src/creature.rs` | `CreatureState::json` | 6.2 |  |  |
+| `src/creature.rs` | `CreatureState::default` | 6.2 |  |  |
+| `src/creature.rs` | `CreatureState::new` | 6.2 |  |  |
+| `src/creature.rs` | `CreatureState::set_drive` | 6.2 | `creature.drive` |  |
+| `src/creature.rs` | `CreatureState::drive` | 6.2 | `creature.drive` |  |
+| `src/creature.rs` | `CreatureState::dominant_instinct` | 6.2 |  |  |
+| `src/creature.rs` | `CreatureState::instinct_action` | 6.2 |  | not carried |
+| `src/creature.rs` | `CreatureState::act` | 6.2 | `creature.drive`, `creature.wander`, `creature.flee`, `creature.keeps_going` |  |
+| `src/creature.rs` | `CreatureState::tick` | 6.2 | `creature.drive` |  |
+| `src/editor.rs` | `EditorMode` | 5.1 |  |  |
+| `src/editor.rs` | `EditorMode::json` | 5.1 |  |  |
+| `src/editor.rs` | `Selection` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::default` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::json` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::new` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::is_empty` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::count` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::select` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::add` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::remove` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::toggle` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::clear` | 5.1 |  |  |
+| `src/editor.rs` | `Selection::contains` | 5.1 |  |  |
+| `src/editor.rs` | `EditorCommand` | 5.1 |  |  |
+| `src/editor.rs` | `EditorCommand::json` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::json` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::default` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::new` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::snap` | 5.1 | `editor.snap` |  |
+| `src/editor.rs` | `EditorState::execute` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::undo` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::redo` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::can_undo` | 5.1 |  |  |
+| `src/editor.rs` | `EditorState::can_redo` | 5.1 |  |  |
+| `src/editor.rs` | `InspectorPanel` | 5.1 |  |  |
+| `src/editor.rs` | `InspectorPanel::json` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::json` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::open` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::to_scene` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::world` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::state` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::templates` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::npc` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::set_mode` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::set_grid` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::add_template` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::run` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::undo` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::redo` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::is_modified` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::mark_saved` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::move_selection` | 5.1 |  |  |
+| `src/editor/scene_editor.rs` | `SceneEditor::delete_selection` | 5.1 |  |  |
+| `src/engine.rs` | `EngineConfig` | 7.2 |  |  |
+| `src/engine.rs` | `EngineConfig::json` | 7.2 |  |  |
+| `src/engine.rs` | `EngineConfig::default` | 7.2 |  |  |
+| `src/engine.rs` | `RenderHint` | 7.2 |  |  |
+| `src/engine.rs` | `RenderHint::json` | 7.2 |  |  |
+| `src/engine.rs` | `EngineEntityMapping` | 7.2 |  |  |
+| `src/engine.rs` | `EngineEntityMapping::json` | 7.2 |  |  |
+| `src/engine.rs` | `EngineEntityMapping::new` | 7.2 |  |  |
+| `src/engine.rs` | `EngineBridge` | 7.2 |  |  |
+| `src/engine.rs` | `EngineBridge::sync_entity` | 7.2 |  |  |
+| `src/engine.rs` | `EngineBridge::remove_entity` | 7.2 |  |  |
+| `src/engine.rs` | `EngineBridge::process_frame` | 7.2 |  |  |
+| `src/engine.rs` | `EngineBridge::should_quit` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::default` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::new` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::insert` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::remove_by_joshua` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::get_kiran` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::get_joshua` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::len` | 7.2 |  |  |
+| `src/engine.rs` | `EntityMap::is_empty` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::new` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::with_world` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::kiran_world` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::kiran_world_mut` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::entity_map` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::request_quit` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::sync_world` | 7.2 | `engine.rotation` |  |
+| `src/engine.rs` | `KiranBridge::sync_positions_to_joshua` | 7.2 |  |  |
+| `src/engine.rs` | `KiranBridge::default` | 7.2 |  |  |
+| `src/engine.rs` | `JoshuaSystem` | 7.2 |  |  |
+| `src/engine.rs` | `JoshuaSystem::new` | 7.2 |  |  |
+| `src/engine.rs` | `JoshuaSystem::install` | 7.2 |  |  |
+| `src/engine.rs` | `JoshuaSystem::default` | 7.2 |  |  |
+| `src/engine.rs` | `JoshuaSimulationResource` | 7.2 |  |  |
+| `src/engine.rs` | `JoshuaBridgeMapResource` | 7.2 |  |  |
+| `src/engine.rs` | `to_kiran_scene` | 7.2 |  |  |
+| `src/engine.rs` | `from_kiran_scene` | 7.2 | `engine.nested` |  |
+| `src/error.rs` | `JoshuaError` | 1.1 |  |  |
+| `src/error.rs` | `Result` | 1.1 |  |  |
+| `src/logging.rs` | `try_init` | 1.1 |  |  |
+| `src/multiplayer.rs` | `SessionId` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionId::json` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionId::new` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionId::default` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionId::display` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerId` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerId::json` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerId::new` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerId::default` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerId::display` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerInfo` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerInfo::json` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerInfo::new` | 9.1 |  |  |
+| `src/multiplayer.rs` | `PlayerInfo::with_host` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionConfig` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionConfig::json` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionConfig::has_password` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionConfig::default` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionState` | 9.1 |  |  |
+| `src/multiplayer.rs` | `SessionState::json` | 9.1 |  |  |
+| `src/multiplayer.rs` | `NetMessage` | 9.1 |  |  |
+| `src/multiplayer.rs` | `NetMessage::json` | 9.1 |  |  |
+| `src/multiplayer.rs` | `NetMessage::state_sync` | 9.1 |  |  |
+| `src/multiplayer.rs` | `NetMessage::snapshot` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::json` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::new` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::player_count` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::is_full` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::join` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::add_player` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::without_password` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::remove_player` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::get_player` | 9.1 |  |  |
+| `src/multiplayer.rs` | `Session::host` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `NetConfig` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `NetConfig::json` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `NetConfig::default` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `ServerEvent` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `ServerEvent::json` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::bind` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::address` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::session` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::poll` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::broadcast` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::send_to` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::sync` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::set_state` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::set_entity` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameServer::kick` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient::connect` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient::player_id` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient::session` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient::closed` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient::poll` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient::chat` | 9.1 |  |  |
+| `src/multiplayer/net.rs` | `GameClient::send_input` | 9.1 |  |  |
+| `src/navigation.rs` | `PathTarget` | 6.3 |  |  |
+| `src/navigation.rs` | `PathTarget::json` | 6.3 |  |  |
+| `src/navigation.rs` | `NavPath` | 6.3 |  |  |
+| `src/navigation.rs` | `NavPath::json` | 6.3 |  |  |
+| `src/navigation.rs` | `NavPath::new` | 6.3 | `nav.length` |  |
+| `src/navigation.rs` | `NavPath::is_complete` | 6.3 |  |  |
+| `src/navigation.rs` | `NavPath::next_waypoint` | 6.3 | a point that was given |  |
+| `src/navigation.rs` | `NavPath::advance` | 6.3 |  |  |
+| `src/navigation.rs` | `NavPath::remaining` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::json` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::new` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::try_new` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::grid` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::grid_mut` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::cell_size` | 6.3 | a number that was given |  |
+| `src/navigation.rs` | `Navigator::world_to_grid` | 6.3 | `nav.cell` |  |
+| `src/navigation.rs` | `Navigator::grid_to_world` | 6.3 | `nav.centre` |  |
+| `src/navigation.rs` | `Navigator::block` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::unblock` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::find_path` | 6.3 | raasta finds the cells. Their places are `nav.grid_to_world`, the length `nav.length` |  |
+| `src/navigation.rs` | `Navigator::route` | 6.3 | the points of `find_path` |  |
+| `src/navigation.rs` | `Navigator::find_path_for_npc` | 6.3 | the same, from where the NPC is |  |
+| `src/navigation.rs` | `Navigator::next_move` | 6.3 |  |  |
+| `src/navigation.rs` | `Navigator::step_path` | 6.3 | `nav.reached` |  |
+| `src/npc.rs` | `NpcId` | 1.1 |  |  |
+| `src/npc.rs` | `NpcId::json` | 1.2 |  |  |
+| `src/npc.rs` | `NpcId::new` | 1.1 |  |  |
+| `src/npc.rs` | `NpcId::from_seed` | 1.1 | `ids.npc` |  |
+| `src/npc.rs` | `NpcId::default` | 1.1 |  |  |
+| `src/npc.rs` | `NpcId::display` | 1.1 |  |  |
+| `src/npc.rs` | `NpcConfig` | 4.1 |  |  |
+| `src/npc.rs` | `NpcConfig::json` | 4.1 |  |  |
+| `src/npc.rs` | `NpcConfig::new` | 4.1 |  |  |
+| `src/npc.rs` | `NpcConfig::with_speed` | 4.1 |  |  |
+| `src/npc.rs` | `NpcConfig::with_personality` | 4.1 |  |  |
+| `src/npc.rs` | `NpcConfig::with_perception_radius` | 4.1 |  |  |
+| `src/npc.rs` | `NpcConfig::with_memory_capacity` | 4.1 |  |  |
+| `src/npc.rs` | `NpcAction` | 3.1 |  |  |
+| `src/npc.rs` | `NpcAction::json` | 3.1 |  |  |
+| `src/npc.rs` | `NpcAction::move_to` | 3.1 |  |  |
+| `src/npc.rs` | `Perception` | 4.1 |  |  |
+| `src/npc.rs` | `Perception::json` | 4.1 |  |  |
+| `src/npc.rs` | `PerceivedEntity` | 4.1 |  |  |
+| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  |  |
+| `src/npc.rs` | `MemoryEntry` | 4.1 |  |  |
+| `src/npc.rs` | `MemoryEntry::json` | 4.1 |  |  |
+| `src/npc.rs` | `MemoryEntry::tick` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::json` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::new` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::push` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::len` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::is_empty` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::capacity` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::iter` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::recent` | 4.1 |  |  |
+| `src/npc.rs` | `NpcMemory::clear` | 4.1 |  |  |
+| `src/npc.rs` | `ReasoningStrategy` | 4.1 |  |  |
+| `src/npc.rs` | `ReasoningStrategy::json` | 4.1 |  |  |
+| `src/npc.rs` | `NpcRule` | 4.1 |  |  |
+| `src/npc.rs` | `NpcRule::json` | 4.1 |  |  |
+| `src/npc.rs` | `NpcRule::new` | 4.1 |  |  |
+| `src/npc.rs` | `NpcRule::with_priority` | 4.1 |  |  |
+| `src/npc.rs` | `Npc` | 4.1 |  |  |
+| `src/npc.rs` | `Npc::json` | 4.1 |  |  |
+| `src/npc.rs` | `Npc::new` | 4.1 |  |  |
+| `src/npc.rs` | `Npc::with_tick_secs` | 4.1 | `feelings.fade` |  |
+| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` |  |
+| `src/npc.rs` | `Npc::select_action` | 4.1 |  |  |
+| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given |  |
+| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` |  |
+| `src/npc.rs` | `Npc::decide` | 4.1 |  |  |
+| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths`, `feelings.threat`, `feelings.fade` |  |
+| `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` |  |
+| `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::stimulate` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::mood_state` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::mood` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::record_interaction` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::relationship_to` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::allies` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::rivals` | 6.1 |  |  |
+| `src/npc.rs` | `apply_mood_contagion` | 6.1 |  |  |
+| `src/npc/ai.rs` | `AiConfig` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiConfig::json` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiConfig::new` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiConfig::with_timeout_ms` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiConfig::with_ticks_between` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiOutcome` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiOutcome::json` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDecision` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDecision::json` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDecision::to_input` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDecision::from_input` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDecision::apply` | 8.3 |  |  |
+| `src/npc/ai.rs` | `Statement` | 8.3 |  |  |
+| `src/npc/ai.rs` | `Statement::json` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector::new` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector::with_guard` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector::guard` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector::pending_count` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector::total_cost_usd` | 8.3 | a sum of whole millionths, as hoosh tells them |  |
+| `src/npc/ai.rs` | `AiDirector::update` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector::decide_now` | 8.3 |  |  |
+| `src/npc/ai.rs` | `AiDirector::discuss` | 8.3 |  |  |
+| `src/physics.rs` | `BodyType` | 7.1 |  |  |
+| `src/physics.rs` | `BodyType::json` | 7.1 |  |  |
+| `src/physics.rs` | `ColliderShape` | 7.1 |  |  |
+| `src/physics.rs` | `ColliderShape::json` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsMaterial` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsMaterial::json` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsMaterial::default` | 7.1 |  |  |
+| `src/physics.rs` | `RigidBodyDesc` | 7.1 |  |  |
+| `src/physics.rs` | `RigidBodyDesc::json` | 7.1 |  |  |
+| `src/physics.rs` | `RigidBodyDesc::for_entity` | 7.1 |  |  |
+| `src/physics.rs` | `RigidBodyDesc::new` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsEvent` | 3.1 |  |  |
+| `src/physics.rs` | `PhysicsEvent::json` | 3.1 |  |  |
+| `src/physics.rs` | `PhysicsConfig` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsConfig::json` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsConfig::default` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsBridge` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsBridge::add_body` | 7.1 | `body.rotation` |  |
+| `src/physics.rs` | `PhysicsBridge::remove_body` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsBridge::apply_force` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsBridge::apply_impulse` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsBridge::step` | 7.1 | `body.steps` |  |
+| `src/physics.rs` | `PhysicsBridge::sync_from_world` | 7.1 |  |  |
+| `src/physics.rs` | `PhysicsBridge::sync_to_world` | 7.1 | `body.euler` |  |
+| `src/physics/impetus_bridge.rs` | `PhysicsRayHit` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `PhysicsRayHit::json` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge::new` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge::body_count` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge::has_body` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge::are_touching` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge::velocity` | 7.1 | impetus's own |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge::set_velocity` | 7.1 |  |  |
+| `src/physics/impetus_bridge.rs` | `ImpetusBridge::raycast` | 7.1 |  |  |
+| `src/replay.rs` | `InputEntry` | 3.2 |  |  |
+| `src/replay.rs` | `InputEntry::json` | 3.2 |  |  |
+| `src/replay.rs` | `InputEntry::new` | 3.2 |  |  |
+| `src/replay.rs` | `FrameRecord` | 3.2 |  |  |
+| `src/replay.rs` | `FrameRecord::json` | 3.2 |  |  |
+| `src/replay.rs` | `FrameRecord::new` | 3.2 |  |  |
+| `src/replay.rs` | `REPLAY_VERSION` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayHeader` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayHeader::json` | 3.2 |  |  |
+| `src/replay.rs` | `Recording` | 3.2 |  |  |
+| `src/replay.rs` | `Recording::json` | 3.2 |  |  |
+| `src/replay.rs` | `Recording::validate` | 3.2 |  |  |
+| `src/replay.rs` | `Recording::last_tick` | 3.2 |  |  |
+| `src/replay.rs` | `Recording::verify_seed` | 3.2 |  |  |
+| `src/replay.rs` | `Recording::frame_at` | 3.2 |  |  |
+| `src/replay.rs` | `Recording::frame_count` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::json` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::new` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::set_initial_snapshot` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::set_recorded_at` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::record_frame` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::record` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::frame_count` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayRecorder::finish` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::json` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::new` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::recording` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::current_tick` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::is_finished` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::total_frames` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::initial_snapshot` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::next_frame` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::peek_frame` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::seek` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::rewind` | 3.2 |  |  |
+| `src/replay.rs` | `ReplayPlayer::verify_seed` | 3.2 |  |  |
+| `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` |  |
+| `src/rng.rs` | `SimRng::json` | 1.2 |  |  |
+| `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` |  |
+| `src/rng.rs` | `SimRng::next_u32` | 1.1 | `rng.draw` |  |
+| `src/rng.rs` | `SimRng::next_f64` | 1.1 | `rng.f64` |  |
+| `src/rng.rs` | `SimRng::next_f32` | 1.1 | `rng.f32` |  |
+| `src/rng.rs` | `SimRng::next_f64_range` | 1.1 | `rng.range` |  |
+| `src/rng.rs` | `SimRng::next_normal` | 1.1 | `rng.normal` |  |
+| `src/scene.rs` | `SceneEntity` | 4.2 |  |  |
+| `src/scene.rs` | `SceneEntity::json` | 4.2 |  |  |
+| `src/scene.rs` | `SceneNpcConfig` | 4.2 |  |  |
+| `src/scene.rs` | `SceneNpcConfig::json` | 4.2 |  |  |
+| `src/scene.rs` | `SceneNpcConfig::new` | 4.2 |  |  |
+| `src/scene.rs` | `SceneNpcConfig::with_strategy` | 4.2 |  |  |
+| `src/scene.rs` | `EntityTemplate` | 4.2 |  |  |
+| `src/scene.rs` | `EntityTemplate::json` | 4.2 |  |  |
+| `src/scene.rs` | `EntityTemplate::new` | 4.2 |  |  |
+| `src/scene.rs` | `EntityTemplate::with_npc` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::json` | 4.2 |  |  |
+| `src/scene.rs` | `SceneEntity::new` | 4.2 |  |  |
+| `src/scene.rs` | `SceneEntity::with_position` | 4.2 |  |  |
+| `src/scene.rs` | `SceneEntity::with_npc` | 4.2 |  |  |
+| `src/scene.rs` | `SceneEntity::with_template` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::new` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::from_toml` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::to_toml` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::find_template` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::validate` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::spawn_into` | 4.2 |  |  |
+| `src/scene.rs` | `SceneDefinition::spawn_npcs` | 4.2 |  |  |
+| `src/script.rs` | `ScriptId` | 8.1 |  |  |
+| `src/script.rs` | `ScriptId::json` | 8.1 |  |  |
+| `src/script.rs` | `ScriptId::new` | 8.1 |  |  |
+| `src/script.rs` | `ScriptId::default` | 8.1 |  |  |
+| `src/script.rs` | `ScriptId::display` | 8.1 |  |  |
+| `src/script.rs` | `ScriptLanguage` | 8.1 |  |  |
+| `src/script.rs` | `ScriptLanguage::json` | 8.1 |  |  |
+| `src/script.rs` | `ScriptConfig` | 8.1 |  |  |
+| `src/script.rs` | `ScriptConfig::json` | 8.1 |  |  |
+| `src/script.rs` | `ScriptConfig::wasm` | 8.1 |  |  |
+| `src/script.rs` | `ScriptConfig::new` | 8.1 |  |  |
+| `src/script.rs` | `ScriptEvent` | 8.1 |  |  |
+| `src/script.rs` | `ScriptEvent::json` | 8.1 |  |  |
+| `src/script.rs` | `ScriptEvent::npc_action` | 8.1 |  |  |
+| `src/script.rs` | `ScriptState` | 8.1 |  |  |
+| `src/script.rs` | `ScriptState::json` | 8.1 |  |  |
+| `src/script.rs` | `ScriptHandle` | 8.1 |  |  |
+| `src/script.rs` | `ScriptHandle::json` | 8.1 |  |  |
+| `src/script.rs` | `ScriptHandle::new` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::default` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::json` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::new` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::register` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::unregister` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::get` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::get_mut` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::count` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::iter` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::find_by_name` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::reset` | 8.1 |  |  |
+| `src/script.rs` | `ScriptRegistry::mark_error` | 8.1 |  |  |
+| `src/script/runner.rs` | `EVENT_VARIABLE` | 8.1 |  |  |
+| `src/script/runner.rs` | `ScriptCall` | 8.1 |  |  |
+| `src/script/runner.rs` | `ScriptCall::json` | 8.1 |  |  |
+| `src/script/runner.rs` | `ScriptCall::new` | 8.1 |  |  |
+| `src/script/runner.rs` | `ScriptRunner` | 8.1 |  |  |
+| `src/script/runner.rs` | `ScriptRunner::new` | 8.1 |  |  |
+| `src/script/runner.rs` | `ScriptRunner::with_interpreter` | 8.2 |  |  |
+| `src/script/runner.rs` | `ScriptRunner::supports` | 8.1 |  |  |
+| `src/script/runner.rs` | `ScriptRunner::call` | 8.1 |  |  |
+| `src/security.rs` | `Verdict` | 8.4 |  |  |
+| `src/security.rs` | `Verdict::json` | 8.4 |  |  |
+| `src/security.rs` | `GuardEvent` | 8.4 |  |  |
+| `src/security.rs` | `GuardEvent::json` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard::new` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard::set_policy` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard::check_action` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard::check_tool` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard::check_text` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard::risk` | 8.4 | t-ron's own |  |
+| `src/security.rs` | `NpcGuard::log` | 8.4 |  |  |
+| `src/security.rs` | `NpcGuard::verify_log` | 8.4 |  |  |
+| `src/simulation.rs` | `SimulationConfig` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::json` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::default` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::new` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::with_tick_rate_hz` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::with_max_ticks` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::with_headless` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::with_seed` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::with_time_scale` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::validate` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig::dt` | 3.1 | `sim.dt` |  |
+| `src/simulation.rs` | `SimulationState` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationState::json` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationMetrics` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationMetrics::json` | 3.1 |  |  |
+| `src/simulation.rs` | `TickEvent` | 3.1 |  |  |
+| `src/simulation.rs` | `TickEvent::json` | 3.1 |  |  |
+| `src/simulation.rs` | `TickResult` | 3.1 |  |  |
+| `src/simulation.rs` | `TickResult::json` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::json` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::new` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::with_defaults` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::config` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::state` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::tick_count` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::sim_time` | 3.1 | `sim.time` |  |
+| `src/simulation.rs` | `Simulation::seed` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::is_headless` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::world` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::world_mut` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::next_entity_id` | 3.1 | `ids.entity` |  |
+| `src/simulation.rs` | `Simulation::spawn` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::despawn` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::emit` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  |  |
+| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `npc.walk` |  |
+| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` |  |
+| `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
+| `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` |  |
+| `src/simulation.rs` | `Simulation::rng` | 3.1 | the generator itself |  |
+| `src/simulation.rs` | `Simulation::rand_f64` | 3.1 | `rng.f64` |  |
+| `src/simulation.rs` | `Simulation::rand_range` | 3.1 | `rng.range` |  |
+| `src/simulation.rs` | `Simulation::rand_u32` | 3.1 | `rng.draw` |  |
+| `src/simulation.rs` | `Simulation::start` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::pause` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::resume` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::stop` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::reset` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::step` | 3.1 | `sim.time` |  |
+| `src/simulation.rs` | `Simulation::run_ticks` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::run_to_completion` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::metrics` | 3.1 |  |  |
+| `src/world.rs` | `EntityId` | 1.1 |  |  |
+| `src/world.rs` | `EntityId::json` | 1.2 |  |  |
+| `src/world.rs` | `EntityId::new` | 1.1 |  |  |
+| `src/world.rs` | `EntityId::from_seed` | 1.1 | `ids.entity` |  |
+| `src/world.rs` | `EntityId::default` | 1.1 |  |  |
+| `src/world.rs` | `EntityId::display` | 1.1 |  |  |
+| `src/world.rs` | `EntityKind` | 2.1 |  |  |
+| `src/world.rs` | `EntityKind::json` | 2.1 |  |  |
+| `src/world.rs` | `Entity` | 2.1 |  |  |
+| `src/world.rs` | `Entity::json` | 2.1 |  |  |
+| `src/world.rs` | `Entity::new` | 2.1 |  |  |
+| `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are |  |
+| `src/world.rs` | `Entity::set_position` | 2.1 |  |  |
+| `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` |  |
+| `src/world.rs` | `Entity::has_tag` | 2.1 |  |  |
+| `src/world.rs` | `WorldSnapshot` | 2.1 |  |  |
+| `src/world.rs` | `WorldSnapshot::json` | 2.1 |  |  |
+| `src/world.rs` | `World` | 2.1 |  |  |
+| `src/world.rs` | `World::default` | 2.1 |  |  |
+| `src/world.rs` | `World::new` | 2.1 |  |  |
+| `src/world.rs` | `World::reserve` | 2.1 |  |  |
+| `src/world.rs` | `World::spawn` | 2.1 |  |  |
+| `src/world.rs` | `World::despawn` | 2.1 |  |  |
+| `src/world.rs` | `World::get` | 2.1 |  |  |
+| `src/world.rs` | `World::get_mut` | 2.1 |  |  |
+| `src/world.rs` | `World::entity_count` | 2.1 |  |  |
+| `src/world.rs` | `World::entities` | 2.1 |  |  |
+| `src/world.rs` | `World::entities_mut` | 2.1 |  |  |
+| `src/world.rs` | `World::rebuild_spatial_index` | 2.1 |  |  |
+| `src/world.rs` | `World::invalidate_spatial_index` | 2.1 |  |  |
+| `src/world.rs` | `World::query_radius_indexed` | 2.1 | `world.within` |  |
+| `src/world.rs` | `World::query_radius` | 2.1 | `world.within` |  |
+| `src/world.rs` | `World::query_kind` | 2.1 |  |  |
+| `src/world.rs` | `World::query_tag` | 2.1 |  |  |
+| `src/world.rs` | `World::snapshot` | 2.1 |  |  |
+| `src/world.rs` | `World::restore` | 2.1 |  |  |
+| `src/world.rs` | `World::clear` | 2.1 |  |  |
+| `src/world.rs` | `World::move_entity` | 2.1 |  |  |
+| `src/world.rs` | `World::from_iter` | 2.1 |  |  |
+| `src/world.rs` | `World::json` | 2.1 |  |  |
+
+## Benches
+
+| File | Name | Phase | Ported by |
+|---|---|---|---|
+| `benches/benchmarks.rs` | `world_spawn_100` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_query_radius_1000` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_query_radius_10000` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_rebuild_index_10000` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_query_radius_indexed_10000` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_despawn_1000` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_query_radius_indexed_1000` | 2.1 |  |
+| `benches/benchmarks.rs` | `simulation_step` | 3.1 |  |
+| `benches/benchmarks.rs` | `simulation_100_ticks` | 3.1 |  |
+| `benches/benchmarks.rs` | `npc_tick` | 4.1 |  |
+| `benches/benchmarks.rs` | `tick_100_npcs` | 4.1 |  |
+| `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 |  |
+| `benches/benchmarks.rs` | `world_snapshot_500` | 2.1 |  |
+| `benches/benchmarks.rs` | `replay_record_100_frames` | 3.2 |  |
+| `benches/benchmarks.rs` | `scene_spawn_100` | 4.2 |  |
+| `benches/integrations.rs` | `physics_step_100_bodies` | 7.1 |  |
+| `benches/integrations.rs` | `audit_1000_frames` | 9.2 |  |
+| `benches/integrations.rs` | `video_frame_720p` |  | not carried |
+| `benches/integrations.rs` | `script_call` | 8.1 |  |

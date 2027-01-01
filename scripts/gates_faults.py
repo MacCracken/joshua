@@ -15,6 +15,53 @@ NOTHING = "nothing"
 MAIN = "    test_ganita();\n"
 CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "the square root of 2 = 1.414213562373095048...");\n'
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
+PLAN, LEDGER, REFS = "docs/development/joshua-port-plan.md", "docs/development/ledger.md", "scripts/oracle/refs.py"
+
+# A program that reads the calls of sweep.py and answers those of `sim.dt`, or none.
+ANSWERS = '''# answers.cyr — answers `sim.dt` with one and the same number, and nothing else.
+
+# Reads the calls and prints an answer for each line.
+fn main(): i64 {
+    alloc_init();
+    var text = alloc(16000000);
+    var n = 0;
+    while (1) {
+        var r = sys_read(0, text + n, 65536);
+        if (r <= 0) { break; }
+        n = n + r;
+    }
+    var start = 1;
+    for (var i = 0; i < n; i = i + 1) {
+        if (start == 1) {
+            if (%s && load8(text + i) == 115 && load8(text + i + 4) == 100) { println("d:0"); } else { println("-"); }
+        }
+        start = 0;
+        if (load8(text + i) == 10) { start = 1; }
+    }
+%s    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
+'''
+MARKED = '''# marked.tcyr — ports a test in a function that nothing calls.
+
+# rust src/world.rs: world_despawn
+fn test_despawn() {
+    assert_eq(1, 1, "one is one");
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    assert_eq(1, 1, "one is one");
+    return assert_summary();
+}
+
+var r = main();
+sys_exit_group(r);
+'''
 FUZZER = '''# reach.fcyr — goes to a block's end, or past it.
 
 # The harness.
@@ -67,7 +114,7 @@ def on(macro, code):
 
 # (part, what is planted, [(file, old text or None for a new file, new text)], what the gate has to say)
 FAULTS = [
-    *((p, NOTHING, [], None) for p in ("hygiene", "elf", "bounds", "aarch64", "pe")),
+    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "oracle", "elf", "bounds", "aarch64", "pe")),
     ("hygiene", "an edited file in lib/", [("lib/vec.cyr", "\n", "\n# edited\n")], "=== lock: FAILED"),
     ("hygiene", "a badly formatted line", [("src/main.cyr", "    alloc_init();", "      alloc_init();")], "format of src/main.cyr"),
     ("hygiene", "a line that is too long", [("src/main.cyr", "# Prints that line;", "#" + " long" * 25 + "\n# Prints that line;")], "lint of src/main.cyr"),
@@ -77,6 +124,20 @@ FAULTS = [
     ("hygiene", "a link to a file that is not there", [("CONTRIBUTING.md", "## Setup", "[here](docs/nowhere.md)\n\n## Setup")], "there is no docs/nowhere.md"),
     ("hygiene", "a link to a heading that is not there", [("CONTRIBUTING.md", "## Setup", "[here](README.md#nowhere)\n\n## Setup")], "has no heading #nowhere"),
     ("hygiene", "a link to a file beside this project", [("CONTRIBUTING.md", "## Setup", "[here](../kiran/README.md)\n\n## Setup")], "is outside of this repository"),
+    ("ledger", "a comment that names no test", [("tests/scaffold.tcyr", "# The harness.", "# rust src/world.rs: world_respawn\n# The harness.")], "has no such test"),
+    ("ledger", "a test that never runs", [("tests/marked.tcyr", None, MARKED)], "never runs"),
+    ("ledger", "a phase that is ticked and not ported", [(PLAN, "- [ ] **2.1**", "- [x] **2.1**")], "2.1 is done, and test src/world.rs: entity_kind_serde_roundtrip is not ported"),
+    ("ledger", "a ledger that is not current", [(LEDGER, "| 2.1 |", "| 2.2 |")], "is not current"),
+    ("ledger", "a number that nobody knows the right value of", [(REFS, "simulation.rs: SimulationConfig::dt", "simulation.rs: SimulationConfig::new")], "SimulationConfig::dt gives a number"),
+    ("ledger", "a rule that fits nothing", [("scripts/ledger.py", '("src/replay.rs", r"", "3.2")', '("src/replay.rs", r"", "3.2"), ("src/replays.rs", r"", "3.2")')], "rules that fit nothing"),
+    ("oracle", "a wrong digit of pi", [("scripts/oracle/exact.py", "_atan_inverse(239, p + 8)", "_atan_inverse(238, p + 8)")], "exact arithmetic"),
+    ("oracle", "a mistake in a reference", [(REFS, "4 + 8 * Q(second", "4 + 9 * Q(second")], "the two methods differ"),
+    ("oracle", "a comparison that sees nothing", [("scripts/oracle/cross.py", "    sys.exit(wrong > 0)", "    sys.exit(0)")], "a fault in the oracle gets past it"),
+    ("oracle", "a judge that lets all pass", [("scripts/oracle/sweep.py", "if f.within(got, x):", "if True:")], "the judge"),
+    ("truth", "an answer that is wrong", [("tests/answers.cyr", None, ANSWERS % ("1 == 1", ""))], "an answer past 1 ulp"),
+    ("truth", "nothing, in a program that says it has no function", [("tests/answers.cyr", None, ANSWERS % ("1 == 0", ""))], None),
+    ("truth", "a function that is ported and not answered for", [("tests/answers.cyr", None, ANSWERS % ("1 == 0", "")), ("src/main.cyr", "# Prints that line;", "# rust src/rng.rs: SimRng::next_f32\n# Prints that line;")], "or none"),
+    ("truth", "a program that answers too much", [("tests/answers.cyr", None, ANSWERS % ("1 == 0", "    println(\"-\");\n"))], "or none"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0xBFE62E42FEFA39EF", "0xBFE62E42FEFA39EE")], "scaffold on elf"),
     ("elf", "a suite that ends early", [("tests/silent.tcyr", None, SILENT)], "silent"),
     ("elf", "a warning in a suite", [("tests/scaffold.tcyr", "# The harness.", ONE + "# The harness."), ("tests/scaffold.tcyr", MAIN, MAIN + "    one();\n")], "warnings in scaffold on elf"),
@@ -85,6 +146,7 @@ FAULTS = [
     ("pe", "a check that fails on Windows alone", [on("CYRIUS_TARGET_WIN", '    assert_eq(1, 2, "only here");\n')], "scaffold on pe"),
     ("elf aarch64", "another line on aarch64, without a failure", [on("CYRIUS_ARCH_AARCH64", '    println("=== other ===");\n')], "=== same on aarch64: FAILED"),
     ("elf pe", "another line on Windows, without a failure", [on("CYRIUS_TARGET_WIN", '    println("=== other ===");\n')], "=== same on pe: FAILED"),
+    ("elf aarch64", "an answer that is another one on aarch64", [("tests/answers.cyr", None, ANSWERS % ("1 == 1", '#ifdef CYRIUS_ARCH_AARCH64\n    println("d:1");\n#endif\n'))], "=== same on aarch64: FAILED"),
     ("bench", "nothing, in a file with a benchmark", [("tests/idle.bcyr", None, BENCH % "0")], None),
     ("bench", "a benchmark that ends with an error", [("tests/idle.bcyr", None, BENCH % "3")], "the benchmarks in"),
     ("fuzz", "nothing, in a harness that stays inside", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 8, 1);\n    assert_eq(load64(p + 8), 1, \"inside\");", "assert_summary()"))], None),
@@ -116,7 +178,7 @@ def plant(job):
     os.makedirs(os.path.join(where, "build"))
     for e in edits:
         edit(where, *e)
-    env = dict(os.environ, JOBS="2")
+    env = dict(os.environ, JOBS="2", CASES="3")
     if os.path.isfile(os.path.join(ROOT, "build", "gates", "wine", "system.reg")):
         env["WINEPREFIX"] = os.path.join(ROOT, "build", "gates", "wine")
     r = subprocess.run(["bash", "scripts/gates.sh", *parts.split()], cwd=where, env=env, capture_output=True, text=True)
@@ -136,11 +198,18 @@ def main():
     if not jobs:
         sys.exit(__doc__)
     shutil.rmtree(COPIES, ignore_errors=True)
+    wine = dict(os.environ, WINEPREFIX=os.path.join(ROOT, "build", "gates", "wine"), WINEDEBUG="-all")
+    server = shutil.which("wineserver") if any("pe" in f[0].split() for _, f in jobs) and os.path.isfile(os.path.join(wine["WINEPREFIX"], "system.reg")) else None
+    if server:                                       # one that stays: the copies share it, and one that leaves can take a program with it
+        subprocess.run([server, "-w"], env=wine)
+        subprocess.run([server, "-p"], env=wine)
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
         for parts, what, good, how in pool.map(plant, jobs):
             missed += not good
             print(f"{parts:12}{what}: {how}", flush=True)
+    if server:
+        subprocess.run([server, "-k"], env=wine)
     shutil.rmtree(COPIES, ignore_errors=True)
     planted = sum(f[3] is not None for _, f in jobs)
     print(f"{planted} faults planted, {missed} wrong")

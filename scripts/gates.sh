@@ -7,11 +7,14 @@
 #
 # The parts:
 #   hygiene   format, line length, comments, the program builds without a warning and runs, links between documents
+#   ledger    scripts/ledger.py: nothing of 0.2.0 is missing that is due, and every number has a source
+#   oracle    exact arithmetic, the references by two methods, faults planted in them, and the judge that `truth` uses
+#   truth     the port's own answers (tests/answers.cyr) against the oracle
 #   elf, bounds, aarch64, pe    every suite on x86_64, with checked bounds, on aarch64 (qemu) and on Windows (wine)
 #   bench     every tests/*.bcyr runs. How fast is for whoever reads it, on a quiet machine
 #   fuzz      every tests/*.fcyr, twice, with memory poisoned in two ways: a write past a block is seen, and a read as well
-# After them, `same` compares what the suites printed on each target with x86_64: every line has to be equal.
-# Phase 0.4 adds the oracle, the answers held against it, and the ledger; M1 adds the bundles.
+# After them, `same` compares what the suites printed on each target with x86_64, and what tests/answers.cyr answers there: every
+# line has to be equal. M1 adds the bundles.
 #
 # - lib/ is held to cyrius.lock before anything else. A build fills it again, and would repair what this has to find.
 # - The gate says what is wrong and changes nothing. All it writes is under build/.
@@ -45,6 +48,31 @@ part_hygiene() {
     python3 scripts/check_docs.py || bad "links"
 }
 
+part_ledger() { python3 scripts/ledger.py --check || bad "the ledger"; }
+part_oracle() {
+    if ! python3 -c 'import ctypes; ctypes.CDLL("libmpfr.so.6")' 2> /dev/null; then
+        lacks "no libmpfr.so.6"
+        return
+    fi
+    python3 scripts/oracle/exact_check.py || bad "exact arithmetic"
+    python3 scripts/oracle/cross.py "${CASES:-30}" || bad "the two methods differ"
+    python3 scripts/oracle/faults.py > "$OUT/oracle-faults.log" 2>&1 || { grep -v '^caught' "$OUT/oracle-faults.log"; bad "a fault in the oracle gets past it"; }
+    tail -1 "$OUT/oracle-faults.log"
+    python3 scripts/oracle/sweep.py --self-test || bad "the judge"
+}
+answers() { # answers <program> [flags...]: builds tests/answers.cyr
+    local out=$1
+    shift
+    cyrius build "$@" tests/answers.cyr "$out" > "$out.log" 2>&1 || { tail -5 "$out.log"; bad "the answers do not build"; }
+    ! grep 'warning:' "$out.log" || bad "warnings in the answers"
+}
+part_truth() {
+    [ -f tests/answers.cyr ] || { echo "SKIPPED: no tests/answers.cyr yet (phase 1.1)"; return; }
+    answers "$OUT/answers"
+    python3 scripts/oracle/sweep.py "$OUT/answers" "${CASES:-200}" > "$OUT/truth.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  |without an answer' "$OUT/truth.log" | head -12; bad "an answer past 1 ulp, another decision, or none"; }
+    tail -1 "$OUT/truth.log"
+}
+
 suites() { # suites <name> [flags...]: every suite, each with a log of its own
     local name=$1 dir="$OUT/$1" f s
     shift
@@ -67,6 +95,15 @@ suites() { # suites <name> [flags...]: every suite, each with a log of its own
         basename "$f" .log
         tr -d '\r' < "$f" | sed -n '/^=== /,$p'
     done > "$OUT/$name.told"
+    if [ -f tests/answers.cyr ]; then
+        answers "$dir/answers" "$@"
+        python3 scripts/oracle/sweep.py --calls > "$OUT/calls"
+        case $name in
+            aarch64) qemu-aarch64 "$dir/answers" < "$OUT/calls" ;;
+            pe) wine "$dir/answers" < "$OUT/calls" 2> /dev/null | tr -d '\r' ;;
+            *) "$dir/answers" < "$OUT/calls" ;;
+        esac >> "$OUT/$name.told" || bad "the answers on $name"
+    fi
     awk '/^[0-9]+ passed, [0-9]+ failed \(/ { s += $1; n++ } END { print n " suites, " s " checks" }' "$OUT/$name.told"
 }
 part_elf() { suites elf; }
@@ -114,7 +151,7 @@ part_fuzz() {
 }
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf bounds aarch64 pe bench fuzz)
+[ $# -gt 0 ] || PARTS=(hygiene ledger oracle truth elf bounds aarch64 pe bench fuzz)
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }
 done

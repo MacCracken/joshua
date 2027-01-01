@@ -148,6 +148,7 @@ Computed on 2027-01-01 from the formulas in `src/`, in Python floats against exa
 | C9 | `ImpetusBridge::step` | adds a tolerance of 10⁻⁶ steps | none | Read, not run. With whole ticks per second the number of steps can be exact |
 | C10 | `sync_world`, which removes stale kiran entities | in the order of a hash map | in the world's order | Read, not run. That order differs from run to run, against "determinism is sacred" |
 | C11 | joy of 0.8 with a half-life of 300 s, after 300 s of ticks | 0.4000000000002755, in f64 | 0.4 | A sum of rounded steps. Found by [P6](probes.md#p6--feelings); decided in phase 6.1 |
+| C12 | the yaw of somebody who walks exactly towards +Z | −π | π | Half a turn has two names. −π comes from a negative zero; any other way that is nearly +Z gives the one or the other. Found by the [oracle](../guides/oracle.md) |
 
 ---
 
@@ -193,17 +194,18 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 - [x] **0.2 Scaffold** (2027-01-01). `cyrius.cyml`; the [gates](../../scripts/gates.sh) and CI for three targets, and a script that plants faults in them;
       `CLAUDE.md` for Cyrius; the decisions [0001](../adr/0001-port-to-cyrius.md) to [0004](../adr/0004-joshua-beside-kiran.md).
 - [x] **0.3 Probes** (2027-01-01), answered in [`probes.md`](probes.md). Three things change: joshua reads and writes JSON itself, `contact.rs` doesn't port, and scripts can be limited in steps, which phase 8.1 decides.
-- [ ] **0.4 Oracle and ledger.** MPFR and exact fractions, sharing no code with the port. Each of the 361 tests and of the public items gets a counterpart or a
-      written reason.
+- [x] **0.4 Oracle and ledger** (2027-01-01). The [oracle](../guides/oracle.md) has 29 references by two methods, MPFR and exact fractions. The [ledger](ledger.md) has the
+      347 tests, 542 public items and 18 benchmarks that 1.0.0 ports, each with its phase, and the source of every number.
 - [ ] **0.5 Sweep for conflicts.** All rows that change behaviour go to the maintainer together.
 
 ### M1 — Foundation (218 lines, 7 tests)
 
-- [ ] Errors, UUIDs, `SimRng`, logging, JSON with a strict reader. *C3, C4, C6*
+- [ ] **1.1** Errors, UUIDs, `SimRng`, logging. *C3, C4, C6*
+- [ ] **1.2** JSON: a writer, and a strict reader that says where a text is wrong ([P5](probes.md#p5--json)).
 
 ### M2 — World (360 lines, 28 tests)
 
-- [ ] Entities in the order of spawning, queries with and without the index, snapshots. *C5*
+- [ ] **2.1** Entities in the order of spawning, queries with and without the index, snapshots. *C5*
 
 ### M3 — Simulation and replay (779 lines, 47 tests)
 
@@ -222,7 +224,7 @@ joshua can be used without a window.
 
 ### M5 — Editor (530 lines, 20 tests)
 
-- [ ] `SceneEditor`, with exact undo and redo.
+- [ ] **5.1** `SceneEditor`, with exact undo and redo.
 
 ### M6 — Feelings, creatures, navigation (648 lines and the bhava part of `npc`, 17 tests)
 
@@ -251,10 +253,10 @@ joshua can be used without a window.
 
 ### M10 — Release 1.0.0
 
-- [ ] `tests/everything.rs` without its film: scripts, physics, replay and audit in one simulation, twice, with the same result, on three targets.
-- [ ] The v1.0 criteria of the roadmap, coverage of at least 80 %, benchmarks as Cyrius ÷ Rust, a guide for moving from the Rust crate.
-- [ ] Everything in §2.2 and §7 measured again on the cyrius of that day.
-- [ ] kiran is told that joshua no longer needs its `rust-old/`.
+- [ ] **10.1** `tests/everything.rs` without its film: scripts, physics, replay and audit in one simulation, twice, with the same result, on three targets.
+- [ ] **10.2** The v1.0 criteria of the roadmap, coverage of at least 80 %, benchmarks as Cyrius ÷ Rust, a guide for moving from the Rust crate.
+- [ ] **10.3** Everything in §2.2 and §7 measured again on the cyrius of that day.
+- [ ] **10.4** kiran is told that joshua no longer needs its `rust-old/`.
 
 An audit by several reviewers follows as 1.0.1, as in the sibling ports. `rust-old/` goes when the ledger is closed, except for `media`, which stays until video
 is ported.
