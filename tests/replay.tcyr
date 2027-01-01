@@ -1,0 +1,552 @@
+# replay.tcyr — recordings: what is recorded, what is refused, how it is played, and that the inputs of a recording give
+# the same run again.
+
+var err = 0;                                               # a JoshuaError
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# A snapshot of a world with one NPC.
+fn snapshot(tick): *JoshuaSnapshot {
+    var t, w = joshua_world_new(err);
+    must(t, w);
+    var v = 0;
+    t, v = joshua_entity_new("npc", JOSHUA_ENTITY_NPC, err);
+    t, v = joshua_world_spawn(w, must(t, v), err);
+    t, v = joshua_world_snapshot(w, tick, err);
+    joshua_world_free(w);
+    return joshua_snapshot_of(must(t, v));
+}
+
+# A recorder at 60 ticks a second, with a snapshot of a tick.
+fn recorder(seed, tick): *JoshuaReplayRecorder {
+    var t, r = joshua_replay_recorder_new(seed, 60, 1.0, err);
+    joshua_replay_recorder_set_initial_snapshot(must(t, r), snapshot(tick));
+    return joshua_replay_recorder_of(r);
+}
+
+# Records a tick. Returns its frame.
+fn record(r: *JoshuaReplayRecorder, tick): *JoshuaFrameRecord {
+    var t, f = joshua_replay_recorder_record(r, tick, f64_from(tick) / 60.0, err);
+    return joshua_frame_record_of(must(t, f));
+}
+
+# Ends a recorder that can be finished, and gives it back.
+fn finish(r: *JoshuaReplayRecorder): *JoshuaRecording {
+    var t, v = joshua_replay_recorder_finish(r, err);
+    must(t, v);
+    joshua_replay_recorder_free(r);
+    return joshua_recording_of(v);
+}
+
+# A recording of the ticks 1 to `frames`.
+fn made(seed, frames): *JoshuaRecording {
+    var r: *JoshuaReplayRecorder = recorder(seed, 0);
+    var t, v = joshua_replay_recorder_set_recorded_at(r, "2026-03-25T00:00:00Z", err);
+    must(t, v);
+    for (var i = 1; i <= frames; i += 1) { record(r, i); }
+    return finish(r);
+}
+
+# A player of it.
+fn player(r: *JoshuaRecording): *JoshuaReplayPlayer {
+    var t, p = joshua_replay_player_new(r, err);
+    return joshua_replay_player_of(must(t, p));
+}
+
+# The tick of a frame, or 0 for none.
+fn tick_of(f: *JoshuaFrameRecord): i64 {
+    if (f == 0) { return 0; }
+    return f.tick;
+}
+
+# A recording as JSON.
+fn json(r: *JoshuaRecording): Str {
+    var t, v = joshua_recording_to_json(r, default_alloc(), err);
+    return must(t, v);
+}
+
+# ── recording ────────────────────
+
+# rust src/replay.rs: recorder_finish_without_snapshot_errors, recorder_produces_recording, recording_frame_at
+fn test_recorder() {
+    test_group("recording");
+    var t, v = joshua_replay_recorder_new(0, 60, 1.0, err);
+    var r: *JoshuaReplayRecorder = joshua_replay_recorder_of(must(t, v));
+    t, v = joshua_replay_recorder_finish(r, err);
+    refused(t, "replay error: no initial snapshot set on recorder");
+    joshua_replay_recorder_free(r);
+    joshua_replay_recorder_free(0);
+
+    var rec: *JoshuaRecording = made(42, 10);
+    var h: *JoshuaReplayHeader = joshua_recording_header(rec);
+    assert(h.version == 2 && h.seed == 42 && h.tick_rate_hz == 60 && h.time_scale == 1.0 && h.frame_count == 10,
+      "its header");
+    assert_streq(str_data(h.recorded_at), "2026-03-25T00:00:00Z", "and when it was");
+    assert(joshua_recording_frame_count(rec) == 10 && joshua_recording_last_tick(rec) == 10, "ten frames");
+    assert(joshua_recording_verify_seed(rec, 42) == 1 && joshua_recording_verify_seed(rec, 99) == 0, "of this seed");
+    joshua_recording_free(rec);
+    joshua_recording_free(0);
+
+    rec = made(0, 5);
+    assert_eq(tick_of(joshua_recording_frame_at(rec, 0)), 0, "tick 0 is the snapshot, and no frame");
+    assert(tick_of(joshua_recording_frame_at(rec, 1)) == 1 && tick_of(joshua_recording_frame_at(rec, 5)) == 5,
+      "1 to 5");
+    assert_eq(tick_of(joshua_recording_frame_at(rec, 6)), 0, "and no 6");
+    joshua_recording_free(rec);
+    return 0;
+}
+
+# What can't be finished stays in the recorder, which can go on.
+# rust tests/regressions.rs: frames_out_of_order_are_an_error
+fn test_refused() {
+    test_group("what can't be played");
+    var r: *JoshuaReplayRecorder = recorder(1, 0);
+    record(r, 2);
+    var f: *JoshuaFrameRecord = record(r, 1);
+    var t, v = joshua_replay_recorder_finish(r, err);
+    refused(t, "replay error: the frame of tick 1 comes after tick 2");
+    assert(joshua_replay_recorder_frame_count(r) == 2 && r.initial_snapshot != 0, "nothing is lost");
+    # C27: an input of another tick.
+    f.tick = 3;
+    t, v = joshua_input_entry_new(2, "jump", bayan_json_v_null(), err);
+    var i: *JoshuaInputEntry = joshua_input_entry_of(must(t, v));
+    t, v = joshua_frame_record_add_input(f, i, err);
+    must(t, v);
+    t, v = joshua_replay_recorder_finish(r, err);
+    refused(t, "replay error: the frame of tick 3 has an input of tick 2");
+    i.tick = 3;
+    r.tick_rate_hz = 0;
+    t, v = joshua_replay_recorder_finish(r, err);
+    refused(t, "invalid parameter: `tick_rate_hz` has to be from 1 to 4294967295");
+    r.tick_rate_hz = 60;
+    r.time_scale = F64_NAN;
+    t, v = joshua_replay_recorder_finish(r, err);
+    refused(t, "invalid parameter: `time_scale` has to be a number above 0");
+    r.time_scale = 1.0;
+    t, v = joshua_replay_recorder_finish(r, err);
+    var rec: *JoshuaRecording = joshua_recording_of(must(t, v));
+    assert_eq(joshua_recording_frame_count(rec), 2, "put right, it is finished with all frames");
+    assert(joshua_replay_recorder_frame_count(r) == 0 && r.initial_snapshot == 0, "and the recorder is as new");
+    t, v = joshua_replay_recorder_finish(r, err);
+    refused(t, "replay error: no initial snapshot set on recorder");
+    joshua_recording_free(rec);
+    joshua_replay_recorder_free(r);
+    return 0;
+}
+
+# rust src/replay.rs: recording_with_gaps
+# rust tests/regressions.rs: recording_can_start_in_the_middle_of_a_run
+fn test_gaps() {
+    test_group("gaps, and a beginning in the middle");
+    var r: *JoshuaReplayRecorder = recorder(0, 5);
+    record(r, 10);
+    record(r, 20);
+    record(r, 30);
+    var rec: *JoshuaRecording = finish(r);
+    assert_eq(joshua_recording_last_tick(rec), 30, "up to 30");
+    var wrong = 0;
+    for (var tick = -2; tick <= 40; tick += 1) {
+        var want = 0;
+        if (tick == 10 || tick == 20 || tick == 30) { want = tick; }
+        wrong = wrong + (tick_of(joshua_recording_frame_at(rec, tick)) != want);
+    }
+    assert_eq(wrong, 0, "each tick has its frame, or none");
+    assert_eq(tick_of(joshua_recording_frame_at(rec, 0x7FFFFFFFFFFFFFFF)), 0,
+      "the last tick that there can be as well");
+    var p: *JoshuaReplayPlayer = player(rec);
+    assert_eq(joshua_replay_player_current_tick(p), 5, "it begins at the snapshot");
+    var t, v = joshua_replay_player_seek(p, 4, err);
+    refused(t, "replay error: tick 4 out of range (5 to 30)");
+    t, v = joshua_replay_player_seek(p, 15, err);
+    assert(t == Ok && tick_of(joshua_replay_player_peek_frame(p)) == 20, "after 15 comes 20");
+    assert(tick_of(joshua_replay_player_next_frame(p)) == 20 && tick_of(joshua_replay_player_next_frame(p)) == 30
+      && joshua_replay_player_next_frame(p) == 0, "then 30, and then none");
+    joshua_replay_player_rewind(p);
+    assert_eq(tick_of(joshua_replay_player_next_frame(p)), 10, "and from the beginning 10");
+    joshua_replay_player_free(p);
+
+    r = recorder(1, 100);
+    for (var tick = 101; tick <= 105; tick += 1) { record(r, tick); }
+    rec = finish(r);
+    assert(tick_of(joshua_recording_frame_at(rec, 103)) == 103 && joshua_recording_frame_at(rec, 3) == 0, "101 to 105");
+    p = player(rec);
+    t, v = joshua_replay_player_seek(p, 104, err);
+    assert(tick_of(joshua_replay_player_next_frame(p)) == 105 && joshua_replay_player_is_finished(p) == 1,
+      "to its end");
+    joshua_replay_player_free(p);
+    return 0;
+}
+
+# ── playing ────────────────────
+
+# rust src/replay.rs: player_playback, player_peek, player_seek, player_rewind, empty_recording_is_finished
+# rust tests/integration.rs: replay_record_and_playback
+fn test_player() {
+    test_group("playing");
+    var p: *JoshuaReplayPlayer = player(made(42, 5));
+    assert(joshua_replay_player_current_tick(p) == 0 && joshua_replay_player_is_finished(p) == 0, "at the beginning");
+    assert(joshua_replay_player_total_frames(p) == 5 && joshua_replay_player_verify_seed(p, 42) == 1, "five frames");
+    assert_eq(vec_len(joshua_replay_player_initial_snapshot(p).entities), 1, "and the world before them");
+    assert(tick_of(joshua_replay_player_peek_frame(p)) == 1 && joshua_replay_player_current_tick(p) == 0,
+      "a look ahead");
+    var right = 0;
+    for (var tick = 1; tick <= 5; tick += 1) {
+        right = right + (tick_of(joshua_replay_player_next_frame(p)) == tick
+          && joshua_replay_player_current_tick(p) == tick);
+    }
+    assert_eq(right, 5, "one after the other");
+    assert(joshua_replay_player_is_finished(p) == 1 && joshua_replay_player_next_frame(p) == 0, "to the end");
+    assert_eq(joshua_replay_player_recording(p).header.seed, 42, "it has the recording");
+    joshua_replay_player_rewind(p);
+    joshua_replay_player_next_frame(p);
+    joshua_replay_player_next_frame(p);
+    assert(joshua_replay_player_current_tick(p) == 2 && tick_of(joshua_replay_player_peek_frame(p)) == 3, "again to 2");
+    var t, v = joshua_replay_player_seek(p, 4, err);
+    assert(t == Ok && joshua_replay_player_current_tick(p) == 4, "to 4");
+    t, v = joshua_replay_player_seek(p, 6, err);
+    refused(t, "replay error: tick 6 out of range (0 to 5)");
+    t, v = joshua_replay_player_seek(p, -1, err);
+    refused(t, "replay error: tick -1 out of range (0 to 5)");
+    assert_eq(joshua_replay_player_current_tick(p), 4, "what is refused moves nobody");
+    joshua_replay_player_free(p);
+    joshua_replay_player_free(0);
+    p = player(made(0, 0));
+    assert(joshua_replay_player_is_finished(p) == 1 && joshua_replay_player_next_frame(p) == 0,
+      "one without frames is over");
+    joshua_replay_player_free(p);
+    return 0;
+}
+
+# ── JSON ────────────────────
+
+# rust src/replay.rs: input_entry_serde_roundtrip, frame_record_serde_roundtrip, replay_header_serde_roundtrip
+# rust src/replay.rs: recording_serde_roundtrip, player_serde_roundtrip, recorder_serde_roundtrip
+fn test_json() {
+    test_group("JSON");
+    var t, v = joshua_input_entry_new(1, "move", bayan_json_v_parse(str_from("{\"x\":1.0}")), err);
+    var i: *JoshuaInputEntry = joshua_input_entry_of(must(t, v));
+    t, v = joshua_input_entry_to_json(i, default_alloc(), err);
+    joshua_input_entry_free(i);
+    var text: Str = must(t, v);
+    assert_streq(str_data(text), "{\"tick\":1,\"kind\":\"move\",\"payload\":{\"x\":1.0}}", "an input");
+    t, v = joshua_input_entry_from_json(text, err);
+    i = joshua_input_entry_of(must(t, v));
+    assert(i.tick == 1 && str_eq_cstr(i.kind, "move") == 1, "and back");
+    joshua_input_entry_free(i);
+    joshua_input_entry_free(0);
+
+    t, v = joshua_frame_record_from_json("{\"tick\":42,\"sim_time\":0.7,\"inputs\":[{\"tick\":42,\"kind\":\"a\","
+      + "\"payload\":[]}],\"events\":[{\"Custom\":{\"kind\":\"b\",\"payload\":null}}]}", err);
+    var f: *JoshuaFrameRecord = joshua_frame_record_of(must(t, v));
+    assert(f.tick == 42 && f.sim_time == 0.7 && joshua_frame_record_input_count(f) == 1
+      && joshua_frame_record_event_count(f) == 1, "a frame");
+    t, v = joshua_frame_record_to_json(f, default_alloc(), err);
+    joshua_frame_record_free(f);
+    joshua_frame_record_free(0);
+    assert_streq(str_data(must(t, v)), "{\"tick\":42,\"sim_time\":0.7,\"inputs\":[{\"tick\":42,\"kind\":\"a\","
+      + "\"payload\":[]}],\"events\":[{\"Custom\":{\"kind\":\"b\",\"payload\":null}}]}", "and back");
+
+    var rec: *JoshuaRecording = made(42, 3);
+    t, v = joshua_replay_header_to_json(joshua_recording_header(rec), default_alloc(), err);
+    var head: Str = must(t, v);
+    assert_streq(str_data(head), "{\"version\":2,\"seed\":42,\"tick_rate_hz\":60,\"time_scale\":1.0,\"frame_count\":3,"
+      + "\"recorded_at\":\"2026-03-25T00:00:00Z\"}", "a header");
+    var h: JoshuaReplayHeader;
+    t, v = joshua_replay_header_from_json(&h, head, default_alloc(), err);
+    assert(t == Ok && h.seed == 42 && h.frame_count == 3 && str_eq_cstr(h.recorded_at, "2026-03-25T00:00:00Z") == 1,
+      "and back");
+
+    var whole: Str = json(rec);
+    t, v = joshua_recording_from_json(whole, err);
+    var back: *JoshuaRecording = joshua_recording_of(must(t, v));
+    assert_eq(str_eq(json(back), whole), 1, "a recording");
+    joshua_recording_free(back);
+
+    var p: *JoshuaReplayPlayer = player(rec);
+    joshua_replay_player_next_frame(p);
+    t, v = joshua_replay_player_to_json(p, default_alloc(), err);
+    joshua_replay_player_free(p);
+    var playing: Str = must(t, v);
+    t, v = joshua_replay_player_from_json(playing, err);
+    p = joshua_replay_player_of(must(t, v));
+    assert(joshua_replay_player_total_frames(p) == 3 && joshua_replay_player_current_tick(p) == 1,
+      "a player, where it stands");
+    t, v = joshua_replay_player_to_json(p, default_alloc(), err);
+    assert_eq(str_eq(must(t, v), playing), 1, "and back");
+    joshua_replay_player_free(p);
+
+    t, v = joshua_replay_recorder_new(7, 30, 0.5, err);
+    var r: *JoshuaReplayRecorder = joshua_replay_recorder_of(must(t, v));
+    record(r, 1);
+    t, v = joshua_replay_recorder_to_json(r, default_alloc(), err);
+    joshua_replay_recorder_free(r);
+    var half: Str = must(t, v);
+    assert(strstr(str_cstr(half), "\"initial_snapshot\":null") > 0, "a recorder without a snapshot");
+    t, v = joshua_replay_recorder_from_json(half, err);
+    r = joshua_replay_recorder_of(must(t, v));
+    assert(joshua_replay_recorder_frame_count(r) == 1 && r.initial_snapshot == 0 && r.seed == 7, "is loaded");
+    joshua_replay_recorder_set_initial_snapshot(r, snapshot(0));
+    record(r, 2);
+    t, v = joshua_replay_recorder_to_json(r, default_alloc(), err);
+    must(t, v);
+    joshua_recording_free(finish(r));
+    t, v = joshua_replay_recorder_from_json(v, err);
+    r = joshua_replay_recorder_of(must(t, v));
+    assert(joshua_replay_recorder_frame_count(r) == 2 && r.initial_snapshot != 0, "and with one, too");
+    joshua_recording_free(finish(r));
+    return 0;
+}
+
+# A text with one piece of it changed.
+fn changed(text: Str, old: cstring, new: cstring): Str {
+    var at = strstr(str_cstr(text), old);
+    if (at < 0) {
+        assert_streq("", old, "the text has it");
+        return text;
+    }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_sub(text, 0, at));
+    str_builder_add_cstr(sb, new);
+    str_builder_add(sb, str_sub(text, at + strlen(old), str_len(text) - at - strlen(old)));
+    return str_builder_build(sb);
+}
+
+# rust src/replay.rs: broken_recordings_are_not_loaded
+fn test_broken() {
+    test_group("files that are refused");
+    var rec: *JoshuaRecording = made(0, 3);
+    var t, v = joshua_tick_event_custom("k", bayan_json_v_int_new(3), err);
+    t, v = joshua_frame_record_add_event(joshua_recording_frame_at(rec, 2), joshua_tick_event_of(must(t, v)), err);
+    t, v = joshua_input_entry_new(3, "jump", bayan_json_v_null(), err);
+    t, v = joshua_frame_record_add_input(joshua_recording_frame_at(rec, 3), joshua_input_entry_of(must(t, v)), err);
+    var text: Str = json(rec);
+    t, v = joshua_recording_from_json(text, err);
+    joshua_recording_free(must(t, v));
+    t, v = joshua_recording_from_json(changed(text, "\"version\":2", "\"version\":1"), err);
+    refused(t, "replay error: unsupported replay version 1 (expected 2)");
+    t, v = joshua_recording_from_json(changed(text, "\"frame_count\":3", "\"frame_count\":4"), err);
+    refused(t, "replay error: the header says 4 frames, but there are 3");
+    t, v = joshua_recording_from_json(changed(text, "{\"tick\":3,\"sim_time\"", "{\"tick\":2,\"sim_time\""), err);
+    refused(t, "replay error: the frame of tick 2 comes after tick 2");
+    t, v = joshua_recording_from_json(changed(text, "\"inputs\":[{\"tick\":3", "\"inputs\":[{\"tick\":2"), err);
+    refused(t, "replay error: the frame of tick 3 has an input of tick 2");
+    t, v = joshua_recording_from_json(changed(text, "\"tick_rate_hz\":60", "\"tick_rate_hz\":0"), err);
+    refused(t, "invalid parameter: `tick_rate_hz` has to be from 1 to 4294967295");
+    t, v = joshua_recording_from_json(changed(text, "\"kind\":\"k\"", "\"kind\":1"), err);
+    refused(t, "invalid parameter: frames[1].events[0]: `kind` has to be a text");
+    t, v = joshua_recording_from_json(changed(text, "\"kind\":\"jump\"", "\"king\":1"), err);
+    refused(t, "invalid parameter: frames[2].inputs[0]: `kind` is missing");
+    t, v = joshua_recording_from_json(changed(text, "{\"tick\":2,\"sim_time\":", "{\"tick\":2,\"sim_tim\":"), err);
+    refused(t, "invalid parameter: frames[1]: `sim_time` is missing");
+    t, v = joshua_recording_from_json(changed(text, "\"name\":\"npc\"", "\"nam\":1"), err);
+    refused(t, "invalid parameter: entities[0]: `name` is missing");
+    joshua_recording_frame_at(rec, 2).sim_time = F64_INFINITY;
+    t, v = joshua_recording_to_json(rec, default_alloc(), err);
+    refused(t, "invalid parameter: frames[1]: `sim_time` has a number that is infinite or none, and can't be saved");
+    # C28: a player that stands where the recording doesn't reach.
+    joshua_recording_free(rec);
+    var p: *JoshuaReplayPlayer = player(made(0, 3));
+    t, v = joshua_replay_player_to_json(p, default_alloc(), err);
+    var playing: Str = must(t, v);
+    joshua_replay_player_free(p);
+    t, v = joshua_replay_player_from_json(changed(playing, "\"current_tick\":0", "\"current_tick\":4"), err);
+    return refused(t, "replay error: tick 4 out of range (0 to 3)");
+}
+
+# C23: a payload as deep as can be, in the player, which puts the most around it.
+fn test_deep() {
+    test_group("a payload as deep as can be");
+    var deep = bayan_json_v_arr_new();
+    for (var k = 1; k < 120; k += 1) {
+        var around = bayan_json_v_arr_new();
+        bayan_json_v_arr_push(around, deep);
+        deep = around;
+    }
+    var rec: *JoshuaRecording = made(0, 1);
+    var f: *JoshuaFrameRecord = joshua_recording_frame_at(rec, 1);
+    var t, v = joshua_tick_event_custom("deep", deep, err);
+    t, v = joshua_frame_record_add_event(f, joshua_tick_event_of(must(t, v)), err);
+    t, v = joshua_input_entry_new(1, "deep", deep, err);
+    t, v = joshua_frame_record_add_input(f, joshua_input_entry_of(must(t, v)), err);
+    var p: *JoshuaReplayPlayer = player(rec);
+    t, v = joshua_replay_player_to_json(p, default_alloc(), err);
+    joshua_replay_player_free(p);
+    t, v = joshua_replay_player_from_json(must(t, v), err);
+    assert_eq(t, Ok, "the player is loaded");
+    if (t == Ok) { joshua_replay_player_free(v); }
+    var around = bayan_json_v_arr_new();
+    bayan_json_v_arr_push(around, deep);
+    t, v = joshua_input_entry_new(1, "deep", around, err);
+    refused(t, "invalid parameter: `payload` has a value that is nested more than 120 levels deep");
+    t, v = joshua_input_entry_new(-1, "a", deep, err);
+    refused(t, "invalid parameter: a tick can't be below 0");
+    t, v = joshua_input_entry_new(1, "a", 0, err);
+    return refused(t, "invalid parameter: an input needs a payload");
+}
+
+# ── the same run again ────────────────────
+
+# What the game does with an input: "come" spawns somebody, "push" moves the first one by chance.
+fn apply(s: *JoshuaSimulation, i: *JoshuaInputEntry): i64 {
+    var w: *JoshuaWorld = joshua_simulation_world(s);
+    var t = 0;
+    var v = 0;
+    if (str_eq_cstr(i.kind, "come") == 1) {
+        var id: JoshuaEntityId;
+        joshua_simulation_next_entity_id(s, &id);
+        t, v = _joshua_entity_with(&id, i.payload, JOSHUA_ENTITY_NPC, 0, err);
+        t, v = joshua_simulation_spawn(s, must(t, v), err);
+        return must(t, v);
+    }
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next_mut(w, &at);
+    if (e == 0) { return 0; }
+    e.position.x = e.position.x + joshua_simulation_rand_range(s, -1.0, 1.0);
+    t, v = joshua_tick_event_custom("pushed", bayan_json_v_float_new(e.position.x), err);
+    t, v = joshua_simulation_emit(s, joshua_tick_event_of(must(t, v)), err);
+    return must(t, v);
+}
+
+# Runs 100 ticks and records them. The inputs are made up by chance, or are those of a recording.
+fn run(from: *JoshuaRecording): *JoshuaRecording {
+    var c: JoshuaSimulationConfig;
+    var chance: JoshuaRng;
+    joshua_simulation_config_init(&c);
+    joshua_rng_init(&chance, 5, 5);
+    c.seed = 1983;
+    var t, v = joshua_simulation_new(&c, err);
+    var s: *JoshuaSimulation = joshua_simulation_of(must(t, v));
+    t, v = joshua_replay_recorder_new(c.seed, c.tick_rate_hz, c.time_scale, err);
+    var r: *JoshuaReplayRecorder = joshua_replay_recorder_of(must(t, v));
+    t, v = joshua_world_snapshot(joshua_simulation_world(s), 0, err);
+    joshua_replay_recorder_set_initial_snapshot(r, joshua_snapshot_of(must(t, v)));
+    t, v = joshua_simulation_start(s, err);
+    for (var tick = 1; tick <= 100; tick += 1) {
+        var inputs = vec_new();
+        if (from == 0) {
+            for (var k = joshua_rng_u32(&chance) % 3; k > 0; k = k - 1) {
+                var kind: Str = str_from("push");
+                if (joshua_rng_u32(&chance) % 4 == 0) { kind = str_from("come"); }
+                t, v = joshua_input_entry_new(tick, kind, bayan_json_v_int_new(k), err);
+                vec_push(inputs, must(t, v));
+            }
+        } else {
+            var f: *JoshuaFrameRecord = joshua_recording_frame_at(from, tick);
+            for (var k = 0; k < joshua_frame_record_input_count(f); k += 1) {
+                var i: *JoshuaInputEntry = joshua_frame_record_input(f, k);
+                t, v = joshua_input_entry_new(i.tick, i.kind, bayan_json_v_parse(i.payload), err);
+                vec_push(inputs, must(t, v));
+            }
+        }
+        for (var k = 0; k < vec_len(inputs); k += 1) { apply(s, vec_get(inputs, k)); }
+        t, v = joshua_simulation_step(s, err);
+        t, v = joshua_frame_record_new(joshua_tick_result_of(must(t, v)), err);
+        var frame: *JoshuaFrameRecord = joshua_frame_record_of(must(t, v));
+        for (var k = 0; k < vec_len(inputs); k += 1) {
+            t, v = joshua_frame_record_add_input(frame, vec_get(inputs, k), err);
+            must(t, v);
+        }
+        t, v = joshua_replay_recorder_record_frame(r, frame, err);
+        must(t, v);
+    }
+    joshua_simulation_free(s);
+    return finish(r);
+}
+
+# rust src/replay.rs: frame_from_a_tick_result
+fn test_again() {
+    test_group("the same run again");
+    var a: *JoshuaRecording = run(0);
+    var events = 0;
+    var inputs = 0;
+    for (var tick = 1; tick <= 100; tick += 1) {
+        var f: *JoshuaFrameRecord = joshua_recording_frame_at(a, tick);
+        events = events + joshua_frame_record_event_count(f);
+        inputs = inputs + joshua_frame_record_input_count(f);
+    }
+    assert(events > 40 && inputs > 60, "much has happened");
+    var b: *JoshuaRecording = run(a);
+    assert_eq(str_eq(json(a), json(b)), 1, "the inputs of a recording give the same recording, to the last byte");
+    joshua_recording_free(a);
+    joshua_recording_free(b);
+    return 0;
+}
+
+# All that a recording does, with each block refused once. What fails has changed nothing, and nothing is lost.
+fn test_no_memory() {
+    test_group("without memory");
+    var live = fl_live_count();
+    var failed = 0;
+    var whole = 1;
+    for (var n = 0; n < 130; n += 1) {
+        var r: *JoshuaReplayRecorder = recorder(1, 0);
+        record(r, 1);
+        var t, v = joshua_replay_recorder_to_json(r, default_alloc(), err);
+        var text: Str = must(t, v);
+        var p: *JoshuaReplayPlayer = player(made(1, 2));
+        t, v = joshua_replay_player_to_json(p, default_alloc(), err);
+        var playing: Str = must(t, v);
+        fl_fail_after(n);
+        var a, one = joshua_replay_recorder_from_json(text, err);
+        var b, two = joshua_replay_player_from_json(playing, err);
+        var c, three = joshua_input_entry_new(2, "a", bayan_json_v_null(), err);
+        var d, four = joshua_replay_recorder_record(r, 2, 0.5, err);
+        var e = Ok;
+        var five = 0;
+        if (c == Ok && d == Ok) { e, five = joshua_frame_record_add_input(four, three, err); }
+        var f, six = joshua_replay_recorder_set_recorded_at(r, "now", err);
+        var g, seven = joshua_replay_recorder_finish(r, err);
+        fl_fail_after(-1);
+        failed = failed + (a == Err) + (b == Err) + (c == Err) + (d == Err) + (e == Err) + (f == Err) + (g == Err);
+        if (a == Ok) { joshua_replay_recorder_free(one); }
+        if (b == Ok) { joshua_replay_player_free(two); }
+        if (c == Ok && (d == Err || e == Err)) { joshua_input_entry_free(three); }
+        if (g == Ok) {
+            whole = whole && joshua_recording_frame_count(seven) == 1 + (d == Ok);
+            joshua_recording_free(seven);
+        } else { whole = whole && joshua_replay_recorder_frame_count(r) == 1 + (d == Ok) && r.initial_snapshot != 0; }
+        joshua_replay_recorder_free(r);
+        joshua_replay_player_free(p);
+        if (fl_live_count() != live) { return assert_eq(fl_live_count(), live, "nothing is lost"); }
+    }
+    assert(failed > 80, "much of it was refused");
+    assert_eq(whole, 1, "what fails has changed nothing");
+    return assert_eq(fl_live_count(), live, "and nothing is lost");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    test_recorder();
+    test_refused();
+    test_gaps();
+    test_player();
+    test_json();
+    test_broken();
+    test_deep();
+    test_again();
+    test_no_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

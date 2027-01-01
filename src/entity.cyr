@@ -296,7 +296,7 @@ fn _joshua_entity_find(e: *JoshuaEntity, name: Str): (i64, i64) {
 }
 
 # Sets a property to a value of bayan's, such as `bayan_json_v_int_new(3)`, which it copies. `Err` without memory, for a
-# name that is no UTF-8, for 0, for a number in it that is infinite or none, and for more than 121 levels,
+# name that is no UTF-8, for 0, for a number in it that is infinite or none, and for more than 120 levels,
 # which nobody could load again in every place where it may be saved (C23).
 #must_use
 fn joshua_entity_set(e: *JoshuaEntity, name: Str, value, err: *JoshuaError): Result {

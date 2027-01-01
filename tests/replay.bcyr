@@ -1,0 +1,63 @@
+# replay.bcyr — what recording costs, with the benchmark of 0.2.0, and playing, saving and loading.
+
+var w = 0;                                                 # a world with one NPC
+var al = 0;
+var p = 0;                                                 # a player of 10,000 frames
+
+# A recording of so many frames.
+fn recorded(frames) {
+    var t, s = joshua_world_snapshot(w, 0, 0);
+    var u, r = joshua_replay_recorder_new(42, 60, 1.0, 0);
+    joshua_replay_recorder_set_initial_snapshot(r, s);
+    for (var tick = 1; tick <= frames; tick += 1) {
+        u, s = joshua_replay_recorder_record(r, tick, f64_from(tick) / 60.0, 0);
+    }
+    u, s = joshua_replay_recorder_finish(r, 0);
+    joshua_replay_recorder_free(r);
+    return s;
+}
+
+# rust benches/benchmarks.rs: replay_record_100_frames
+fn record() { return joshua_recording_free(recorded(100)); }
+# The next frame, and from the end back to the beginning.
+fn play() {
+    if (joshua_replay_player_next_frame(p) == 0) { joshua_replay_player_rewind(p); }
+    return 0;
+}
+# Saving and loading all of it.
+fn save() {
+    reset_via(al);
+    var t, text = joshua_replay_player_to_json(p, al, 0);
+    var u, back = joshua_replay_player_from_json(text, 0);
+    joshua_replay_player_free(back);
+    return u;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times, rounds) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    al = arena_allocator_growable(65536);
+    var t, v = joshua_world_new(0);
+    w = v;
+    t, v = joshua_entity_new("e", JOSHUA_ENTITY_NPC, 0);
+    t, v = joshua_world_spawn(w, v, 0);
+    measure("replay_record_100_frames", &record, 20, 50);
+    t, v = joshua_replay_player_new(recorded(10000), 0);
+    p = v;
+    measure("replay/the next frame", &play, 10000, 20);
+    measure("replay/saving and loading 10,000 frames", &save, 1, 10);
+    joshua_replay_player_free(p);
+    joshua_world_free(w);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

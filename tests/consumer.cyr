@@ -63,9 +63,23 @@ fn main(): i64 {
     if (t == Ok) { t, v = joshua_simulation_from_json(v, &err); }
     if (t == Err) { return 13; }
     sim = joshua_simulation_of(v);
-    t, v = joshua_simulation_run_to_completion(sim, &err);
-    if (t == Err || vec_len(v) != 5) { return 14; }
-    joshua_tick_results_free(v);
+    # The rest of them as a recording.
+    t, v = joshua_replay_recorder_new(c.seed, c.tick_rate_hz, c.time_scale, &err);
+    var rec: *JoshuaReplayRecorder = joshua_replay_recorder_of(v);
+    if (t == Ok) { t, v = joshua_world_snapshot(joshua_simulation_world(sim), 5, &err); }
+    if (t == Err) { return 14; }
+    joshua_replay_recorder_set_initial_snapshot(rec, joshua_snapshot_of(v));
+    while (joshua_simulation_state(sim) == JOSHUA_SIMULATION_RUNNING) {
+        t, v = joshua_simulation_step(sim, &err);
+        if (t == Ok) { t, v = joshua_frame_record_new(joshua_tick_result_of(v), &err); }
+        if (t == Ok) { t, v = joshua_replay_recorder_record_frame(rec, joshua_frame_record_of(v), &err); }
+        if (t == Err) { return 15; }
+    }
+    t, v = joshua_replay_recorder_finish(rec, &err);
+    joshua_replay_recorder_free(rec);
+    if (t == Ok) { t, v = joshua_replay_player_new(joshua_recording_of(v), &err); }
+    if (t == Err || joshua_replay_player_total_frames(v) != 5) { return 16; }
+    joshua_replay_player_free(v);
     joshua_simulation_free(sim);
     # Nothing of this takes memory.
     var used = alloc_used();

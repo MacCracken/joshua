@@ -636,6 +636,6 @@ fn _joshua_world_read(d: *JoshuaJson, v): Result {
 # Reads a snapshot from bayan's value.
 #must_use
 fn _joshua_snapshot_read(d: *JoshuaJson, v): Result {
-    var tick = _joshua_json_need_whole(d, v, "tick")?;
+    var tick = _joshua_json_need_count(d, v, "tick")?;
     return _joshua_snapshot_make(tick, _joshua_world_read(d, v)?, d.err);
 }

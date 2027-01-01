@@ -10,7 +10,7 @@
 | 1.2, done | 4 of 4 | 3 of 3 |  |
 | 2.1, done | 31 of 31 | 34 of 34 | 8 of 8 |
 | 3.1, done | 37 of 37 | 54 of 54 | 2 of 2 |
-| 3.2 | 0 of 20 | 0 of 38 | 0 of 1 |
+| 3.2, done | 20 of 20 | 38 of 38 | 1 of 1 |
 | 4.1 | 0 of 30 | 0 of 42 | 0 of 2 |
 | 4.2 | 0 of 22 | 0 of 24 | 0 of 1 |
 | 5.1 | 0 of 22 | 0 of 46 | 0 of 1 |
@@ -26,7 +26,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 83 of 347 | 111 of 542 | 10 of 18 |
+| **All** | 103 of 347 | 149 of 542 | 11 of 18 |
 
 ## Not carried
 
@@ -195,23 +195,23 @@
 | `src/physics/impetus_bridge/tests.rs` | `time_is_split_into_steps` | 7.1 |  |
 | `src/physics/impetus_bridge/tests.rs` | `physics_is_deterministic` | 7.1 |  |
 | `src/physics/impetus_bridge/tests.rs` | `simulation_steps_physics_and_reports_it` | 7.1 |  |
-| `src/replay.rs` | `input_entry_serde_roundtrip` | 3.2 |  |
-| `src/replay.rs` | `frame_record_serde_roundtrip` | 3.2 |  |
-| `src/replay.rs` | `replay_header_serde_roundtrip` | 3.2 |  |
-| `src/replay.rs` | `recorder_finish_without_snapshot_errors` | 3.2 |  |
-| `src/replay.rs` | `recorder_produces_recording` | 3.2 |  |
-| `src/replay.rs` | `recording_frame_at` | 3.2 |  |
-| `src/replay.rs` | `recording_serde_roundtrip` | 3.2 |  |
-| `src/replay.rs` | `player_playback` | 3.2 |  |
-| `src/replay.rs` | `player_peek` | 3.2 |  |
-| `src/replay.rs` | `player_seek` | 3.2 |  |
-| `src/replay.rs` | `player_rewind` | 3.2 |  |
-| `src/replay.rs` | `player_serde_roundtrip` | 3.2 |  |
-| `src/replay.rs` | `recorder_serde_roundtrip` | 3.2 |  |
-| `src/replay.rs` | `recording_with_gaps` | 3.2 |  |
-| `src/replay.rs` | `empty_recording_is_finished` | 3.2 |  |
-| `src/replay.rs` | `broken_recordings_are_not_loaded` | 3.2 |  |
-| `src/replay.rs` | `frame_from_a_tick_result` | 3.2 |  |
+| `src/replay.rs` | `input_entry_serde_roundtrip` | 3.2 | `tests/replay.tcyr:237` |
+| `src/replay.rs` | `frame_record_serde_roundtrip` | 3.2 | `tests/replay.tcyr:237` |
+| `src/replay.rs` | `replay_header_serde_roundtrip` | 3.2 | `tests/replay.tcyr:237` |
+| `src/replay.rs` | `recorder_finish_without_snapshot_errors` | 3.2 | `tests/replay.tcyr:85` |
+| `src/replay.rs` | `recorder_produces_recording` | 3.2 | `tests/replay.tcyr:85` |
+| `src/replay.rs` | `recording_frame_at` | 3.2 | `tests/replay.tcyr:85` |
+| `src/replay.rs` | `recording_serde_roundtrip` | 3.2 | `tests/replay.tcyr:238` |
+| `src/replay.rs` | `player_playback` | 3.2 | `tests/replay.tcyr:197` |
+| `src/replay.rs` | `player_peek` | 3.2 | `tests/replay.tcyr:197` |
+| `src/replay.rs` | `player_seek` | 3.2 | `tests/replay.tcyr:197` |
+| `src/replay.rs` | `player_rewind` | 3.2 | `tests/replay.tcyr:197` |
+| `src/replay.rs` | `player_serde_roundtrip` | 3.2 | `tests/replay.tcyr:238` |
+| `src/replay.rs` | `recorder_serde_roundtrip` | 3.2 | `tests/replay.tcyr:238` |
+| `src/replay.rs` | `recording_with_gaps` | 3.2 | `tests/replay.tcyr:152` |
+| `src/replay.rs` | `empty_recording_is_finished` | 3.2 | `tests/replay.tcyr:197` |
+| `src/replay.rs` | `broken_recordings_are_not_loaded` | 3.2 | `tests/replay.tcyr:329` |
+| `src/replay.rs` | `frame_from_a_tick_result` | 3.2 | `tests/replay.tcyr:471` |
 | `src/rng.rs` | `same_numbers_as_hisab` | 1.1 | `tests/rng.tcyr:25` |
 | `src/rng.rs` | `next_f32_stays_below_one` | 1.1 | `tests/rng.tcyr:96` |
 | `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 | `tests/rng.tcyr:69` |
@@ -334,7 +334,7 @@
 | `tests/integration.rs` | `npc_id_roundtrip` | 1.2 | `tests/ids.tcyr:124` |
 | `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 | `tests/simulation.tcyr:232` |
 | `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 | `tests/world.tcyr:165` |
-| `tests/integration.rs` | `replay_record_and_playback` | 3.2 |  |
+| `tests/integration.rs` | `replay_record_and_playback` | 3.2 | `tests/replay.tcyr:198` |
 | `tests/integration.rs` | `scene_load_and_spawn` | 4.2 |  |
 | `tests/integration.rs` | `npc_perceive_and_tick` | 4.1 |  |
 | `tests/integration.rs` | `multiplayer_session` | 9.1 |  |
@@ -365,8 +365,8 @@
 | `tests/regressions.rs` | `zero_max_ticks_runs_no_tick` | 3.1 | `tests/simulation.tcyr:233` |
 | `tests/regressions.rs` | `running_an_idle_or_paused_simulation_is_an_error` | 3.1 | `tests/simulation.tcyr:233` |
 | `tests/regressions.rs` | `metrics_count_active_npcs` | 3.1 | `tests/simulation.tcyr:345` |
-| `tests/regressions.rs` | `recording_can_start_in_the_middle_of_a_run` | 3.2 |  |
-| `tests/regressions.rs` | `frames_out_of_order_are_an_error` | 3.2 |  |
+| `tests/regressions.rs` | `recording_can_start_in_the_middle_of_a_run` | 3.2 | `tests/replay.tcyr:153` |
+| `tests/regressions.rs` | `frames_out_of_order_are_an_error` | 3.2 | `tests/replay.tcyr:115` |
 | `tests/regressions.rs` | `memory_without_capacity_stays_empty` | 4.1 |  |
 | `tests/regressions.rs` | `script_starts_with_its_first_action` | 4.1 |  |
 | `tests/regressions.rs` | `first_of_equal_rules_wins` | 4.1 |  |
@@ -721,44 +721,44 @@
 | `src/physics/impetus_bridge.rs` | `ImpetusBridge::velocity` | 7.1 | impetus's own |  |
 | `src/physics/impetus_bridge.rs` | `ImpetusBridge::set_velocity` | 7.1 |  |  |
 | `src/physics/impetus_bridge.rs` | `ImpetusBridge::raycast` | 7.1 |  |  |
-| `src/replay.rs` | `InputEntry` | 3.2 |  |  |
-| `src/replay.rs` | `InputEntry::json` | 3.2 |  |  |
-| `src/replay.rs` | `InputEntry::new` | 3.2 |  |  |
-| `src/replay.rs` | `FrameRecord` | 3.2 |  |  |
-| `src/replay.rs` | `FrameRecord::json` | 3.2 |  |  |
-| `src/replay.rs` | `FrameRecord::new` | 3.2 |  |  |
-| `src/replay.rs` | `REPLAY_VERSION` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayHeader` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayHeader::json` | 3.2 |  |  |
-| `src/replay.rs` | `Recording` | 3.2 |  |  |
-| `src/replay.rs` | `Recording::json` | 3.2 |  |  |
-| `src/replay.rs` | `Recording::validate` | 3.2 |  |  |
-| `src/replay.rs` | `Recording::last_tick` | 3.2 |  |  |
-| `src/replay.rs` | `Recording::verify_seed` | 3.2 |  |  |
-| `src/replay.rs` | `Recording::frame_at` | 3.2 |  |  |
-| `src/replay.rs` | `Recording::frame_count` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::json` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::new` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::set_initial_snapshot` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::set_recorded_at` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::record_frame` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::record` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::frame_count` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayRecorder::finish` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::json` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::new` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::recording` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::current_tick` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::is_finished` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::total_frames` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::initial_snapshot` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::next_frame` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::peek_frame` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::seek` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::rewind` | 3.2 |  |  |
-| `src/replay.rs` | `ReplayPlayer::verify_seed` | 3.2 |  |  |
+| `src/replay.rs` | `InputEntry` | 3.2 |  | `src/replay.cyr:27` |
+| `src/replay.rs` | `InputEntry::json` | 3.2 |  | `src/replay.cyr:583` |
+| `src/replay.rs` | `InputEntry::new` | 3.2 |  | `src/replay.cyr:37` |
+| `src/replay.rs` | `FrameRecord` | 3.2 |  | `src/replay.cyr:95` |
+| `src/replay.rs` | `FrameRecord::json` | 3.2 |  | `src/replay.cyr:602` |
+| `src/replay.rs` | `FrameRecord::new` | 3.2 |  | `src/replay.cyr:105` |
+| `src/replay.rs` | `REPLAY_VERSION` | 3.2 |  | `src/replay.cyr:20` |
+| `src/replay.rs` | `ReplayHeader` | 3.2 |  | `src/replay.cyr:188` |
+| `src/replay.rs` | `ReplayHeader::json` | 3.2 |  | `src/replay.cyr:621` |
+| `src/replay.rs` | `Recording` | 3.2 |  | `src/replay.cyr:192` |
+| `src/replay.rs` | `Recording::json` | 3.2 |  | `src/replay.cyr:643` |
+| `src/replay.rs` | `Recording::validate` | 3.2 |  | `src/replay.cyr:219` |
+| `src/replay.rs` | `Recording::last_tick` | 3.2 |  | `src/replay.cyr:275` |
+| `src/replay.rs` | `Recording::verify_seed` | 3.2 |  | `src/replay.cyr:285` |
+| `src/replay.rs` | `Recording::frame_at` | 3.2 |  | `src/replay.cyr:290` |
+| `src/replay.rs` | `Recording::frame_count` | 3.2 |  | `src/replay.cyr:270` |
+| `src/replay.rs` | `ReplayRecorder` | 3.2 |  | `src/replay.cyr:323` |
+| `src/replay.rs` | `ReplayRecorder::json` | 3.2 |  | `src/replay.cyr:662` |
+| `src/replay.rs` | `ReplayRecorder::new` | 3.2 |  | `src/replay.cyr:340` |
+| `src/replay.rs` | `ReplayRecorder::set_initial_snapshot` | 3.2 |  | `src/replay.cyr:369` |
+| `src/replay.rs` | `ReplayRecorder::set_recorded_at` | 3.2 |  | `src/replay.cyr:377` |
+| `src/replay.rs` | `ReplayRecorder::record_frame` | 3.2 |  | `src/replay.cyr:389` |
+| `src/replay.rs` | `ReplayRecorder::record` | 3.2 |  | `src/replay.cyr:398` |
+| `src/replay.rs` | `ReplayRecorder::frame_count` | 3.2 |  | `src/replay.cyr:409` |
+| `src/replay.rs` | `ReplayRecorder::finish` | 3.2 |  | `src/replay.cyr:416` |
+| `src/replay.rs` | `ReplayPlayer` | 3.2 |  | `src/replay.cyr:460` |
+| `src/replay.rs` | `ReplayPlayer::json` | 3.2 |  | `src/replay.cyr:681` |
+| `src/replay.rs` | `ReplayPlayer::new` | 3.2 |  | `src/replay.cyr:469` |
+| `src/replay.rs` | `ReplayPlayer::recording` | 3.2 |  | `src/replay.cyr:487` |
+| `src/replay.rs` | `ReplayPlayer::current_tick` | 3.2 |  | `src/replay.cyr:492` |
+| `src/replay.rs` | `ReplayPlayer::is_finished` | 3.2 |  | `src/replay.cyr:497` |
+| `src/replay.rs` | `ReplayPlayer::total_frames` | 3.2 |  | `src/replay.cyr:504` |
+| `src/replay.rs` | `ReplayPlayer::initial_snapshot` | 3.2 |  | `src/replay.cyr:509` |
+| `src/replay.rs` | `ReplayPlayer::next_frame` | 3.2 |  | `src/replay.cyr:516` |
+| `src/replay.rs` | `ReplayPlayer::peek_frame` | 3.2 |  | `src/replay.cyr:524` |
+| `src/replay.rs` | `ReplayPlayer::seek` | 3.2 |  | `src/replay.cyr:531` |
+| `src/replay.rs` | `ReplayPlayer::rewind` | 3.2 |  | `src/replay.cyr:566` |
+| `src/replay.rs` | `ReplayPlayer::verify_seed` | 3.2 |  | `src/replay.cyr:573` |
 | `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` | `src/rng.cyr:12` |
 | `src/rng.rs` | `SimRng::json` | 1.2 |  | `src/rng.cyr:55` |
 | `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` | `src/rng.cyr:19` |
@@ -955,7 +955,7 @@
 | `benches/benchmarks.rs` | `tick_100_npcs` | 4.1 |  |
 | `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 |  |
 | `benches/benchmarks.rs` | `world_snapshot_500` | 2.1 | `tests/world.bcyr:46` |
-| `benches/benchmarks.rs` | `replay_record_100_frames` | 3.2 |  |
+| `benches/benchmarks.rs` | `replay_record_100_frames` | 3.2 | `tests/replay.bcyr:20` |
 | `benches/benchmarks.rs` | `scene_spawn_100` | 4.2 |  |
 | `benches/integrations.rs` | `physics_step_100_bodies` | 7.1 |  |
 | `benches/integrations.rs` | `audit_1000_frames` | 9.2 |  |

@@ -9,16 +9,26 @@
 #     _joshua_json_end(&d);
 
 # A document: the allocator that its tree lives in, how to fail, and what is being read or built: the list and the place
-# in it, or 0. `odd` is a field that can't be saved, and `why` says why not.
-struct JoshuaJson { tree; code; err: *JoshuaError; list: cstring; at; odd: cstring; why: cstring; }
+# in it, or 0, and `around` the list that this list is in. `odd` is a field that can't be saved, and `why` says why not.
+struct JoshuaJson {
+    tree;
+    code;
+    err: *JoshuaError;
+    around: cstring;
+    around_at;
+    list: cstring;
+    at;
+    odd: cstring;
+    why: cstring;
+}
 
 # How many objects and lists can be in each other, as in serde_json.
 const _JOSHUA_JSON_DEEP = 127;
 
-# How many of them a property of an entity can have, or the payload of an event (C23). joshua puts up to 6 around it, in
-# a message with a snapshot: `{"StateSync":{"data":{"entities":[{"properties":{…}}]}}}`, and in a recording:
-# `{"frames":[{"events":[{"Custom":{"payload":…}}]}]}`. So whatever is saved or sent can be loaded.
-const _JOSHUA_PROPERTY_DEEP = 121;
+# How many of them a property of an entity can have, or the payload of an event or an input (C23). joshua puts up to 7
+# around it, in a player: `{"recording":{"frames":[{"events":[{"Custom":{"payload":…}}]}]}}`. So whatever is saved or
+# sent can be loaded.
+const _JOSHUA_PROPERTY_DEEP = 120;
 
 # Begins a document that is read or built. What is wrong with it is an error with `code`.
 #must_use
@@ -76,12 +86,19 @@ fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
 }
 
 # Fails over the field `key`, or the value itself with 0: "`tick` is missing", "this has to be a text", and in a list
-# "entities[3]: `name` is missing".
+# "entities[3]: `name` is missing", or "frames[3].events[0]: `kind` is missing".
 #must_use
 fn _joshua_json_wrong(d: *JoshuaJson, key: cstring, what: cstring): Result {
     if (d.err != 0) {
         var t: JoshuaText;
         _joshua_error_begin(d.err, d.code, &t);
+        if (d.around != 0) {
+            _joshua_text_cstr(&t, d.around);
+            _joshua_text_cstr(&t, "[");
+            _joshua_text_int(&t, d.around_at);
+            _joshua_text_cstr(&t, "]");
+            if (d.list == 0) { _joshua_text_cstr(&t, ": "); } else { _joshua_text_cstr(&t, "."); }
+        }
         if (d.list != 0) {
             _joshua_text_cstr(&t, d.list);
             _joshua_text_cstr(&t, "[");
@@ -253,7 +270,7 @@ fn _joshua_json_sorted(d: *JoshuaJson, key: cstring, v, deep): i64 {
     }
     if (deep == 0 && (bayan_json_v_is_arr(v) == true || bayan_json_v_is_obj(v) == true)) {
         d.odd = key;
-        d.why = "has a value that is nested more than 121 levels deep";
+        d.why = "has a value that is nested more than 120 levels deep";
         return 0;
     }
     if (bayan_json_v_is_arr(v) == true) {

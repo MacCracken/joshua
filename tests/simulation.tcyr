@@ -527,7 +527,7 @@ fn test_event_json() {
 fn test_deep() {
     test_group("a payload as deep as can be");
     var deep = bayan_json_v_arr_new();
-    for (var i = 1; i < 121; i += 1) {
+    for (var i = 1; i < 120; i += 1) {
         var around = bayan_json_v_arr_new();
         bayan_json_v_arr_push(around, deep);
         deep = around;
@@ -549,7 +549,7 @@ fn test_deep() {
     var around = bayan_json_v_arr_new();
     bayan_json_v_arr_push(around, deep);
     t, v = joshua_tick_event_custom("deep", around, err);
-    return refused(t, "invalid parameter: `payload` has a value that is nested more than 121 levels deep");
+    return refused(t, "invalid parameter: `payload` has a value that is nested more than 120 levels deep");
 }
 
 # What a simulation does by chance in a tick: somebody comes, goes or is moved, or something is told. `k` is the number

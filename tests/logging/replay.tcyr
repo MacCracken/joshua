@@ -1,0 +1,47 @@
+# replay.tcyr — what is told when a recording is finished, and when a player goes to a tick.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told * 10 + level;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    var err: JoshuaError;
+    var t, v = joshua_world_new(&err);
+    var w: *JoshuaWorld = joshua_world_of(v);
+    t, v = joshua_replay_recorder_new(42, 60, 1.0, &err);
+    var r: *JoshuaReplayRecorder = joshua_replay_recorder_of(v);
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what recordings tell");
+    t, v = joshua_replay_recorder_finish(r, &err);
+    assert(t == Err && told == 0, "what fails tells nothing");
+    t, v = joshua_world_snapshot(w, 0, &err);
+    joshua_replay_recorder_set_initial_snapshot(r, joshua_snapshot_of(v));
+    for (var i = 1; i <= 3; i += 1) { t, v = joshua_replay_recorder_record(r, i, 0.0, &err); }
+    t, v = joshua_replay_recorder_finish(r, &err);
+    assert_streq(&line, "joshua::replay: replay recording finalized seed=42 frames=3", "a recording is finished");
+    t, v = joshua_replay_player_new(joshua_recording_of(v), &err);
+    var p: *JoshuaReplayPlayer = joshua_replay_player_of(v);
+    t, v = joshua_replay_player_seek(p, 2, &err);
+    assert_streq(&line, "joshua::replay: replay seek tick=2", "a player goes to a tick");
+    assert_eq(told, SK_DEBUG * 10 + SK_TRACE, "at debug, and at trace");
+    joshua_replay_player_free(p);
+    joshua_replay_recorder_free(r);
+    joshua_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

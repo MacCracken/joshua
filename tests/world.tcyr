@@ -452,7 +452,7 @@ fn test_json() {
 fn test_deep() {
     test_group("a property as deep as can be");
     var deep = bayan_json_v_arr_new();
-    for (var i = 1; i < 121; i += 1) {
+    for (var i = 1; i < 120; i += 1) {
         var around = bayan_json_v_arr_new();
         bayan_json_v_arr_push(around, deep);
         deep = around;

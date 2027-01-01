@@ -30,6 +30,7 @@ modules = [
     "src/action.cyr",
     "src/event.cyr",
     "src/simulation.cyr",
+    "src/replay.cyr",
 ]
 
 # The stdlib modules, vendored into lib/ by `cyrius deps` and put in front of every compile. A module joins with its first
@@ -88,6 +89,7 @@ modules = [
     "src/action.cyr",
     "src/event.cyr",
     "src/simulation.cyr",
+    "src/replay.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

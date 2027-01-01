@@ -46,7 +46,7 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 29 | A property is a `serde_json::Value` | It is set to a value of bayan's, and given back as its JSON text. The names in it are in the order of their bytes, as in 0.2.0 | bayan reads and writes the JSON ([0005](0005-bayan-reads-and-writes-json.md)) | phase 2.1 |
 | 30 | Several threads can ask a `World` at once | One thread at a time, for all worlds together | hisab has one memory for its answers, and joshua one evaluator of abaco's | phase 2.1 |
 | 31 | `query_radius` gives a `Vec` | A vec in memory that the caller names | A game can give back the answers of a tick all at once | phase 2.1 |
-| 32 | A property can be nested as deep as memory allows, also where nobody can load it again | More than 121 levels are an error when it is set or loaded | C23: what is saved or sent can be loaded | phase 2.1 |
+| 32 | A property can be nested as deep as memory allows, also where nobody can load it again | More than 120 levels are an error when it is set or loaded | C23: what is saved or sent can be loaded | phase 2.1 |
 | 33 | `SimRng` is PCG32: a seed and a stream give certain draws, and it is saved as `state` and `inc` | `JoshuaRng` is a stream of tyche's: other draws for the same seed, 53 bits in a number from 0 to 1 and 52 in a range, and `state` alone. A file with an `inc` is refused | Random numbers come from tyche | D15 |
 | 34 | `sim_time` is the number of ticks times a rounded `dt()` | The nearest f64 to the exact time, with the scale as the decimal that is written | 3 ticks at 20 Hz are 0.15 | C8 |
 | 35 | `run_ticks(0)` and `run_to_completion` without a tick to run give an empty list in every state | An error, when the simulation was not started or is paused | So it is documented | C25 |
@@ -54,6 +54,10 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 37 | `SimulationConfig::with_…` | The fields of `JoshuaSimulationConfig` are set. `max_ticks` is JOSHUA_NO_LIMIT, −1, for none | Cyrius has no chains of calls that give back a copy, and no `Option` in a field | phase 3.1 |
 | 38 | A `TickResult`, an event and a simulation give their memory back by themselves. Spawning, emitting and despawning can't fail | `joshua_tick_result_free`, `joshua_tick_results_free`, `joshua_simulation_free` and so on. Whatever needs memory can fail, and has changed nothing then | Cyrius has no destructors, and no function of the library ends the program | phase 3.1 |
 | 39 | Files of 0.1.0, without `rng`, `ids_issued` and `pending_events`, are loaded | Every field has to be there | Nobody has such files (D12), and a field that is missing is a mistake | phase 3.1 |
+| 40 | `REPLAY_VERSION` is 1 | `JOSHUA_REPLAY_VERSION` is 2, and the only one that is read | The same seed gives other random numbers | C26 |
+| 41 | A recording is taken with an input of another tick than its frame, and with a rate or a scale that no simulation can have. A saved player may stand anywhere | They are refused | They contradict themselves | C27, C28 |
+| 42 | `ReplayRecorder::finish` takes the recorder, and a recording that can't be finished is lost with it | After an error the recorder still has everything. After success it is as new | A game that has forgotten its snapshot can still set it | phase 3.2 |
+| 43 | `FrameRecord::new` and `ReplayRecorder::record` take lists of inputs and events | `joshua_frame_record_add_input` and `joshua_frame_record_add_event` add them one by one | So it is plain who owns a list | phase 3.2 |
 
 ## Consequences
 

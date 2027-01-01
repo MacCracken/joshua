@@ -202,7 +202,7 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 
 - [x] **3.1 The simulation** (2027-01-01): the tick loop, states, time, events, actions as data, metrics, and all of it as JSON. One that is saved in the middle goes on to the same bytes. Random
       numbers come from tyche (D15). *C8, C24, C25*
-- [ ] **3.2** Recorder, recordings, player.
+- [x] **3.2 Recordings** (2027-01-01): recorder, recordings and their player. The inputs of a recording, given to a new simulation, give the same recording again, to the last byte. *C26, C27, C28*
 
 ### M4 — NPCs and scenes (927 lines, 42 tests)
 

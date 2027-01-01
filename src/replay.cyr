@@ -1,0 +1,917 @@
+# replay.cyr — recordings: what has happened in each tick of a run, and which inputs it had, to be played again.
+#
+#     var t, v = joshua_replay_recorder_new(42, 60, 1.0, &err);          # seed, ticks a second, scale of time
+#     var rec: *JoshuaReplayRecorder = joshua_replay_recorder_of(v);
+#     t, v = joshua_world_snapshot(joshua_simulation_world(sim), 0, &err);
+#     joshua_replay_recorder_set_initial_snapshot(rec, joshua_snapshot_of(v));
+#     t, v = joshua_simulation_step(sim, &err);                          # in each tick
+#     t, v = joshua_frame_record_new(joshua_tick_result_of(v), &err);
+#     t, v = joshua_replay_recorder_record_frame(rec, joshua_frame_record_of(v), &err);
+#     t, v = joshua_replay_recorder_finish(rec, &err);                   # at the end
+#     t, v = joshua_replay_player_new(joshua_recording_of(v), &err);
+#
+# The same seed and the same inputs give the same run. So whoever gives a simulation the inputs of a recording again,
+# tick by tick from the beginning, gets its frames again, to the last byte. A recording that begins in the middle of a
+# run can be played, but for running its inputs again the simulation of that moment is needed as well
+# (joshua_simulation_to_json): the recording has neither its random numbers nor its count of IDs.
+
+# The version of recordings that joshua writes, and the only one that it reads. 0.2.0 had 1, and other random numbers
+# for the same seed (C26).
+# rust src/replay.rs: REPLAY_VERSION
+const JOSHUA_REPLAY_VERSION = 2;
+
+# ── inputs ────────────────────
+
+# Something that came from outside in a tick: what kind of thing, such as "player_move", and its payload as JSON, which
+# bayan reads.
+# rust src/replay.rs: InputEntry
+struct JoshuaInputEntry { tick; kind: Str; payload: Str; }
+
+# What an address of an input is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_input_entry_of(p): *JoshuaInputEntry { return p; }
+
+# An input of a tick, with a value of bayan's as its payload, which it copies. `Err` without memory, for a tick below 0,
+# for a kind that is no UTF-8, and for a value as joshua_entity_set refuses it.
+# rust src/replay.rs: InputEntry::new
+#must_use
+fn joshua_input_entry_new(tick, kind: Str, payload, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    if (tick < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a tick can't be below 0"); }
+    _joshua_need_utf8(kind, err)?;
+    if (payload == 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "an input needs a payload"); }
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_input_entry_make(&d, tick, kind, payload);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# The same with a document that is there.
+#must_use
+fn _joshua_input_entry_make(d: *JoshuaJson, tick, kind: Str, payload): Result {
+    var sorted = _joshua_json_sorted(d, "payload", payload, _JOSHUA_PROPERTY_DEEP);
+    var text: Str = _joshua_json_build(d, sorted, fl_allocator())?;
+    var i: *JoshuaInputEntry = joshua_input_entry_of(alloc_via(fl_allocator(), sizeof(JoshuaInputEntry)));
+    if (i == 0) {
+        _joshua_give_back(text);
+        return _joshua_replay_no_memory(d.err);
+    }
+    i.tick = tick;
+    i.payload = text;
+    i.kind = _joshua_keep(kind);
+    if (i.kind == 0) {
+        joshua_input_entry_free(i);
+        return _joshua_replay_no_memory(d.err);
+    }
+    return Ok(i);
+}
+
+# Gives an input back. 0 is fine.
+fn joshua_input_entry_free(i: *JoshuaInputEntry): i64 {
+    if (i == 0) { return 0; }
+    _joshua_give_back(i.kind);
+    _joshua_give_back(i.payload);
+    return free_via(fl_allocator(), i);
+}
+
+# Gives a list of inputs back with the inputs. 0 is fine.
+fn _joshua_input_entries_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var k = 0; k < vec_len(list); k += 1) { joshua_input_entry_free(vec_get(list, k)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_replay_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for a recording");
+}
+
+# ── frames ────────────────────
+
+# What one tick has brought: the time after it, the inputs that it had, and the events. A list that is empty may be 0.
+# rust src/replay.rs: FrameRecord
+struct JoshuaFrameRecord { tick; sim_time: f64; inputs; events; }
+
+# What an address of a frame is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_frame_record_of(p): *JoshuaFrameRecord { return p; }
+
+# A frame of the result of a tick, without inputs yet. It takes the events over, and the result is given back. After an
+# `Err` the result still belongs to the caller.
+# rust src/replay.rs: FrameRecord::new
+#must_use
+fn joshua_frame_record_new(r: *JoshuaTickResult, err: *JoshuaError): Result {
+    var f: *JoshuaFrameRecord = joshua_frame_record_of(_joshua_frame_record_make(r.tick, r.sim_time, err)?);
+    f.events = r.events;
+    r.events = 0;
+    joshua_tick_result_free(r);
+    return Ok(f);
+}
+
+# A frame of a tick and its time, without anything in it.
+#must_use
+fn _joshua_frame_record_make(tick, sim_time: f64, err: *JoshuaError): Result {
+    var f: *JoshuaFrameRecord = joshua_frame_record_of(alloc_via(fl_allocator(), sizeof(JoshuaFrameRecord)));
+    if (f == 0) { return _joshua_replay_no_memory(err); }
+    f.tick = tick;
+    f.sim_time = sim_time;
+    f.inputs = 0;
+    f.events = 0;
+    return Ok(f);
+}
+
+# Adds an input to a frame, which owns it from then on, but not after an `Err`.
+#must_use
+fn joshua_frame_record_add_input(f: *JoshuaFrameRecord, i: *JoshuaInputEntry, err: *JoshuaError): Result {
+    if (f.inputs == 0) { f.inputs = vec_with_capacity_a(fl_allocator(), 0); }
+    if (f.inputs == 0 || vec_push_a(fl_allocator(), f.inputs, i) < 0) { return _joshua_replay_no_memory(err); }
+    return Ok(0);
+}
+
+# Adds an event to a frame, which owns it from then on, but not after an `Err`. Those of a tick are there already.
+#must_use
+fn joshua_frame_record_add_event(f: *JoshuaFrameRecord, e: *JoshuaTickEvent, err: *JoshuaError): Result {
+    if (f.events == 0) { f.events = vec_with_capacity_a(fl_allocator(), 0); }
+    if (f.events == 0 || vec_push_a(fl_allocator(), f.events, e) < 0) { return _joshua_replay_no_memory(err); }
+    return Ok(0);
+}
+
+# How many inputs a frame has.
+#must_use
+fn joshua_frame_record_input_count(f: *JoshuaFrameRecord): i64 {
+    if (f.inputs == 0) { return 0; }
+    return vec_len(f.inputs);
+}
+
+# The k-th of them, counted from 0. It belongs to the frame.
+#must_use
+fn joshua_frame_record_input(f: *JoshuaFrameRecord, k): *JoshuaInputEntry {
+    return joshua_input_entry_of(vec_get(f.inputs, k));
+}
+
+# How many events a frame has.
+#must_use
+fn joshua_frame_record_event_count(f: *JoshuaFrameRecord): i64 {
+    if (f.events == 0) { return 0; }
+    return vec_len(f.events);
+}
+
+# The k-th of them, counted from 0. It belongs to the frame.
+#must_use
+fn joshua_frame_record_event(f: *JoshuaFrameRecord, k): *JoshuaTickEvent {
+    return joshua_tick_event_of(vec_get(f.events, k));
+}
+
+# Gives a frame back with its inputs and events. 0 is fine.
+fn joshua_frame_record_free(f: *JoshuaFrameRecord): i64 {
+    if (f == 0) { return 0; }
+    _joshua_input_entries_free(f.inputs);
+    _joshua_tick_events_free(f.events);
+    return free_via(fl_allocator(), f);
+}
+
+# Gives a list of frames back with the frames. 0 is fine.
+fn _joshua_frame_records_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var k = 0; k < vec_len(list); k += 1) { joshua_frame_record_free(vec_get(list, k)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# ── recordings ────────────────────
+
+# What a recording says of itself. `recorded_at` is the time when it began, in ISO 8601, and empty when nobody has set
+# it.
+# rust src/replay.rs: ReplayHeader
+struct JoshuaReplayHeader { version; seed; tick_rate_hz; time_scale: f64; frame_count; recorded_at: Str; }
+
+# A recording: its header, the world before its first frame, and the frames by ascending tick.
+# rust src/replay.rs: Recording
+struct JoshuaRecording { header: JoshuaReplayHeader; initial_snapshot: *JoshuaSnapshot; frames; }
+
+# What an address of a recording is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_recording_of(p): *JoshuaRecording { return p; }
+
+# Its header.
+#must_use
+fn joshua_recording_header(r: *JoshuaRecording): *JoshuaReplayHeader {
+    var p = r;
+    return p + offsetof(JoshuaRecording, header);
+}
+
+# Gives a recording back with all that is in it. 0 is fine.
+fn joshua_recording_free(r: *JoshuaRecording): i64 {
+    if (r == 0) { return 0; }
+    _joshua_give_back(r.header.recorded_at);
+    joshua_snapshot_free(r.initial_snapshot);
+    _joshua_frame_records_free(r.frames);
+    return free_via(fl_allocator(), r);
+}
+
+# `Err` when a recording can't be played: it has another version than JOSHUA_REPLAY_VERSION, its header says another
+# number of frames, or a rate and a scale with which no simulation runs (C27), its ticks don't ascend from the initial
+# snapshot, or an input is of another tick than its frame (C27).
+# rust src/replay.rs: Recording::validate
+#must_use
+fn joshua_recording_validate(r: *JoshuaRecording, err: *JoshuaError): Result {
+    var c: JoshuaSimulationConfig;
+    var h: *JoshuaReplayHeader = joshua_recording_header(r);
+    if (h.version != JOSHUA_REPLAY_VERSION) {
+        return _joshua_replay_wrong(err, "unsupported replay version ", h.version, " (expected ",
+          JOSHUA_REPLAY_VERSION, ")");
+    }
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = h.tick_rate_hz;
+    c.time_scale = h.time_scale;
+    joshua_simulation_config_validate(&c, err)?;
+    if (h.frame_count != joshua_recording_frame_count(r)) {
+        return _joshua_replay_wrong(err, "the header says ", h.frame_count, " frames, but there are ",
+          joshua_recording_frame_count(r), "");
+    }
+    var before = r.initial_snapshot.tick;
+    for (var i = 0; i < vec_len(r.frames); i += 1) {
+        var f: *JoshuaFrameRecord = joshua_frame_record_of(vec_get(r.frames, i));
+        if (f.tick <= before) {
+            return _joshua_replay_wrong(err, "the frame of tick ", f.tick, " comes after tick ", before, "");
+        }
+        before = f.tick;
+        for (var k = 0; k < joshua_frame_record_input_count(f); k += 1) {
+            var input: *JoshuaInputEntry = joshua_frame_record_input(f, k);
+            if (input.tick != f.tick) {
+                return _joshua_replay_wrong(err, "the frame of tick ", f.tick, " has an input of tick ", input.tick,
+                  "");
+            }
+        }
+    }
+    return Ok(0);
+}
+
+# Fails with two numbers between three pieces of text.
+#must_use
+fn _joshua_replay_wrong(err: *JoshuaError, one: cstring, a, two: cstring, b, three: cstring): Result {
+    if (err != 0) {
+        var t: JoshuaText;
+        _joshua_error_begin(err, JOSHUA_ERR_REPLAY, &t);
+        _joshua_text_cstr(&t, one);
+        _joshua_text_int(&t, a);
+        _joshua_text_cstr(&t, two);
+        _joshua_text_int(&t, b);
+        _joshua_text_cstr(&t, three);
+    }
+    return Err(JOSHUA_ERR_REPLAY);
+}
+
+# How many frames it has.
+# rust src/replay.rs: Recording::frame_count
+#must_use
+fn joshua_recording_frame_count(r: *JoshuaRecording): i64 { return vec_len(r.frames); }
+
+# The last tick that it has, or that of the initial snapshot without frames.
+# rust src/replay.rs: Recording::last_tick
+#must_use
+fn joshua_recording_last_tick(r: *JoshuaRecording): i64 {
+    var n = vec_len(r.frames);
+    if (n == 0) { return r.initial_snapshot.tick; }
+    var f: *JoshuaFrameRecord = joshua_frame_record_of(vec_get(r.frames, n - 1));
+    return f.tick;
+}
+
+# Whether it is of a run with this seed.
+# rust src/replay.rs: Recording::verify_seed
+#must_use
+fn joshua_recording_verify_seed(r: *JoshuaRecording, seed): i64 { return r.header.seed == seed; }
+
+# The frame of a tick, or 0 when it has none. It belongs to the recording.
+# rust src/replay.rs: Recording::frame_at
+#must_use
+fn joshua_recording_frame_at(r: *JoshuaRecording, tick): *JoshuaFrameRecord {
+    if (tick <= 0) { return joshua_frame_record_of(0); }
+    var f: *JoshuaFrameRecord = _joshua_recording_after(r, tick - 1);
+    if (f != 0 && f.tick != tick) { return joshua_frame_record_of(0); }
+    return f;
+}
+
+# The first frame after a tick, or 0.
+#must_use
+fn _joshua_recording_after(r: *JoshuaRecording, tick): *JoshuaFrameRecord {
+    var n = vec_len(r.frames);
+    # Mostly there are no gaps, and the first guess is right.
+    var guess = tick - r.initial_snapshot.tick;
+    if (guess >= 0 && guess < n) {
+        var f: *JoshuaFrameRecord = joshua_frame_record_of(vec_get(r.frames, guess));
+        if (f.tick == tick + 1) { return f; }
+    }
+    var low = 0;
+    var high = n;
+    while (low < high) {
+        var middle = (low + high) / 2;
+        var f: *JoshuaFrameRecord = joshua_frame_record_of(vec_get(r.frames, middle));
+        if (f.tick <= tick) { low = middle + 1; } else { high = middle; }
+    }
+    if (low == n) { return joshua_frame_record_of(0); }
+    return joshua_frame_record_of(vec_get(r.frames, low));
+}
+
+# ── recording ────────────────────
+
+# Who records a run. `initial_snapshot` is 0 until it is set.
+# rust src/replay.rs: ReplayRecorder
+struct JoshuaReplayRecorder {
+    seed;
+    tick_rate_hz;
+    time_scale: f64;
+    initial_snapshot: *JoshuaSnapshot;
+    frames;
+    recorded_at: Str;
+}
+
+# What an address of a recorder is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_replay_recorder_of(p): *JoshuaReplayRecorder { return p; }
+
+# A recorder for a simulation with this seed, this rate and this scale of time. Whoever makes it gives it back with
+# joshua_replay_recorder_free.
+# rust src/replay.rs: ReplayRecorder::new
+#must_use
+fn joshua_replay_recorder_new(seed, tick_rate_hz, time_scale: f64, err: *JoshuaError): Result {
+    var r: *JoshuaReplayRecorder = joshua_replay_recorder_of(alloc_via(fl_allocator(), sizeof(JoshuaReplayRecorder)));
+    if (r == 0) { return _joshua_replay_no_memory(err); }
+    memset(r, 0, sizeof(JoshuaReplayRecorder));
+    r.seed = seed;
+    r.tick_rate_hz = tick_rate_hz;
+    r.time_scale = time_scale;
+    r.frames = vec_with_capacity_a(fl_allocator(), 0);
+    r.recorded_at = _joshua_keep("");
+    if (r.frames == 0 || r.recorded_at == 0) {
+        joshua_replay_recorder_free(r);
+        return _joshua_replay_no_memory(err);
+    }
+    return Ok(r);
+}
+
+# Gives a recorder back with all that it still has. 0 is fine.
+fn joshua_replay_recorder_free(r: *JoshuaReplayRecorder): i64 {
+    if (r == 0) { return 0; }
+    joshua_snapshot_free(r.initial_snapshot);
+    _joshua_frame_records_free(r.frames);
+    _joshua_give_back(r.recorded_at);
+    return free_via(fl_allocator(), r);
+}
+
+# Sets the world before the first frame, whose tick has to be above that of the snapshot: a recording can begin in the
+# middle of a run. The recorder owns the snapshot from then on, and gives back the one that it had.
+# rust src/replay.rs: ReplayRecorder::set_initial_snapshot
+fn joshua_replay_recorder_set_initial_snapshot(r: *JoshuaReplayRecorder, s: *JoshuaSnapshot): i64 {
+    if (r.initial_snapshot != s) { joshua_snapshot_free(r.initial_snapshot); }
+    r.initial_snapshot = s;
+    return 0;
+}
+
+# Sets when the recording has begun, in ISO 8601.
+# rust src/replay.rs: ReplayRecorder::set_recorded_at
+#must_use
+fn joshua_replay_recorder_set_recorded_at(r: *JoshuaReplayRecorder, when: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(when, err)?;
+    var own: Str = _joshua_keep(when);
+    if (own == 0) { return _joshua_replay_no_memory(err); }
+    _joshua_give_back(r.recorded_at);
+    r.recorded_at = own;
+    return Ok(0);
+}
+
+# Records a frame, which the recorder owns from then on, but not after an `Err`.
+# rust src/replay.rs: ReplayRecorder::record_frame
+#must_use
+fn joshua_replay_recorder_record_frame(r: *JoshuaReplayRecorder, f: *JoshuaFrameRecord, err: *JoshuaError): Result {
+    if (_joshua_room(r.frames, 1) != 0) { return _joshua_replay_no_memory(err); }
+    vec_push_a(fl_allocator(), r.frames, f);
+    return Ok(0);
+}
+
+# Records a tick and its time. `Ok` with the frame, which belongs to the recorder, for adding inputs and events.
+# rust src/replay.rs: ReplayRecorder::record
+#must_use
+fn joshua_replay_recorder_record(r: *JoshuaReplayRecorder, tick, sim_time: f64, err: *JoshuaError): Result {
+    var f = _joshua_frame_record_make(tick, sim_time, err)?;
+    var t, v = joshua_replay_recorder_record_frame(r, joshua_frame_record_of(f), err);
+    if (t == Ok) { return Ok(f); }
+    joshua_frame_record_free(joshua_frame_record_of(f));
+    return Err(v);
+}
+
+# How many frames it has so far.
+# rust src/replay.rs: ReplayRecorder::frame_count
+#must_use
+fn joshua_replay_recorder_frame_count(r: *JoshuaReplayRecorder): i64 { return vec_len(r.frames); }
+
+# Makes a recording of all that was recorded: `Ok` with it. The recorder is as new then, with the same seed, rate and
+# scale. `Err` without an initial snapshot, without memory, and when it can't be played (joshua_recording_validate). The
+# recorder still has everything then, so that nothing is lost.
+# rust src/replay.rs: ReplayRecorder::finish
+#must_use
+fn joshua_replay_recorder_finish(r: *JoshuaReplayRecorder, err: *JoshuaError): Result {
+    if (r.initial_snapshot == 0) {
+        return joshua_fail(err, JOSHUA_ERR_REPLAY, "no initial snapshot set on recorder");
+    }
+    var made: *JoshuaRecording = joshua_recording_of(alloc_via(fl_allocator(), sizeof(JoshuaRecording)));
+    var frames = vec_with_capacity_a(fl_allocator(), 0);
+    var empty: Str = _joshua_keep("");
+    var t = Err;
+    var v = 0;
+    if (made != 0 && frames != 0 && empty != 0) {
+        made.header.version = JOSHUA_REPLAY_VERSION;
+        made.header.seed = r.seed;
+        made.header.tick_rate_hz = r.tick_rate_hz;
+        made.header.time_scale = r.time_scale;
+        made.header.frame_count = vec_len(r.frames);
+        made.header.recorded_at = r.recorded_at;
+        made.initial_snapshot = r.initial_snapshot;
+        made.frames = r.frames;
+        t, v = joshua_recording_validate(made, err);
+    } else { t, v = _joshua_replay_no_memory(err); }
+    if (t == Err) {
+        if (made != 0) { free_via(fl_allocator(), made); }
+        if (frames != 0) { vec_free_a(fl_allocator(), frames); }
+        _joshua_give_back(empty);
+        return Err(v);
+    }
+    r.initial_snapshot = joshua_snapshot_of(0);
+    r.frames = frames;
+    r.recorded_at = empty;
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::replay", "replay recording finalized");
+    _joshua_event_int(&event, "seed", made.header.seed);
+    _joshua_event_int(&event, "frames", made.header.frame_count);
+    _joshua_event_end(&event);
+    #endif
+    return Ok(made);
+}
+
+# ── playing ────────────────────
+
+# Who plays a recording. `current_tick` is that of the frame that was played last, or of the initial snapshot.
+# rust src/replay.rs: ReplayPlayer
+struct JoshuaReplayPlayer { recording: *JoshuaRecording; current_tick; }
+
+# What an address of a player is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_replay_player_of(p): *JoshuaReplayPlayer { return p; }
+
+# A player that stands at the beginning of a recording, which it owns from then on, but not after an `Err`.
+# rust src/replay.rs: ReplayPlayer::new
+#must_use
+fn joshua_replay_player_new(r: *JoshuaRecording, err: *JoshuaError): Result {
+    var p: *JoshuaReplayPlayer = joshua_replay_player_of(alloc_via(fl_allocator(), sizeof(JoshuaReplayPlayer)));
+    if (p == 0) { return _joshua_replay_no_memory(err); }
+    p.recording = r;
+    p.current_tick = r.initial_snapshot.tick;
+    return Ok(p);
+}
+
+# Gives a player back with its recording. 0 is fine.
+fn joshua_replay_player_free(p: *JoshuaReplayPlayer): i64 {
+    if (p == 0) { return 0; }
+    joshua_recording_free(p.recording);
+    return free_via(fl_allocator(), p);
+}
+
+# The recording that it plays.
+# rust src/replay.rs: ReplayPlayer::recording
+#must_use
+fn joshua_replay_player_recording(p: *JoshuaReplayPlayer): *JoshuaRecording { return p.recording; }
+
+# The tick of the frame that was played last, or of the initial snapshot at the beginning.
+# rust src/replay.rs: ReplayPlayer::current_tick
+#must_use
+fn joshua_replay_player_current_tick(p: *JoshuaReplayPlayer): i64 { return p.current_tick; }
+
+# Whether there is no frame left.
+# rust src/replay.rs: ReplayPlayer::is_finished
+#must_use
+fn joshua_replay_player_is_finished(p: *JoshuaReplayPlayer): i64 {
+    return p.current_tick >= joshua_recording_last_tick(p.recording);
+}
+
+# How many frames the recording has.
+# rust src/replay.rs: ReplayPlayer::total_frames
+#must_use
+fn joshua_replay_player_total_frames(p: *JoshuaReplayPlayer): i64 { return joshua_recording_frame_count(p.recording); }
+
+# The world before the first frame.
+# rust src/replay.rs: ReplayPlayer::initial_snapshot
+#must_use
+fn joshua_replay_player_initial_snapshot(p: *JoshuaReplayPlayer): *JoshuaSnapshot {
+    return p.recording.initial_snapshot;
+}
+
+# Plays the next frame, or returns 0 at the end. It belongs to the recording.
+# rust src/replay.rs: ReplayPlayer::next_frame
+fn joshua_replay_player_next_frame(p: *JoshuaReplayPlayer): *JoshuaFrameRecord {
+    var f: *JoshuaFrameRecord = joshua_replay_player_peek_frame(p);
+    if (f != 0) { p.current_tick = f.tick; }
+    return f;
+}
+
+# The next frame, without playing it.
+# rust src/replay.rs: ReplayPlayer::peek_frame
+#must_use
+fn joshua_replay_player_peek_frame(p: *JoshuaReplayPlayer): *JoshuaFrameRecord {
+    return _joshua_recording_after(p.recording, p.current_tick);
+}
+
+# Goes to a tick: the next frame is the first one after it. `Err` when the recording doesn't reach that far.
+# rust src/replay.rs: ReplayPlayer::seek
+#must_use
+fn joshua_replay_player_seek(p: *JoshuaReplayPlayer, tick, err: *JoshuaError): Result {
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_TRACE, "joshua::replay", "replay seek");
+    _joshua_event_int(&event, "tick", tick);
+    _joshua_event_end(&event);
+    #endif
+    _joshua_recording_reaches(p.recording, tick, err)?;
+    p.current_tick = tick;
+    return Ok(0);
+}
+
+# `Err` when a tick is before the initial snapshot or after the last frame.
+#must_use
+fn _joshua_recording_reaches(r: *JoshuaRecording, tick, err: *JoshuaError): Result {
+    var first = r.initial_snapshot.tick;
+    var last = joshua_recording_last_tick(r);
+    if (tick >= first && tick <= last) { return Ok(0); }
+    if (err != 0) {
+        var t: JoshuaText;
+        _joshua_error_begin(err, JOSHUA_ERR_REPLAY, &t);
+        _joshua_text_cstr(&t, "tick ");
+        _joshua_text_int(&t, tick);
+        _joshua_text_cstr(&t, " out of range (");
+        _joshua_text_int(&t, first);
+        _joshua_text_cstr(&t, " to ");
+        _joshua_text_int(&t, last);
+        _joshua_text_cstr(&t, ")");
+    }
+    return Err(JOSHUA_ERR_REPLAY);
+}
+
+# Back to the beginning.
+# rust src/replay.rs: ReplayPlayer::rewind
+fn joshua_replay_player_rewind(p: *JoshuaReplayPlayer): i64 {
+    p.current_tick = p.recording.initial_snapshot.tick;
+    return 0;
+}
+
+# Whether the recording is of a run with this seed.
+# rust src/replay.rs: ReplayPlayer::verify_seed
+#must_use
+fn joshua_replay_player_verify_seed(p: *JoshuaReplayPlayer, seed): i64 {
+    return joshua_recording_verify_seed(p.recording, seed);
+}
+
+# ── JSON ────────────────────
+
+# An input as JSON, in the shape of 0.2.0, as all that follows: `{"tick":1,"kind":"jump","payload":null}`. `Ok` with a
+# Str in the memory of `al`.
+# rust src/replay.rs: InputEntry::json
+#must_use
+fn joshua_input_entry_to_json(i: *JoshuaInputEntry, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_input_entry_value, i, al, err);
+}
+
+# A new input from such a text.
+#must_use
+fn joshua_input_entry_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_input_entry_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A frame as JSON. `Err` when a number in it is infinite or none (C21), as for all that has frames.
+# rust src/replay.rs: FrameRecord::json
+#must_use
+fn joshua_frame_record_to_json(f: *JoshuaFrameRecord, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_frame_record_value, f, al, err);
+}
+
+# A new frame from such a text.
+#must_use
+fn joshua_frame_record_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_frame_record_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A header as JSON.
+# rust src/replay.rs: ReplayHeader::json
+#must_use
+fn joshua_replay_header_to_json(h: *JoshuaReplayHeader, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_replay_header_value, h, al, err);
+}
+
+# Takes it from such a text. `recorded_at` is in the memory of `al`. What is wrong with the text is an error, and `h`
+# then stays as it is.
+#must_use
+fn joshua_replay_header_from_json(h: *JoshuaReplayHeader, text: Str, al, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    var read: JoshuaReplayHeader;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_replay_header_read(&d, v, &read, al); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    *h = read;
+    return Ok(0);
+}
+
+# A recording as JSON.
+# rust src/replay.rs: Recording::json
+#must_use
+fn joshua_recording_to_json(r: *JoshuaRecording, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_recording_value, r, al, err);
+}
+
+# A new recording from such a text, if it can be played (joshua_recording_validate).
+#must_use
+fn joshua_recording_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_recording_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A recorder as JSON, with all that it has recorded so far.
+# rust src/replay.rs: ReplayRecorder::json
+#must_use
+fn joshua_replay_recorder_to_json(r: *JoshuaReplayRecorder, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_replay_recorder_value, r, al, err);
+}
+
+# A new recorder from such a text, which goes on recording.
+#must_use
+fn joshua_replay_recorder_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_replay_recorder_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A player as JSON, with its recording and where it stands.
+# rust src/replay.rs: ReplayPlayer::json
+#must_use
+fn joshua_replay_player_to_json(p: *JoshuaReplayPlayer, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_replay_player_value, p, al, err);
+}
+
+# A new player from such a text. `Err` also when it stands where the recording doesn't reach (C28).
+#must_use
+fn joshua_replay_player_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_replay_player_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# An input as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_input_entry_value(d: *JoshuaJson, i: *JoshuaInputEntry): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick", bayan_json_v_uint_new_a(d.tree, i.tick));
+    v = _joshua_json_put(d, v, "kind", bayan_json_v_str_new_a(d.tree, i.kind));
+    return _joshua_json_put(d, v, "payload", bayan_json_v_parse_a(d.tree, i.payload));
+}
+
+# Makes a new input of bayan's value.
+#must_use
+fn _joshua_input_entry_read(d: *JoshuaJson, v): Result {
+    var tick = _joshua_json_need_count(d, v, "tick")?;
+    var kind: Str = _joshua_json_need_text(d, v, "kind")?;
+    return _joshua_input_entry_make(d, tick, kind, _joshua_json_need(d, v, "payload")?);
+}
+
+# A frame as bayan's value.
+fn _joshua_frame_record_value(d: *JoshuaJson, f: *JoshuaFrameRecord): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick", bayan_json_v_uint_new_a(d.tree, f.tick));
+    v = _joshua_json_put(d, v, "sim_time", _joshua_json_f64(d, "sim_time", f.sim_time));
+    var inputs = bayan_json_v_arr_new_a(d.tree);
+    for (var k = 0; k < joshua_frame_record_input_count(f) && inputs != 0; k += 1) {
+        var one = _joshua_input_entry_value(d, joshua_frame_record_input(f, k));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, inputs, one) != 0) { inputs = 0; }
+    }
+    v = _joshua_json_put(d, v, "inputs", inputs);
+    return _joshua_json_put(d, v, "events", _joshua_tick_events_value(d, "events", f.events));
+}
+
+# Makes a new frame of bayan's value.
+#must_use
+fn _joshua_frame_record_read(d: *JoshuaJson, v): Result {
+    var time: f64[1];
+    var tick = _joshua_json_need_count(d, v, "tick")?;
+    _joshua_json_need_f64(d, v, "sim_time", &time)?;
+    var f: *JoshuaFrameRecord = joshua_frame_record_of(_joshua_frame_record_make(tick, time[0], d.err)?);
+    var t, bad = _joshua_frame_record_fill(d, v, f);
+    if (t == Ok) { return Ok(f); }
+    joshua_frame_record_free(f);
+    return Err(bad);
+}
+
+# Gives a new frame its inputs and events.
+#must_use
+fn _joshua_frame_record_fill(d: *JoshuaJson, v, f: *JoshuaFrameRecord): Result {
+    var all = _joshua_json_need_list(d, v, "inputs")?;
+    for (var k = 0; k < bayan_json_v_arr_len(all); k += 1) {
+        d.list = "inputs";
+        d.at = k;
+        var i: *JoshuaInputEntry = joshua_input_entry_of(_joshua_input_entry_read(d, bayan_json_v_arr_get(all, k))?);
+        var t, bad = joshua_frame_record_add_input(f, i, d.err);
+        if (t == Err) {
+            joshua_input_entry_free(i);
+            return Err(bad);
+        }
+    }
+    d.list = 0;
+    f.events = _joshua_tick_events_read(d, v, "events")?;
+    return Ok(0);
+}
+
+# The frames of a list as bayan's value.
+fn _joshua_frame_records_value(d: *JoshuaJson, list): i64 {
+    var v = bayan_json_v_arr_new_a(d.tree);
+    for (var k = 0; k < vec_len(list) && v != 0; k += 1) {
+        d.around = "frames";
+        d.around_at = k;
+        var one = _joshua_frame_record_value(d, vec_get(list, k));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, v, one) != 0) { return 0; }
+    }
+    d.around = 0;
+    return v;
+}
+
+# The frames of the field `frames`: `Ok` with a new list, which whoever has it gives back.
+#must_use
+fn _joshua_frame_records_read(d: *JoshuaJson, v): Result {
+    var all = _joshua_json_need_list(d, v, "frames")?;
+    var n = bayan_json_v_arr_len(all);
+    var list = vec_with_capacity_a(fl_allocator(), n);
+    if (list == 0) { return _joshua_replay_no_memory(d.err); }
+    for (var k = 0; k < n; k += 1) {
+        d.around = "frames";
+        d.around_at = k;
+        var t, f = _joshua_frame_record_read(d, bayan_json_v_arr_get(all, k));
+        if (t == Err) {
+            _joshua_frame_records_free(list);
+            return Err(f);
+        }
+        vec_push_a(fl_allocator(), list, f);
+    }
+    d.around = 0;
+    return Ok(list);
+}
+
+# A header as bayan's value.
+fn _joshua_replay_header_value(d: *JoshuaJson, h: *JoshuaReplayHeader): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "version", bayan_json_v_uint_new_a(d.tree, h.version));
+    v = _joshua_json_put(d, v, "seed", bayan_json_v_uint_new_a(d.tree, h.seed));
+    v = _joshua_json_put(d, v, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, h.tick_rate_hz));
+    v = _joshua_json_put(d, v, "time_scale", _joshua_json_f64(d, "time_scale", h.time_scale));
+    v = _joshua_json_put(d, v, "frame_count", bayan_json_v_uint_new_a(d.tree, h.frame_count));
+    return _joshua_json_put(d, v, "recorded_at", bayan_json_v_str_new_a(d.tree, h.recorded_at));
+}
+
+# Reads one from bayan's value, with the text in the memory of `al`.
+#must_use
+fn _joshua_replay_header_read(d: *JoshuaJson, v, h: *JoshuaReplayHeader, al): Result {
+    var scale: f64[1];
+    h.version = _joshua_json_need_count(d, v, "version")?;
+    h.seed = _joshua_json_need_whole(d, v, "seed")?;
+    h.tick_rate_hz = _joshua_json_need_count(d, v, "tick_rate_hz")?;
+    _joshua_json_need_f64(d, v, "time_scale", &scale)?;
+    h.time_scale = scale[0];
+    h.frame_count = _joshua_json_need_count(d, v, "frame_count")?;
+    h.recorded_at = str_clone_a(al, _joshua_json_need_text(d, v, "recorded_at")?);
+    if (h.recorded_at == 0) { return _joshua_replay_no_memory(d.err); }
+    return Ok(0);
+}
+
+# A recording as bayan's value, here or in the player that has it.
+fn _joshua_recording_value(d: *JoshuaJson, r: *JoshuaRecording): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "header", _joshua_replay_header_value(d, joshua_recording_header(r)));
+    v = _joshua_json_put(d, v, "initial_snapshot", _joshua_snapshot_value(d, r.initial_snapshot));
+    return _joshua_json_put(d, v, "frames", _joshua_frame_records_value(d, r.frames));
+}
+
+# Makes a new recording of bayan's value, if it can be played.
+#must_use
+fn _joshua_recording_read(d: *JoshuaJson, v): Result {
+    var header = _joshua_json_need(d, v, "header")?;
+    var snapshot = _joshua_json_need(d, v, "initial_snapshot")?;
+    var r: *JoshuaRecording = joshua_recording_of(alloc_via(fl_allocator(), sizeof(JoshuaRecording)));
+    if (r == 0) { return _joshua_replay_no_memory(d.err); }
+    memset(r, 0, sizeof(JoshuaRecording));
+    var t, x = _joshua_replay_header_read(d, header, joshua_recording_header(r), fl_allocator());
+    # Before the frames: those of another version may look different.
+    if (t == Ok && r.header.version != JOSHUA_REPLAY_VERSION) {
+        t, x = _joshua_replay_wrong(d.err, "unsupported replay version ", r.header.version, " (expected ",
+          JOSHUA_REPLAY_VERSION, ")");
+    }
+    if (t == Ok) { t, x = _joshua_snapshot_read(d, snapshot); }
+    if (t == Ok) {
+        r.initial_snapshot = x;
+        t, x = _joshua_frame_records_read(d, v);
+    }
+    if (t == Ok) {
+        r.frames = x;
+        t, x = joshua_recording_validate(r, d.err);
+    }
+    if (t == Ok) { return Ok(r); }
+    joshua_recording_free(r);
+    return Err(x);
+}
+
+# A recorder as bayan's value.
+fn _joshua_replay_recorder_value(d: *JoshuaJson, r: *JoshuaReplayRecorder): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "seed", bayan_json_v_uint_new_a(d.tree, r.seed));
+    v = _joshua_json_put(d, v, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, r.tick_rate_hz));
+    v = _joshua_json_put(d, v, "time_scale", _joshua_json_f64(d, "time_scale", r.time_scale));
+    var snapshot = 0;
+    if (r.initial_snapshot == 0) { snapshot = bayan_json_v_null_a(d.tree); } else {
+        snapshot = _joshua_snapshot_value(d, r.initial_snapshot);
+    }
+    v = _joshua_json_put(d, v, "initial_snapshot", snapshot);
+    v = _joshua_json_put(d, v, "frames", _joshua_frame_records_value(d, r.frames));
+    return _joshua_json_put(d, v, "recorded_at", bayan_json_v_str_new_a(d.tree, r.recorded_at));
+}
+
+# Makes a new recorder of bayan's value. Whether its recording can be played is asked when it is finished.
+#must_use
+fn _joshua_replay_recorder_read(d: *JoshuaJson, v): Result {
+    var scale: f64[1];
+    var seed = _joshua_json_need_whole(d, v, "seed")?;
+    var rate = _joshua_json_need_count(d, v, "tick_rate_hz")?;
+    _joshua_json_need_f64(d, v, "time_scale", &scale)?;
+    var when: Str = _joshua_json_need_text(d, v, "recorded_at")?;
+    var snapshot = _joshua_json_need(d, v, "initial_snapshot")?;
+    var r: *JoshuaReplayRecorder = joshua_replay_recorder_of(joshua_replay_recorder_new(seed, rate, scale[0], d.err)?);
+    var t, x = joshua_replay_recorder_set_recorded_at(r, when, d.err);
+    if (t == Ok && bayan_json_v_is_null(snapshot) == false) {
+        t, x = _joshua_snapshot_read(d, snapshot);
+        if (t == Ok) { r.initial_snapshot = x; }
+    }
+    if (t == Ok) { t, x = _joshua_frame_records_read(d, v); }
+    if (t == Err) {
+        joshua_replay_recorder_free(r);
+        return Err(x);
+    }
+    _joshua_frame_records_free(r.frames);
+    r.frames = x;
+    return Ok(r);
+}
+
+# A player as bayan's value.
+fn _joshua_replay_player_value(d: *JoshuaJson, p: *JoshuaReplayPlayer): i64 {
+    var v = _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "recording", _joshua_recording_value(d, p.recording));
+    return _joshua_json_put(d, v, "current_tick", bayan_json_v_uint_new_a(d.tree, p.current_tick));
+}
+
+# Makes a new player of bayan's value.
+#must_use
+fn _joshua_replay_player_read(d: *JoshuaJson, v): Result {
+    var tick = _joshua_json_need_count(d, v, "current_tick")?;
+    var r: *JoshuaRecording = joshua_recording_of(_joshua_recording_read(d, _joshua_json_need(d, v, "recording")?)?);
+    var t, x = _joshua_recording_reaches(r, tick, d.err);
+    if (t == Ok) { t, x = joshua_replay_player_new(r, d.err); }
+    if (t == Err) {
+        joshua_recording_free(r);
+        return Err(x);
+    }
+    var p: *JoshuaReplayPlayer = joshua_replay_player_of(x);
+    p.current_tick = tick;
+    return Ok(p);
+}

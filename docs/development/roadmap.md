@@ -43,6 +43,7 @@ The [port plan](joshua-port-plan.md) was accepted on 2027-01-01, and the port be
 
 ### Core Systems
 
+- [ ] Recordings from the middle of a run — with the random numbers and the count of IDs of that moment, so that their inputs can be run again
 - [ ] Simulation tick hooks — user-defined callbacks per tick for game logic (on_tick, on_entity_spawn, on_entity_despawn)
 
 ### NPC & AI

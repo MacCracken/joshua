@@ -1,0 +1,173 @@
+# replay.fcyr — records by chance, with gaps, in the wrong order now and then and with inputs of other ticks, and plays
+# it against the simplest recording there can be: a list of ticks. What can't be played has to be refused, and all else
+# has the same frames. Saved players with a few bytes changed are loaded, which either works or is an error.
+
+const GAMES = 1500;
+const MOST = 30;
+
+var r = 0;
+var al = 0;                                                # for texts
+var ticks: i64[MOST];                                      # the simplest recording: its ticks, how many they are, and
+var many = 0;                                              # the tick of its snapshot
+var first = 0;
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# The first of the ticks after `tick`, or 0.
+fn after(tick): i64 {
+    for (var i = 0; i < many; i += 1) {
+        if (ticks[i] > tick) { return ticks[i]; }
+    }
+    return 0;
+}
+
+# The tick of a frame, or 0 for none.
+fn tick_of(f: *JoshuaFrameRecord): i64 {
+    if (f == 0) { return 0; }
+    return f.tick;
+}
+
+# Records a game. `good` says whether it can be played. Returns the recorder, or 0 without memory.
+fn recorded(good: *i64): *JoshuaReplayRecorder {
+    var t, w = joshua_world_new(0);
+    var v = 0;
+    var x = 0;
+    first = below(50);
+    good[0] = 1;
+    t, v = joshua_replay_recorder_new(below(99), 60, 1.0, 0);
+    if (t == Err) { return joshua_replay_recorder_of(0); }
+    var rec: *JoshuaReplayRecorder = joshua_replay_recorder_of(v);
+    t, v = joshua_world_snapshot(w, first, 0);
+    joshua_world_free(w);
+    joshua_replay_recorder_set_initial_snapshot(rec, joshua_snapshot_of(v));
+    many = below(MOST);
+    var last = first;
+    var gaps = below(2);
+    for (var i = 0; i < many; i += 1) {
+        var tick = last + 1 + gaps * below(5);
+        if (below(200) == 0) {
+            tick = below(last + 1);
+            good[0] = 0;
+        }
+        ticks[i] = tick;
+        t, v = joshua_replay_recorder_record(rec, tick, f64_from(tick) / 60.0, 0);
+        if (below(4) == 0) {
+            var of = tick;
+            if (below(60) == 0) {
+                of = tick + 1;
+                good[0] = 0;
+            }
+            t, x = joshua_input_entry_new(of, "k", bayan_json_v_int_new_a(al, i), 0);
+            t, x = joshua_frame_record_add_input(v, x, 0);
+        }
+        if (below(4) == 0) {
+            t, x = joshua_tick_event_custom("e", bayan_json_v_int_new_a(al, i), 0);
+            t, x = joshua_frame_record_add_event(v, x, 0);
+        }
+        last = tick;
+    }
+    return rec;
+}
+
+# Whether a player finds the same as the simplest recording does, wherever it goes.
+fn played(p: *JoshuaReplayPlayer): i64 {
+    var last = first;
+    if (many > 0) { last = ticks[many - 1]; }
+    var at = first;
+    for (var i = 0; i < 25; i += 1) {
+        var what = below(6);
+        if (what == 0) {
+            var to = first + below(last - first + 3) - 1;
+            var t, v = joshua_replay_player_seek(p, to, 0);
+            if ((t == Ok) != (to >= first && to <= last)) { return 0; }
+            if (t == Ok) { at = to; }
+        } elif (what == 1) {
+            var tick = below(last + 3);
+            var want = 0;
+            if (after(tick - 1) == tick) { want = tick; }
+            if (tick_of(joshua_recording_frame_at(joshua_replay_player_recording(p), tick)) != want) { return 0; }
+        } elif (what == 2 && below(4) == 0) {
+            joshua_replay_player_rewind(p);
+            at = first;
+        } else {
+            var next = after(at);
+            if (tick_of(joshua_replay_player_peek_frame(p)) != next) { return 0; }
+            if (tick_of(joshua_replay_player_next_frame(p)) != next) { return 0; }
+            if (next != 0) { at = next; }
+        }
+        if (joshua_replay_player_current_tick(p) != at) { return 0; }
+        if (joshua_replay_player_is_finished(p) != (after(at) == 0)) { return 0; }
+    }
+    return 1;
+}
+
+# A player is saved and loaded as the same, and so is each nearly right text that is taken.
+fn saved(p: *JoshuaReplayPlayer): i64 {
+    var t, v = joshua_replay_player_to_json(p, al, 0);
+    if (t == Err) { return 0; }
+    var text: Str = v;
+    var n = str_len(text);
+    for (var k = 0; k < 3; k += 1) {
+        var b = alloc_via(al, n);                          # in a block of its own, so that a byte too far is seen
+        memcpy(b, str_data(text), n);
+        for (var i = k; i > 0; i = i - 1) { store8(b + below(n), below(256)); }
+        t, v = joshua_replay_player_from_json(str_new_a(al, b, n), 0);
+        if (t == Err) {
+            if (k == 0) { return 0; }
+            continue;
+        }
+        var back: *JoshuaReplayPlayer = joshua_replay_player_of(v);
+        t, v = joshua_replay_player_to_json(back, al, 0);
+        joshua_replay_player_free(back);
+        if (t == Err) { return 0; }
+        var once: Str = v;
+        if (k == 0 && str_eq(once, text) == 0) { return 0; }
+        t, v = joshua_replay_player_from_json(once, 0);
+        if (t == Err) { return 0; }
+        back = joshua_replay_player_of(v);
+        t, v = joshua_replay_player_to_json(back, al, 0);
+        joshua_replay_player_free(back);
+        if (t == Err || str_eq(v, once) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# One game. Returns whether all went right.
+fn game(): i64 {
+    reset_via(al);
+    var good: i64[1];
+    var rec: *JoshuaReplayRecorder = recorded(&good);
+    if (rec == 0) { return 0; }
+    var t, v = joshua_replay_recorder_finish(rec, 0);
+    var left = joshua_replay_recorder_frame_count(rec);
+    joshua_replay_recorder_free(rec);
+    if (good[0] == 0) { return t == Err && left == many; }
+    if (t == Err || left != 0) { return 0; }
+    t, v = joshua_replay_player_new(joshua_recording_of(v), 0);
+    if (t == Err) { return 0; }
+    var p: *JoshuaReplayPlayer = joshua_replay_player_of(v);
+    var right = played(p) == 1 && saved(p) == 1;
+    joshua_replay_player_free(p);
+    return right;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    r = alloc(sizeof(JoshuaRng));
+    al = arena_allocator_growable(65536);
+    joshua_rng_init(r, 1983, 6);
+    var live = fl_live_count();
+    var right = 0;
+    for (var i = 0; i < GAMES; i += 1) { right = right + game(); }
+    assert_eq(right, GAMES, "recordings are refused or played as they should be");
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

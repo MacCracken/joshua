@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 3.1: **the simulation ticks, and can be saved**
+**Last updated**: 2027-01-01, after phase 3.2: **simulation and replay (M3) are done**
 
 ## Version
 
@@ -22,10 +22,11 @@
 | **1.2** JSON, on bayan | **done** 2027-01-01 |
 | **2.1** The world | **done** 2027-01-01 |
 | **3.1** The simulation | **done** 2027-01-01 |
-| **3.2** Recordings and their player | next |
-| M4 to M10 | not started |
+| **3.2** Recordings and their player | **done** 2027-01-01 |
+| **4.1** NPCs | next |
+| The rest of M4, and M5 to M10 | not started |
 
-The [ledger](ledger.md) has 83 of 347 tests, 111 of 542 public items and 10 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
+The [ledger](ledger.md) has 103 of 347 tests, 149 of 542 public items and 11 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
 
 | File in `src/` | What it is |
 |---|---|
@@ -43,21 +44,23 @@ The [ledger](ledger.md) has 83 of 347 tests, 111 of 542 public items and 10 of 1
 | `action.cyr` | `JoshuaNpcAction`: what an NPC does in a tick |
 | `event.cyr` | `JoshuaTickEvent` and `JoshuaPhysicsEvent`: what happens in a tick |
 | `simulation.cyr` | `JoshuaSimulation`: states, ticks, events, IDs and random numbers, metrics, JSON |
+| `replay.cyr` | `JoshuaReplayRecorder`, `JoshuaRecording`, `JoshuaReplayPlayer`: what each tick has brought, with its inputs |
 
-## Checks after phase 3.1
+## Checks after phase 3.2
 
 On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0 and tyche 1.2.4:
 
 - `scripts/gates.sh` passes, and nothing is skipped.
-- Twelve suites with 594 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
+- Fourteen suites with 692 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
 - The oracle has 31 references, and the port answers 12 of them: 8,500 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 for the time, up to the ends of what an f64 holds, none wrong.
 - A simulation is saved after 150 ticks of chance. The loaded one has the same 200 ticks after that, to the last byte, and so has a copy.
 - 250 simulations are played by calls in any order, and held to the rules of the states. Each is saved now and then, and saved texts with a few wrong bytes are refused, or taken and saved as the same again. This found that a clock with a
   scale such as 1/3 had no time at tick 0.
+- A run of 100 ticks is recorded with its inputs. A new simulation with these inputs gives the same recording, to the last byte. 1,500 recordings by chance, with gaps and with mistakes, are played against a plain list of their ticks.
 - All memory is given back, also when any single block is refused, and nothing has changed then.
 - A program in a project of its own uses `dist/joshua.cyr` with hisab, abaco and tyche on all three targets, and on x86_64 with logging.
-- `scripts/gates_faults.py` plants 52 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
-- CI passed on all three targets up to `a67faec`, which has all of phase 2.1.
+- `scripts/gates_faults.py` plants 54 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
+- CI passed on all three targets up to `34cae15`, which has all of phase 3.1.
 
 Programs are built with their dead code until the pin reaches cyrius 6.8.1: 6.7.24 refuses to take it out of one with abaco (`[build] dce`).
 
@@ -76,7 +79,7 @@ for these.
 
 JSON, on bayan: a generator is saved in 2.4 µs and loaded in 3.0, and an ID is loaded in 2.6.
 
-The simulation (`tests/simulation.bcyr`), the best of three runs, against the last numbers in `rust-old/bench-history.csv`:
+The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`), the best of three runs, against the last numbers in `rust-old/bench-history.csv`:
 
 | Benchmark | joshua | Rust | |
 |---|---:|---:|---:|
@@ -85,6 +88,9 @@ The simulation (`tests/simulation.bcyr`), the best of three runs, against the la
 | a tick in which somebody comes and goes | 2.3 µs | | |
 | a tick with a scale of 1/3, whose time abaco works out | 13 µs | | |
 | saving and loading 500 entities | 8.4 ms | | |
+| `replay_record_100_frames` | 18 µs | 3.7 µs | × 4.9 |
+| the next frame of a player | 31 ns | | |
+| saving and loading 10,000 frames | 64 ms | | |
 
 The world against Rust 0.2.0, whose numbers are the last ones in `rust-old/bench-history.csv`, from the same machine. joshua's are the best of three runs while it was very busy (a load of 27 on 16 cores), so they are more on the high side:
 
