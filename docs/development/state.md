@@ -44,7 +44,7 @@ The [ledger](ledger.md) has 46 of 347 tests, 57 of 542 public items and 8 of 18 
 On cyrius 6.7.24, with hisab 3.6.2 and abaco 2.11.0:
 
 - `scripts/gates.sh` passes, and nothing is skipped.
-- Ten suites with 402 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
+- Ten suites with 408 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
 - The oracle has 31 references, and the port answers 10 of them: 8,500 calls in the gate, none wrong. By hand 40,000 questions of who is within a radius, none wrong. About
   12,000 of them are at the very edge or close to it, some at sizes down to 10⁻³⁰⁰ and up to 10²⁹⁰. Without abaco
   291 of 3,000 such answers would be wrong.
@@ -52,7 +52,7 @@ On cyrius 6.7.24, with hisab 3.6.2 and abaco 2.11.0:
 - An entity with 40,000 properties is loaded in 0.12 s. Before the review it took 37 s when their names came in falling order.
 - A program in a project of its own uses `dist/joshua.cyr` with hisab and abaco on all three targets, and on x86_64 with logging.
 - `scripts/gates_faults.py` plants 48 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
-- CI passed on all three targets up to `b7a5bfc`, which has all of phase 1.2. Phase 2.1 is not committed yet.
+- CI passed on all three targets up to `199ac39`, which has all of phase 2.1 but C23.
 
 Programs are built with their dead code until the pin reaches cyrius 6.8.1: 6.7.24 refuses to take it out of one with abaco (`[build] dce`).
 

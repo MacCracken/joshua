@@ -296,14 +296,15 @@ fn _joshua_entity_find(e: *JoshuaEntity, name: Str): (i64, i64) {
 }
 
 # Sets a property to a value of bayan's, such as `bayan_json_v_int_new(3)`, which it copies. `Err` without memory, for a
-# name that is no UTF-8, for 0, for a number in it that is infinite or none, and for more than 127 levels.
+# name that is no UTF-8, for 0, for a number in it that is infinite or none, and for more than 121 levels,
+# which nobody could load again in every place where it may be saved (C23).
 #must_use
 fn joshua_entity_set(e: *JoshuaEntity, name: Str, value, err: *JoshuaError): Result {
     var d: JoshuaJson;
     _joshua_need_utf8(name, err)?;
     if (value == 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a property needs a value"); }
     _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, v = _joshua_entity_set(&d, e, name, _joshua_json_sorted(&d, value, _JOSHUA_JSON_DEEP));
+    var t, v = _joshua_entity_set(&d, e, name, _joshua_json_sorted(&d, value, _JOSHUA_PROPERTY_DEEP));
     _joshua_json_end(&d);
     if (t == Err) { return Err(v); }
     return Ok(0);
@@ -442,7 +443,7 @@ fn _joshua_entity_read(d: *JoshuaJson, v): Result {
     if (bayan_json_v_is_obj(properties) == false) { return _joshua_json_wrong(d, "properties", "has to be an object"); }
     # In the order of their names each goes behind the others. In another order each would move all behind it, and a
     # file of half a megabyte would take half a minute.
-    properties = _joshua_json_sorted(d, properties, _JOSHUA_JSON_DEEP);
+    properties = _joshua_json_sorted(d, properties, _JOSHUA_PROPERTY_DEEP + 1);          # they are in an object
     if (properties == 0) { return _joshua_json_build(d, 0, d.tree); }
     var made = _joshua_entity_with(&id, name, kind, custom, d.err)?;
     var e: *JoshuaEntity = joshua_entity_of(made);

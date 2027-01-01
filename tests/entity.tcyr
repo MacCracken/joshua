@@ -103,11 +103,30 @@ fn test_many() {
     var back: *JoshuaEntity = joshua_entity_of(v);
     assert(t == Ok && joshua_entity_property_count(back) == 1000, "a thousand are loaded");
     assert_streq(str_data(joshua_entity_property_name(back, 999)), "k1999", "in the order of their names");
-    t, v = joshua_entity_set(e, "deep", nested(127), &err);
-    assert_eq(t, Ok, "127 levels are as many as can be loaded");
-    t, v = joshua_entity_set(e, "deep", nested(128), &err);
+    t, v = joshua_entity_set(e, "deep", nested(121), &err);
+    assert_eq(t, Ok, "121 levels can be loaded wherever they are saved");
+    t, v = joshua_entity_set(e, "deep", nested(122), &err);
     assert_streq(joshua_error_text(&err),
-      "invalid parameter: `properties` has a value that is nested too deep to be loaded again", "128 are too many");
+      "invalid parameter: `properties` has a value that is nested more than 121 levels deep", "122 are too many");
+    assert_eq(str_len(joshua_entity_get(e, "deep")), 242, "and the old value is still there");
+    t, v = joshua_entity_to_json(e, default_alloc(), &err);
+    var deep: Str = v;
+    t, v = joshua_entity_from_json(deep, &err);
+    assert_eq(t, Ok, "121 are loaded");
+    joshua_entity_free(joshua_entity_of(v));
+    # The same file with one level more, which an entity on its own could still have.
+    var sb = str_builder_new();
+    var start = strstr(str_cstr(deep), "[[[[");
+    str_builder_add(sb, str_sub(deep, 0, start));
+    str_builder_add_cstr(sb, "[");
+    str_builder_add(sb, str_sub(deep, start, 242));
+    str_builder_add_cstr(sb, "]");
+    str_builder_add(sb, str_sub(deep, start + 242, str_len(deep) - start - 242));
+    t, v = joshua_fail(&err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    t, v = joshua_entity_from_json(str_builder_build(sb), &err);
+    assert_eq(t, Err, "one level more is an error");
+    assert_streq(joshua_error_text(&err),
+      "invalid parameter: `properties` has a value that is nested more than 121 levels deep", "and 122 are not");
     t, v = joshua_entity_set(e, "deep", nested(200000), &err);
     assert_eq(t, Err, "and 200,000 don't bring the program down");
     joshua_entity_free(e);

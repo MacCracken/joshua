@@ -287,9 +287,9 @@
 | `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 |  |
 | `src/world.rs` | `entity_id_display` | 1.1 | `tests/ids.tcyr:7` |
 | `src/world.rs` | `entity_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:84` |
-| `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 | `tests/entity.tcyr:169` |
+| `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 | `tests/entity.tcyr:188` |
 | `src/world.rs` | `entity_new_defaults` | 2.1 | `tests/entity.tcyr:17` |
-| `src/world.rs` | `entity_serde_roundtrip` | 2.1 | `tests/entity.tcyr:187` |
+| `src/world.rs` | `entity_serde_roundtrip` | 2.1 | `tests/entity.tcyr:206` |
 | `src/world.rs` | `entity_position_vec` | 2.1 | `tests/entity.tcyr:43` |
 | `src/world.rs` | `entity_distance` | 2.1 | `tests/entity.tcyr:43` |
 | `src/world.rs` | `world_spawn_and_get` | 2.1 | `tests/world.tcyr:87` |
@@ -904,9 +904,9 @@
 | `src/world.rs` | `EntityId::default` | 1.1 |  | `src/ids.cyr:23` |
 | `src/world.rs` | `EntityId::display` | 1.1 |  | `src/ids.cyr:63` |
 | `src/world.rs` | `EntityKind` | 2.1 |  | `src/entity.cyr:16` |
-| `src/world.rs` | `EntityKind::json` | 2.1 |  | `src/entity.cyr:368` |
+| `src/world.rs` | `EntityKind::json` | 2.1 |  | `src/entity.cyr:369` |
 | `src/world.rs` | `Entity` | 2.1 |  | `src/entity.cyr:37` |
-| `src/world.rs` | `Entity::json` | 2.1 |  | `src/entity.cyr:368` |
+| `src/world.rs` | `Entity::json` | 2.1 |  | `src/entity.cyr:369` |
 | `src/world.rs` | `Entity::new` | 2.1 |  | `src/entity.cyr:59` |
 | `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are | `src/entity.cyr:179` |
 | `src/world.rs` | `Entity::set_position` | 2.1 |  | `src/entity.cyr:194` |

@@ -46,7 +46,7 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 29 | A property is a `serde_json::Value` | It is set to a value of bayan's, and given back as its JSON text. The names in it are in the order of their bytes, as in 0.2.0 | bayan reads and writes the JSON ([0005](0005-bayan-reads-and-writes-json.md)) | phase 2.1 |
 | 30 | Several threads can ask a `World` at once | One thread at a time, for all worlds together | hisab has one memory for its answers, and joshua one evaluator of abaco's | phase 2.1 |
 | 31 | `query_radius` gives a `Vec` | A vec in memory that the caller names | A game can give back the answers of a tick all at once | phase 2.1 |
-| 32 | A property can be nested as deep as memory allows, and nobody can load it from 128 levels on | More than 127 levels are an error when it is set | joshua keeps a property as JSON, and has to read it again to save it | phase 2.1 |
+| 32 | A property can be nested as deep as memory allows, also where nobody can load it again | More than 121 levels are an error when it is set or loaded | C23: what is saved or sent can be loaded | phase 2.1 |
 
 ## Consequences
 

@@ -194,7 +194,7 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 
 ### M2 — World (360 lines, 28 tests)
 
-- [x] **2.1 The world** (2027-01-01): entities in the order of spawning, who is where with and without hisab's k-d tree, snapshots, and all of it as JSON. hisab and abaco joined (D16). *C5, C19, C20, C21*
+- [x] **2.1 The world** (2027-01-01): entities in the order of spawning, who is where with and without hisab's k-d tree, snapshots, and all of it as JSON. hisab and abaco joined (D16). *C5, C19, C20, C21, C23*
 
 ### M3 — Simulation and replay (779 lines, 47 tests)
 

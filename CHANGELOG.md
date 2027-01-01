@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **settings** — a setting such as a cell of 0.1 is read as the decimal that is written.
 - **logging** — `joshua_log_init` and `JOSHUA_LOG`, in programs that are compiled with `-D JOSHUA_LOGGING`.
 - **json** — IDs and generators are saved and loaded in the shape of 0.2.0: `joshua_rng_to_json`, `joshua_rng_from_json`, and the same for `joshua_entity_id_` and `joshua_npc_id_`. bayan reads and writes the JSON. A field that is missing, there twice or of another kind is refused by its name.
-- **world** — entities with their kinds, places, tags and properties; the world that keeps them in the order of spawning; who is within a radius, with hisab's k-d tree and without; snapshots; and all of it as JSON in the shape of 0.2.0. A radius is the decimal that is written: who stands 5.6 away is within 5.6. Saving a place that is no number is an error.
+- **world** — entities with their kinds, places, tags and properties; the world that keeps them in the order of spawning; who is within a radius, with hisab's k-d tree and without; snapshots; and all of it as JSON in the shape of 0.2.0. A radius is the decimal that is written: who stands 5.6 away is within 5.6. Saving a place that is no number is an error, and so is a property nested more than 121 levels deep, which could be saved and not loaded.
 
 ### Changed
 

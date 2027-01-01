@@ -448,6 +448,39 @@ fn test_json() {
     return 0;
 }
 
+# C23: a property that could be set can be loaded from all that joshua saves or sends.
+fn test_deep() {
+    test_group("a property as deep as can be");
+    var deep = bayan_json_v_arr_new();
+    for (var i = 1; i < 121; i += 1) {
+        var around = bayan_json_v_arr_new();
+        bayan_json_v_arr_push(around, deep);
+        deep = around;
+    }
+    var w: *JoshuaWorld = world_of(1);
+    var at = 0;
+    var t, v = joshua_entity_set(joshua_world_next_mut(w, &at), "deep", deep, err);
+    must(t, v);
+    t, v = joshua_world_from_json(w, json(w), err);
+    assert_eq(t, Ok, "a world is loaded");
+    t, v = joshua_world_snapshot(w, 1, err);
+    var s: *JoshuaSnapshot = joshua_snapshot_of(must(t, v));
+    t, v = joshua_snapshot_to_json(s, default_alloc(), err);
+    # The message of 0.2.0 that has the most around a property. It comes with phase 9.1, and has to fit then.
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"StateSync\":{\"tick\":1,\"data\":");
+    str_builder_add(sb, must(t, v));
+    str_builder_add_cstr(sb, "}}");
+    var d: JoshuaJson;
+    t, v = _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err);
+    t, v = _joshua_json_parse(&d, str_builder_build(sb));
+    assert_eq(t, Ok, "and a message with a snapshot is read");
+    _joshua_json_end(&d);
+    joshua_snapshot_free(s);
+    joshua_world_free(w);
+    return 0;
+}
+
 # A world of a list, and one in which somebody stands twice.
 fn test_from() {
     test_group("a world of a list");
@@ -522,6 +555,7 @@ fn main() {
     test_extremes();
     test_snapshot();
     test_json();
+    test_deep();
     test_from();
     test_no_memory();
     return assert_summary();
