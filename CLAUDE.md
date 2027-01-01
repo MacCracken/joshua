@@ -94,8 +94,10 @@ Everything passes, without a warning, before a phase is called done. What was sk
 - **Video waits** until after 1.0.0, for drishti's v1 and the port of tarang (the maintainer, 2027-01-01)
 - **A limit of the compiler is not a limit of joshua** (the maintainer, 2027-01-01). Write it down with the version it was measured on, work around it
   where that is possible, and look at it again when the pin moves. It never removes a feature for good
-- **A gap in a dependency** gets a local stand-in marked `UPSTREAM(Kn)`, a row in the plan's §7, and an issue in `docs/development/issues/` of its
-  repository. **The maintainer says when somebody is set to repair it**
+- **Never go around a dependency without talking to the maintainer first** (2027-01-01, [0005](docs/adr/0005-bayan-reads-and-writes-json.md)): no code of
+  joshua's own in its place, no private functions of it, no stand-in, however small. It is used as it is, through its public calls
+- **A gap or a bug in a dependency** gets an issue in `docs/development/issues/` of its repository, after a look at its newest version, and a row in the
+  plan's §7. **The maintainer says when somebody is set to repair it**
 
 ## Cyrius rules
 

@@ -11,7 +11,7 @@
 #   oracle    exact arithmetic, the references by two methods, faults planted in them, and the judge that `truth` uses
 #   dist      dist/ is current, and a program in a project of its own can use it, on every target that can run here, with
 #             logging and without
-#   truth     the port's own answers (tests/answers.cyr) against the oracle, and how it reads JSON against Python
+#   truth     the port's own answers (tests/answers.cyr) against the oracle
 #   elf, bounds, aarch64, pe    every suite on x86_64, with checked bounds, on aarch64 (qemu) and on Windows (wine)
 #   bench     every *.bcyr runs. How fast is for whoever reads it, on a quiet machine
 #   fuzz      every *.fcyr, twice, with memory poisoned in two ways: a write past a block is seen, and a read as well
@@ -64,7 +64,6 @@ part_oracle() {
     python3 scripts/oracle/faults.py > "$OUT/oracle-faults.log" 2>&1 || { grep -v '^caught' "$OUT/oracle-faults.log"; bad "a fault in the oracle gets past it"; }
     tail -1 "$OUT/oracle-faults.log"
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
-    python3 scripts/oracle/texts.py --self-test || bad "the judge of texts"
 }
 answers() { # answers <program> [flags...]: builds tests/answers.cyr
     local out=$1
@@ -112,8 +111,6 @@ part_truth() {
     answers "$OUT/answers"
     python3 scripts/oracle/sweep.py "$OUT/answers" "${CASES:-200}" > "$OUT/truth.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  |without an answer' "$OUT/truth.log" | head -12; bad "an answer past 1 ulp, another decision, or none"; }
     tail -1 "$OUT/truth.log"
-    python3 scripts/oracle/texts.py "$OUT/answers" "$((${CASES:-200} * 50))" > "$OUT/texts.log" 2>&1 || { head -12 "$OUT/texts.log"; bad "a text that is read in another way than Python does it"; }
-    tail -1 "$OUT/texts.log"
 }
 
 suites() { # suites <name> [flags...]: every suite, each with a log of its own
@@ -139,7 +136,7 @@ suites() { # suites <name> [flags...]: every suite, each with a log of its own
         tr -d '\r' < "$f" | sed -n '/^=== /,$p'
     done > "$OUT/$name.told"
     answers "$dir/answers" "$@"
-    { python3 scripts/oracle/sweep.py --calls && python3 scripts/oracle/texts.py --calls; } > "$OUT/calls"
+    python3 scripts/oracle/sweep.py --calls > "$OUT/calls"
     case $name in
         aarch64) qemu-aarch64 "$dir/answers" < "$OUT/calls" ;;
         pe) wine "$dir/answers" < "$OUT/calls" 2> /dev/null | tr -d '\r' ;;

@@ -760,7 +760,7 @@
 | `src/replay.rs` | `ReplayPlayer::rewind` | 3.2 |  |  |
 | `src/replay.rs` | `ReplayPlayer::verify_seed` | 3.2 |  |  |
 | `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` | `src/rng.cyr:13` |
-| `src/rng.rs` | `SimRng::json` | 1.2 |  | `src/rng.cyr:62` |
+| `src/rng.rs` | `SimRng::json` | 1.2 |  | `src/rng.cyr:61` |
 | `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` | `src/rng.cyr:18` |
 | `src/rng.rs` | `SimRng::next_u32` | 1.1 | `rng.draw` | `src/rng.cyr:26` |
 | `src/rng.rs` | `SimRng::next_f64` | 1.1 | `rng.f64` | `src/rng.cyr:36` |

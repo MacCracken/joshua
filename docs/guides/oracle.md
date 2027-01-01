@@ -25,7 +25,6 @@ A setting, such as the size of a cell or a speed, stands for the decimal that is
 | `cross.py` | Holds the two against each other, on random input and on edges |
 | `faults.py` | Plants a fault in one of the two, at least one for each reference, and sees whether `cross.py` notices each |
 | `sweep.py` | Holds the port's own answers against the first method |
-| `texts.py` | Holds how the port reads JSON against Python's own reader |
 | `old.py` | What 0.2.0 computes, by its formulas, for the [register of conflicts](../development/conflicts.md). No value of the port comes from it |
 
 The two agree when their results are the same to 2^-400 of their size and round to the same number. Whole numbers and decisions have to be equal.
@@ -61,14 +60,6 @@ python3 scripts/oracle/sweep.py build/answers 500 nav    # more of them, only fo
 ```
 
 A result is wrong when it is not one of the two numbers that the exact one lies between. The head of `sweep.py` describes how the two talk to each other.
-
-### JSON
-
-`texts.py` makes texts, right ones and spoilt ones, and has the same program read them. What a text says, and whether it is JSON at all, is for Python's `json` to say. What a number is, and how it is written, follows serde_json, as 0.2.0 does.
-
-```sh
-python3 scripts/oracle/texts.py build/answers 50000
-```
 
 ## Add a reference
 

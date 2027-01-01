@@ -40,8 +40,7 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 23 | `logging::try_init` does nothing if the program has a subscriber already | `joshua_log_init` sets sakshi's level the first time it is called. A program that sets the level itself doesn't call it | sakshi can't tell whether somebody has set it up | phase 1.1 |
 | 24 | `EntityId::new` and `NpcId::new` end the program when the system has no random numbers | They return an error | No function of the library ends the program | phase 1.1 |
 | 25 | An I/O error has the system's words: `No such file or directory (os error 2)` | What was being done, and the number: `… (errno 2)`. The number is in the record as well | The words differ between systems | phase 1.1 |
-| 26 | What is wrong with a JSON text is a `serde_json::Error`, in its words | A `JoshuaError` in joshua's own: ``line 1, column 11: `inc` is missing``. A column counts characters, and not bytes | There is no serde | phase 1.2 |
-| 27 | A text is always UTF-8 | One that isn't can't be saved, and that is an error | Cyrius doesn't check texts. Nobody could load the file | phase 1.2 |
+| 26 | What is wrong with a JSON text is a `serde_json::Error`, in its words, with a line and a column | A `JoshuaError`. What is no JSON has bayan's words, a line and a column. A field that is missing or of another kind has its name: `` `inc` is missing `` | bayan reads it. The place of a field comes with K9 | phase 1.2 |
 
 ## Consequences
 

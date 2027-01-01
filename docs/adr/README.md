@@ -25,4 +25,4 @@ Decisions about joshua — what we chose, the context, and the consequences we a
 | [0002](0002-differences-from-rust.md) | What is different from Rust 0.2.0, a list that grows |
 | [0003](0003-one-error-limit.md) | One error limit for every function |
 | [0004](0004-joshua-beside-kiran.md) | joshua decides and remembers, kiran shows |
-| [0005](0005-json-straight-from-its-text.md) | JSON is read straight from its text, and not by a tree (proposed) |
+| [0005](0005-bayan-reads-and-writes-json.md) | bayan reads and writes joshua's JSON, and nobody goes around a dependency unasked |

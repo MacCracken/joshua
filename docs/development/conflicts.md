@@ -113,5 +113,5 @@ Until they are, the port does what 0.2.0 does.
 
 | # | Case | Rust 0.2.0 | Proposed |
 |---|---|---|---|
-| **C21** | Something with a place that is no number, or infinite, is saved | It is saved as `null`, without a word. Loading it then fails: "invalid type: null, expected f64" | Saving it is an error that says so. *Costs*: a game that saves such a thing gets the error earlier, and no file |
+| **C21** | Something with a place that is no number, or infinite, is saved | It is saved as `null`, without a word. Loading it then fails: "invalid type: null, expected f64". bayan writes `null` as well, as serde_json does | Saving it is an error that says so. *Costs*: a game that saves such a thing gets the error earlier, and no file |
 | **C22** | A saved generator whose `inc` is even, which none that joshua has made can be. PCG needs an odd one: with an even one the draws repeat much sooner | It is loaded, and gives bad numbers | It is refused: "`inc` has to be odd". *Costs*: a file that was changed by hand, or is broken, doesn't load any more |

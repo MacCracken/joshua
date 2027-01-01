@@ -33,7 +33,7 @@
 - **Everything ports.** An item leaves 1.0.0 only for a written reason.
 - **Three targets at every milestone**, with the same bits: x86_64 ELF, x86_64 PE (wine), aarch64 (qemu).
 - **Range edges are swept inside each milestone**, not in an audit afterwards.
-- **A gap in a dependency** gets a local stand-in marked `UPSTREAM(Kn)` and a row in §7.
+- **A gap in a dependency** gets an issue in its repository and a row in §7. Nobody goes around it without talking to the maintainer first ([0005](../adr/0005-bayan-reads-and-writes-json.md)).
 - **Performance is measured, not gated.**
 - **The maintainer does all git**, moves the pin of cyrius, and decides when `VERSION` changes.
 
@@ -97,7 +97,7 @@ uuid, serde, toml, tracing, chrono and tokio go away. What takes their place is 
 | Feature flags, and fields of `Npc` that exist only with one | Bundles (§4). The core calls feelings, creatures and the guard through handlers that they register, so that it needs none of them |
 | `EngineBridge`, `PhysicsBridge`, `kiran::System` | `dyn` traits; `kiran_scheduler_add` |
 | `Result<T, JoshuaError>` with 10 variants | `Result` with a joshua error code, and a text that names what is wrong |
-| serde derives on 86 types | a writer and a strict reader of our own, without a tree ([0005](../adr/0005-json-straight-from-its-text.md)). What the compiler generates can't write IDs and free JSON in serde's shape, and reads a missing action as a walk to (0, 0, 0) ([P5](probes.md#p5--json)) |
+| serde derives on 86 types | bayan reads and writes, and joshua checks the fields of its types ([0005](../adr/0005-bayan-reads-and-writes-json.md)). What the compiler generates can't write IDs and free JSON in serde's shape, and reads a missing action as a walk to (0, 0, 0) ([P5](probes.md#p5--json)) |
 | `toml` | bayan reads TOML and CYML. It doesn't write them, so `to_toml` is ours |
 | `Uuid::new_v4`, seeded UUIDs | ours: 16 bytes, their text, and the same seeded ones |
 | tokio, for scripts, models and the network | threads; the clients of hoosh, majra and kavach block |
@@ -178,7 +178,7 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
       the sibling ports. Every file is the same as before.
 - [x] **0.2 Scaffold** (2027-01-01). `cyrius.cyml`; the [gates](../../scripts/gates.sh) and CI for three targets, and a script that plants faults in them;
       `CLAUDE.md` for Cyrius; the decisions [0001](../adr/0001-port-to-cyrius.md) to [0004](../adr/0004-joshua-beside-kiran.md).
-- [x] **0.3 Probes** (2027-01-01), answered in [`probes.md`](probes.md). Three things change: joshua reads and writes JSON itself, `contact.rs` doesn't port, and scripts can be limited in steps, which phase 8.1 decides.
+- [x] **0.3 Probes** (2027-01-01), answered in [`probes.md`](probes.md). Three things change: joshua checks the fields of its JSON itself, on bayan's tree, `contact.rs` doesn't port, and scripts can be limited in steps, which phase 8.1 decides.
 - [x] **0.4 Oracle and ledger** (2027-01-01). The [oracle](../guides/oracle.md) has 29 references by two methods, MPFR and exact fractions. The [ledger](ledger.md) has the
       347 tests, 542 public items and 18 benchmarks that 1.0.0 ports, each with its phase, and the source of every number.
 - [x] **0.5 Sweep for conflicts** (2027-01-01). The [register](conflicts.md) has C1 to C20. The maintainer decided the eleven rows that change what a game does, and the oracle knows their answers.
@@ -187,8 +187,8 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 
 - [x] **1.1 Errors, IDs, random numbers, logging, settings** (2027-01-01). The first code of joshua, in `src/`, and the first bundle, `dist/joshua.cyr`, which a program in a
       project of its own uses on every target. `tests/answers.cyr` puts the port before the oracle from here on. *C3, C4, C6, C13*
-- [x] **1.2 JSON** (2027-01-01): a writer, and a strict reader that says in which line and column a text is wrong ([P5](probes.md#p5--json)). It builds no tree, other than planned
-      ([0005](../adr/0005-json-straight-from-its-text.md)). JSON of a game's own is kept as a text in one form. IDs and random numbers are saved and loaded. *C21 and C22 were found, and are open.*
+- [x] **1.2 JSON** (2027-01-01): bayan reads and writes it, and joshua holds each field to being there, once, and of its kind ([0005](../adr/0005-bayan-reads-and-writes-json.md)). IDs and random
+      numbers are saved and loaded. *C21 and C22 were found, and are open.*
 
 ### M2 — World (360 lines, 28 tests)
 
@@ -278,8 +278,11 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K6 | impetus | A public call for the contacts of a step. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-where-do-two-bodies-touch.md) | nothing: joshua reads the internal list, as kiran does |
 | K7 | impetus | A hull lies 32 mm deep in the floor, and a box of the same size 10. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-a-hull-lies-deeper-than-a-box.md) | nothing |
 | K8 | ganita | Public names for its steps with two and three f64s. `src/rng.cyr` calls them by their private ones, `_gcr_two_prod`, `_gcr_ln_core` and three others, which a release may rename. The build would then fail. kiran has the same row (its L17). Not filed: ganita is part of the stdlib | nothing |
+| K9 | bayan | The position of every value in the JSON tree, and not of numbers alone. Filed in bayan's `docs/development/issues/`, `2027-01-01-json-tree-keeps-a-position-for-numbers-only.md` | nothing: an error names the field, and no line |
 
-K1 to K3, K6 and K7 were filed in their repositories on 2027-01-01. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
+**K6 and K8 need a conversation with the maintainer**: both go around a library ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
+
+K1 to K3, K6, K7 and K9 were filed in their repositories on 2027-01-01. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
 there, so neither needs an issue.
 
 ---

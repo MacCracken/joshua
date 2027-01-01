@@ -1,0 +1,123 @@
+# json.cyr — joshua's types as JSON. bayan reads and writes it (`bayan_json_v_*`). What is here is what serde's derive
+# did in 0.2.0: every field of a type is there, once, and of its kind, or the text is refused. Names that the type
+# doesn't have are passed over.
+#
+#     var d: JoshuaJson;
+#     _joshua_json_begin(&d, JOSHUA_ERR_REPLAY, err)?;
+#     var t, v = _joshua_json_parse(&d, text);             # bayan's tree, in memory of its own
+#     if (t == Ok) { t, v = _joshua_json_need_whole(&d, v, "tick"); }
+#     _joshua_json_end(&d);
+
+# A document: the allocator that its tree lives in, and how to fail.
+struct JoshuaJson { tree; code; err: *JoshuaError; }
+
+# How many objects and lists can be in each other, as in serde_json.
+const _JOSHUA_JSON_DEEP = 127;
+
+# Begins a document that is read or built. What is wrong with it is an error with `code`.
+#must_use
+fn _joshua_json_begin(d: *JoshuaJson, code, err: *JoshuaError): Result {
+    d.code = code;
+    d.err = err;
+    d.tree = arena_allocator_growable(4096);
+    if (d.tree == 0) { return _joshua_json_no_memory(d); }
+    return Ok(0);
+}
+
+# Gives the tree back.
+fn _joshua_json_end(d: *JoshuaJson): i64 { return arena_free(allocator_state(d.tree)); }
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_json_no_memory(d: *JoshuaJson): Result {
+    return joshua_fail(d.err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for a JSON text");
+}
+
+# ── reading ────────────────────
+
+# Has bayan read a text: `Ok` with its value. A name that stands twice and a number past the largest f64 are kept, so
+# that they are refused where joshua reads them, and passed over elsewhere, as serde does it.
+#must_use
+fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
+    var state = alloc_via(d.tree, bayan_json_parse_state_size());
+    if (state == 0) { return _joshua_json_no_memory(d); }
+    var v = bayan_json_v_parse_opts_a(d.tree, state, str_data(text), str_len(text),
+      JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE, _JOSHUA_JSON_DEEP);
+    if (v != 0) { return Ok(v); }
+    if (d.err != 0) {
+        var at = bayan_json_state_error_pos(state);
+        var line = 1;
+        var column = 1;                                    # both count from 1, and a column is a character
+        for (var i = 0; i < at && i < str_len(text); i += 1) {
+            var c = load8(str_data(text) + i);
+            column = column + ((c & 0xC0) != 0x80);
+            if (c == 10) {
+                line = line + 1;
+                column = 1;
+            }
+        }
+        var t: JoshuaText;
+        _joshua_error_begin(d.err, d.code, &t);
+        _joshua_text_cstr(&t, "line ");
+        _joshua_text_int(&t, line);
+        _joshua_text_cstr(&t, ", column ");
+        _joshua_text_int(&t, column);
+        _joshua_text_cstr(&t, ": ");
+        _joshua_text_cstr(&t, bayan_json_state_error(state));
+    }
+    return Err(d.code);
+}
+
+# Fails over the field `key`, or the value itself with 0: "`tick` is missing", "this has to be a text".
+#must_use
+fn _joshua_json_wrong(d: *JoshuaJson, key: cstring, what: cstring): Result {
+    if (d.err != 0) {
+        var t: JoshuaText;
+        _joshua_error_begin(d.err, d.code, &t);
+        if (key == 0) { _joshua_text_cstr(&t, "this "); } else {
+            _joshua_text_cstr(&t, "`");
+            _joshua_text_cstr(&t, key);
+            _joshua_text_cstr(&t, "` ");
+        }
+        _joshua_text_cstr(&t, what);
+    }
+    return Err(d.code);
+}
+
+# The value of a field that has to be there, once.
+#must_use
+fn _joshua_json_need(d: *JoshuaJson, v, key: cstring): Result {
+    if (bayan_json_v_is_obj(v) == false) { return _joshua_json_wrong(d, 0, "has to be an object"); }
+    var many = bayan_json_v_obj_count_by_cstr(v, key);
+    if (many == 0) { return _joshua_json_wrong(d, key, "is missing"); }
+    if (many > 1) { return _joshua_json_wrong(d, key, "is there twice"); }
+    return Ok(bayan_json_v_obj_get_by_cstr(v, key));
+}
+
+# The whole number of a field, from 0 to 2^64 - 1.
+#must_use
+fn _joshua_json_need_whole(d: *JoshuaJson, v, key: cstring): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_uint(x) == true || (bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0)) {
+        return Ok(bayan_json_v_uint(x));
+    }
+    return _joshua_json_wrong(d, key, "has to be a whole number from 0 to 18446744073709551615");
+}
+
+# ── writing ────────────────────
+
+# Puts a value into an object, and returns the object. 0 when there was no memory for one of the two, or for this.
+fn _joshua_json_put(d: *JoshuaJson, into, key: cstring, v): i64 {
+    if (into == 0 || v == 0) { return 0; }
+    if (bayan_json_v_obj_set_a(d.tree, into, str_from_a(d.tree, key), v) != 0) { return 0; }
+    return into;
+}
+
+# Has bayan write a value: `Ok` with a Str in the memory of `al`. `Err` for 0.
+#must_use
+fn _joshua_json_build(d: *JoshuaJson, v, al): Result {
+    var text = 0;
+    if (v != 0) { text = bayan_json_v_build_a(al, v); }
+    if (text == 0) { return _joshua_json_no_memory(d); }
+    return Ok(text);
+}

@@ -69,7 +69,7 @@ fn joshua_npc_id_text(id: *JoshuaNpcId, out): cstring { return _joshua_uuid_text
 
 # ── JSON ────────────────────
 
-# An ID as JSON, a new Str from `al`: its text in quotes. Whoever has it gives it back with `free_via(al, text)`.
+# An ID as JSON: its text in quotes. `Ok` with a Str in the memory of `al`.
 # rust src/world.rs: EntityId::json
 #must_use
 fn joshua_entity_id_to_json(id: *JoshuaEntityId, al, err: *JoshuaError): Result {
@@ -166,39 +166,47 @@ fn _joshua_uuid_text(high, low, out): cstring {
 # See joshua_entity_id_to_json.
 #must_use
 fn _joshua_uuid_to_json(id, al, err: *JoshuaError): Result {
-    var w: JoshuaJsonOut;
-    _joshua_json_begin(&w, al);
-    _joshua_uuid_write(&w, id);
-    return _joshua_json_done(&w, err);
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, text = _joshua_json_build(&d, _joshua_uuid_value(&d, id), al);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(text); }
+    return Ok(text);
 }
 
 # See joshua_entity_id_from_json.
 #must_use
 fn _joshua_uuid_from_json(id, text: Str, err: *JoshuaError): Result {
-    var j: JoshuaJsonIn;
-    var was: i64[2];
-    _joshua_json_read(&j, str_data(text), str_len(text), JOSHUA_ERR_INVALID_PARAMETER, err);
-    _joshua_uuid_read(&j, &was)?;
-    _joshua_json_end(&j)?;
-    memcpy(id, &was, 16);
+    var d: JoshuaJson;
+    var read: i64[2];
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_uuid_read(&d, v, 0, &read); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    memcpy(id, &read, 16);
     return Ok(0);
 }
 
-# Writes the two words at `id` as a value: the text of the UUID.
-fn _joshua_uuid_write(w: *JoshuaJsonOut, id): i64 {
-    var b: u8[JOSHUA_ID_TEXT];
-    _joshua_uuid_text(load64(id), load64(id + 8), &b);
-    return _joshua_json_text(w, &b, JOSHUA_ID_TEXT - 1);
+# The two words at `id` as bayan's value: the text of the UUID. 0 without memory.
+fn _joshua_uuid_value(d: *JoshuaJson, id): i64 {
+    var text = alloc_via(d.tree, JOSHUA_ID_TEXT);
+    if (text == 0) { return 0; }
+    _joshua_uuid_text(load64(id), load64(id + 8), text);
+    var s = str_new_a(d.tree, text, JOSHUA_ID_TEXT - 1);
+    if (s == 0) { return 0; }
+    return bayan_json_v_str_new_a(d.tree, s);
 }
 
-# Reads one into the two words at `id`.
+# Reads one from bayan's value, which is that of the field `key` or the document itself with 0, into the two words at
+# `id`.
 #must_use
-fn _joshua_uuid_read(j: *JoshuaJsonIn, id): Result {
-    var b: u8[48];
-    _joshua_json_peek(j);
-    var from = j.at;
-    var n = _joshua_json_need_text(j, &b, 48)?;
-    if (_joshua_uuid_parse(&b, n, id) == 0) { return _joshua_json_wrong(j, from, "has to be a UUID"); }
+fn _joshua_uuid_read(d: *JoshuaJson, v, key: cstring, id): Result {
+    if (bayan_json_v_is_str(v) == false) { return _joshua_json_wrong(d, key, "has to be a text"); }
+    var text: Str = bayan_json_v_str(v);
+    if (_joshua_uuid_parse(str_data(text), str_len(text), id) == 0) {
+        return _joshua_json_wrong(d, key, "has to be a UUID");
+    }
     return Ok(0);
 }
 
@@ -233,4 +241,13 @@ fn _joshua_uuid_parse(p, n, id): i64 {
     }
     memcpy(id, &half, 16);
     return 1;
+}
+
+# What the hexadecimal digit `c` stands for, in any case, or -1.
+#must_use
+fn _joshua_hex(c): i64 {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    c = (c | 32) - 87;
+    if (c < 10 || c > 15) { return -1; }
+    return c;
 }

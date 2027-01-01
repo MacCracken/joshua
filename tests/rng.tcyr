@@ -76,7 +76,7 @@ fn test_json() {
     assert(t == Err && v == JOSHUA_ERR_INVALID_PARAMETER, "what stands behind it is refused");
     assert(back.state == was && back.inc == 7, "and the generator stays as it is");
     t, v = joshua_rng_from_json(&back, str_from("{\"state\":1}"), &err);
-    assert_streq(joshua_error_text(&err), "invalid parameter: line 1, column 11: `inc` is missing", "half of it, too");
+    assert_streq(joshua_error_text(&err), "invalid parameter: `inc` is missing", "half of it, too");
     return 0;
 }
 

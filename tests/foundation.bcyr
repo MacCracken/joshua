@@ -76,13 +76,7 @@ fn id_loaded() {
     var t, v = joshua_entity_id_from_json(&i, id_text, 0);
     return t;
 }
-# See draw.
-fn payload() {
-    var said = "{\"z\": -1, \"x\": 1.5, \"jump\": true}";
-    var t, v = _joshua_json_free(said, strlen(said), fresh(), JOSHUA_ERR_REPLAY, 0);
-    return v;
-}
-# Memory that is used again for each text, which takes one block or two.
+# Memory that is used again for each text.
 fn fresh() {
     reset_via(arena);
     return arena;
@@ -120,7 +114,6 @@ fn main() {
     measure("json/a generator is saved", &saved, 1000);
     measure("json/a generator is loaded", &loaded, 1000);
     measure("json/an ID is loaded", &id_loaded, 1000);
-    measure("json/a payload", &payload, 1000);
     return 0;
 }
 

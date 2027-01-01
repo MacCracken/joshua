@@ -1,163 +1,62 @@
-# json.fcyr — JSON comes from files, players and scripts. Texts that are right or nearly so are passed over, brought
-# into their one form and read as a generator. All three ways agree, nobody reads past the end, and no memory is lost,
-# also when there is not enough of it.
+# json.fcyr — JSON comes from files and from other people. Texts that are nearly right are read as a generator and as an
+# ID: what is taken is written and read as the same again, and what is refused changes nothing.
 
-const CASES = 120000;
-const MOST = 400;
+const CASES = 40000;
 
 var r = 0;
-var counted = 0;
-var out = 0;                                               # the blocks that nobody has given back yet
-var left = -1;                                             # how many more there are, or -1 for any number
-
-# Gives a block, or 0 when `left` is used up.
-fn count_alloc(state, size) {
-    if (left == 0) { return 0; }
-    if (left > 0) { left = left - 1; }
-    out = out + 1;
-    return alloc(size);
-}
-# Takes one back.
-fn count_free(state, p) {
-    out = out - 1;
-    return 0;
-}
-# Nobody asks for these two.
-fn count_realloc(state, p, was, size) { return 0; }
-# See count_realloc.
-fn count_reset(state) { return 0; }
+var al = 0;
 
 # A whole number from 0 to below n.
 fn below(n): i64 { return joshua_rng_u32(r) % n; }
 
-# A piece of JSON, which is right only among the right others.
-fn piece(k): cstring {
-    match k {
-        0 => { return "{"; }
-        1 => { return "}"; }
-        2 => { return "["; }
-        3 => { return "]"; }
-        4 => { return ","; }
-        5 => { return ":"; }
-        6 => { return "\"state\":"; }
-        7 => { return "\"inc\":"; }
-        8 => { return "18446744073709551615"; }
-        9 => { return "-1.5e3"; }
-        10 => { return "\"\\ud834\\udd1e\""; }
-        11 => { return "\"ä\\n\""; }
-        12 => { return "null"; }
-        13 => { return " "; }
-        _ => { return "7"; }
-    }
-    return "";
+# A text of `n` bytes in a block of its own, so that a byte too far is seen, with some of them changed.
+fn nearly(p, n): Str {
+    var q = alloc_via(al, n);
+    memcpy(q, p, n);
+    for (var i = below(4); i > 0; i = i - 1) { store8(q + below(n), below(256)); }
+    if (below(8) == 0) { n = below(n); }
+    return str_new_a(al, q, n);
 }
 
-# Writes a value to p, which has room, and returns its end.
-fn value(p, deep): i64 {
-    var kind = below(7);
-    if (deep == 0) { kind = kind % 4; }
-    if (kind < 4) { return word(p, piece(8 + below(5))); }
-    var many = below(4);
-    store8(p, 91 + 32 * (kind > 4));
-    p = p + 1;
-    for (var i = 0; i < many; i += 1) {
-        if (i > 0) { p = word(p, ","); }
-        if (kind > 4) { p = word(word(p, piece(10 + below(2))), ":"); }
-        p = value(p, deep - 1);
-    }
-    store8(p, 93 + 32 * (kind > 4));
-    return p + 1;
-}
-# Writes a word to p, and returns its end.
-fn word(p, s: cstring): i64 {
-    memcpy(p, s, strlen(s));
-    return p + strlen(s);
-}
-
-# Whether a character that is cut off is none. What comes behind it in memory could be the rest of one.
-fn cut(s: cstring): i64 {
-    var n = strlen(s);
-    var right = _joshua_utf8(s, s + n) == n;
-    for (var k = 1; k < n; k += 1) {
-        var p = alloc(8) + 8 - k;                          # at the end of its block
-        memcpy(p, s, k);
-        right = right && _joshua_utf8(p, p + k) == 0;
-    }
-    return right;
-}
-
-# What is wrong with how one text is treated, or 0.
+# Whether one generator and one ID are treated as they should be.
 fn one(): i64 {
-    var b: u8[4000];
-    var p: i64 = &b;
-    var kind = below(3);
-    if (kind == 0) { p = value(p, 3); }
-    if (kind == 1) { p = word(value(word(value(word(p, "{\"state\":"), 0), ",\"inc\":"), 0), "}"); }
-    if (kind == 2) {
-        for (var i = below(12); i > 0; i = i - 1) { p = word(p, piece(below(15))); }
+    reset_via(al);
+    var g: JoshuaRng;
+    joshua_rng_init(&g, joshua_rng_u32(r), joshua_rng_u32(r));
+    var t, v = joshua_rng_to_json(&g, al, 0);
+    if (t == Err) { return 0; }
+    var text: Str = v;
+    var back = JoshuaRng { 8, 9 };
+    t, v = joshua_rng_from_json(&back, nearly(str_data(text), str_len(text)), 0);
+    if (t == Err && (back.state != 8 || back.inc != 9)) { return 0; }
+    if (t == Ok) {
+        var again: JoshuaRng;
+        t, v = joshua_rng_to_json(&back, al, 0);
+        if (t == Ok) { t, v = joshua_rng_from_json(&again, v, 0); }
+        if (t == Err || again.state != back.state || again.inc != back.inc) { return 0; }
     }
-    var n = p - &b;
-    if (n > MOST) { n = MOST; }
-    for (var i = below(3); i > 0 && n > 0; i = i - 1) { b[below(n)] = below(256); }
-    if (below(4) == 0) { n = below(n + 1); }
-    var text = alloc(n);                                   # in a block of its own, so that a byte too far is seen
-    memcpy(text, &b, n);
-
-    var j: JoshuaJsonIn;
-    var err: JoshuaError;
-    _joshua_json_read(&j, text, n, JOSHUA_ERR_REPLAY, &err);
-    var t, v = _joshua_json_skip(&j);
-    if (t == Ok) { t, v = _joshua_json_end(&j); }
-    if (j.at > n + 6) { return 1; }                        # an escape that is cut off ends behind the end
-    var u, form = _joshua_json_free(text, n, counted, JOSHUA_ERR_REPLAY, 0);
-    if (t != u) { return 2; }
-    if (u == Ok) {
-        var s: Str = form;
-        var x, again = _joshua_json_free(str_data(s), str_len(s), counted, JOSHUA_ERR_REPLAY, 0);
-        if (x == Err) { return 3; }
-        if (str_eq(s, again) == 0) { return 4; }
-        free_via(counted, again);
-        free_via(counted, form);
-    }
-    if (out != 0) { return 5; }
-    left = below(6);
-    u, form = _joshua_json_free(text, n, counted, JOSHUA_ERR_REPLAY, 0);
-    left = -1;
-    if (u == Ok) { free_via(counted, form); }
-    if (u == Ok && t == Err) { return 6; }
-    if (out != 0) { return 7; }
-
-    var g = JoshuaRng { 3, 5 };
-    var whole = Str { text, n };
-    u, v = joshua_rng_from_json(&g, &whole, &err);
-    if (u == Err) { return 8 * (g.state != 3 || g.inc != 5); }
-    if (t == Err) { return 9; }
-    u, form = joshua_rng_to_json(&g, counted, &err);
-    var back = JoshuaRng { 0, 0 };
-    u, v = joshua_rng_from_json(&back, form, &err);
-    free_via(counted, form);
-    return 10 * (u == Err || back.state != g.state || back.inc != g.inc);
+    var id: JoshuaEntityId;
+    var other = JoshuaEntityId { 8, 9 };
+    joshua_entity_id_from_seed(&id, g.state, 0);
+    t, v = joshua_entity_id_to_json(&id, al, 0);
+    if (t == Err) { return 0; }
+    var name: Str = v;
+    t, v = joshua_entity_id_from_json(&other, nearly(str_data(name), str_len(name)), 0);
+    if (t == Err) { return other.high == 8 && other.low == 9; }
+    t, v = joshua_entity_id_to_json(&other, al, 0);
+    if (t == Ok) { t, v = joshua_entity_id_from_json(&id, v, 0); }
+    return t == Ok && joshua_entity_id_same(&id, &other) == 1;
 }
 
 # The harness.
 fn main() {
     alloc_init();
     r = alloc(sizeof(JoshuaRng));
-    counted = allocator_new(&count_alloc, &count_realloc, &count_free, &count_reset, 0);
+    al = arena_allocator_growable(4096);
     joshua_rng_init(r, 1983, 3);
-    var wrong = 0;
-    for (var i = 0; i < CASES; i += 1) {
-        var what = one();
-        if (what != 0) {
-            wrong = wrong + 1;
-            if (wrong < 10) {
-                fmt_int(what);
-                println(" is wrong");
-            }
-        }
-    }
-    assert_eq(wrong, 0, "texts of any kind");
-    assert(cut("ä") == 1 && cut("…") == 1 && cut("𝄞") == 1, "characters that are cut off");
+    var right = 0;
+    for (var i = 0; i < CASES; i += 1) { right = right + one(); }
+    assert_eq(right, CASES, "texts that are nearly right");
     return assert_summary();
 }
 
