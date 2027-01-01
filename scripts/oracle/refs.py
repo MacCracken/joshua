@@ -311,19 +311,20 @@ def _(*numbers):
 
 # ── feelings: src/npc.rs ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-@ref("feelings.grow", "npc.rs: Npc::tick", "siw", "d")
+# What Npc::tick does to feelings. The core is ported without them, and `joshua-feelings` has them in phase 6.1.
+@ref("feelings.grow", "npc.rs: Npc::mood", "siw", "d")
 def _(strength, rate, scale):
     """How much a feeling grows in a tick when somebody is in sight. The strength is that of a tick at 60 Hz, and it grows by time (C14)."""
     return [strength * 60 * scale / rate]
 
 
-@ref("feelings.threat", "npc.rs: Npc::tick", "dwsiw", "d")
+@ref("feelings.threat", "npc.rs: Npc::mood", "dwsiw", "d")
 def _(distance, radius, strength, rate, scale):
     """The same for a threat: as strong as it is right here, and not at all at the edge of what is seen."""
     return [max(Q(0), 1 - distance / radius) * strength * 60 * scale / rate]
 
 
-@ref("feelings.fade", "npc.rs: Npc::tick, Npc::with_decay_half_life, Npc::with_tick_secs", "2dw2iw", "d")
+@ref("feelings.fade", "npc.rs: Npc::with_decay_half_life", "2dw2iw", "d")
 def _(mood, baseline, half_life, ticks, rate, scale):
     """A mood that goes back to its baseline, half of the way in each half-life. How the port gets there is decided in phase 6.1 (C11): bhava takes
     whole microseconds only."""

@@ -1,0 +1,99 @@
+# npc.bcyr — what NPCs cost: the benchmarks of 0.2.0, setting off, and being pushed in each tick.
+
+var w = 0;
+var n = 0;
+var sim = 0;
+var npcs = 0;
+var pushed = 0;
+
+# An NPC at (x, 0, z) in a world.
+fn made(world: *JoshuaWorld, x: f64, z: f64, s, radius: f64): *JoshuaNpc {
+    var t, e = joshua_entity_new("npc", JOSHUA_ENTITY_NPC, 0);
+    hvec3d_set(joshua_entity_position(e), x, 0.0, z);
+    t, e = joshua_world_spawn(world, e, 0);
+    var c = 0;
+    t, c = joshua_npc_config_new("npc", 0);
+    var config: *JoshuaNpcConfig = joshua_npc_config_of(c);
+    config.perception_radius = radius;
+    t, c = joshua_npc_new(config, joshua_entity_id(e), s, 0);
+    return joshua_npc_of(c);
+}
+
+# A script that walks from z to z + 20 and back.
+fn patrol(x: f64, z: f64) {
+    var t, s = joshua_reasoning_strategy_scripted(0);
+    for (var k = 0; k < 2; k += 1) {
+        var p: HVec3d;
+        hvec3d_set(&p, x, 0.0, z + 20.0 * f64_from(k));
+        var u, a = joshua_npc_action_move_to(&p, 0);
+        u, a = joshua_reasoning_strategy_add_action(s, a, 0);
+    }
+    return s;
+}
+
+# rust benches/benchmarks.rs: npc_tick
+fn one() {
+    var t, a = joshua_npc_tick(n, w, 1, 0);
+    return t;
+}
+# rust benches/benchmarks.rs: tick_100_npcs
+fn hundred() {
+    var t, v = joshua_simulation_tick_npcs(sim, npcs, 0);
+    t, v = joshua_simulation_step(sim, 0);
+    joshua_tick_result_free(v);
+    return t;
+}
+# The same when something else, such as physics, moves each of them a little in every tick: each sets off anew.
+fn pushing() {
+    pushed = pushed + 1;
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next_mut(joshua_simulation_world(sim), &at);
+    while (e != 0) {
+        e.position.y = f64_from(pushed & 1) / 1024.0;
+        e = joshua_world_next_mut(joshua_simulation_world(sim), &at);
+    }
+    return hundred();
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times, rounds) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    var t, v = joshua_world_new(0);
+    w = v;
+    t, v = joshua_reasoning_strategy_random(0);
+    n = made(w, 0.0, 0.0, v, 50.0);
+    for (var i = 0; i < 50; i += 1) {
+        t, v = joshua_entity_new("target", JOSHUA_ENTITY_PROP, 0);
+        hvec3d_set(joshua_entity_position(v), 2.0 * f64_from(i), 0.0, 0.0);
+        t, v = joshua_world_spawn(w, v, 0);
+    }
+    measure("npc_tick", &one, 200, 50);
+    joshua_npc_free(n);
+    joshua_world_free(w);
+    t, v = joshua_simulation_new(0, 0);
+    sim = v;
+    npcs = vec_with_capacity_a(fl_allocator(), 100);
+    for (var i = 0; i < 100; i += 1) {
+        var x: f64 = 5.0 * f64_from(i % 10);
+        var z: f64 = 5.0 * f64_from(i / 10);
+        vec_push_a(fl_allocator(), npcs, made(joshua_simulation_world(sim), x, z, patrol(x, z), 15.0));
+    }
+    t, v = joshua_simulation_start(sim, 0);
+    measure("npcs/100 set off", &hundred, 1, 1);
+    measure("tick_100_npcs", &hundred, 20, 40);
+    measure("npcs/100 that are pushed in each tick", &pushing, 1, 20);
+    for (var i = 0; i < 100; i += 1) { joshua_npc_free(vec_get(npcs, i)); }
+    joshua_simulation_free(sim);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

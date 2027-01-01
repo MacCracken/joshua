@@ -58,6 +58,13 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 41 | A recording is taken with an input of another tick than its frame, and with a rate or a scale that no simulation can have. A saved player may stand anywhere | They are refused | They contradict themselves | C27, C28 |
 | 42 | `ReplayRecorder::finish` takes the recorder, and a recording that can't be finished is lost with it | After an error the recorder still has everything. After success it is as new | A game that has forgotten its snapshot can still set it | phase 3.2 |
 | 43 | `FrameRecord::new` and `ReplayRecorder::record` take lists of inputs and events | `joshua_frame_record_add_input` and `joshua_frame_record_add_event` add them one by one | So it is plain who owns a list | phase 3.2 |
+| 44 | An NPC that walks is moved from the place where it was, by a rounded step | It is at the nearest f64 to the exact place, counted from where it set off. Whoever is moved by others, or gets another speed, sets off anew. A saved NPC has where that was, in `walk` | It arrives in the right tick, and doesn't drift | C1 |
+| 45 | `tried` ways are looked for again when the age of the NPC is a multiple of 60 | 60 ticks after the last try, which a saved NPC has in `tried_at` | So it is documented | C18 |
+| 46 | Triggers are seen. Who hears depends on who has moved already | Nobody sees a trigger. Everybody hears from where they were when the tick began | An invisible zone; the order of the list doesn't matter | C15, C16 |
+| 47 | The last one who goes out of sight leaves no memory; a rule that holds on begins anew in every tick | "Saw: nothing"; once, until something else comes in between | The documentation says so | C29, C30, C31 |
+| 48 | `NpcMemory::iter` and `recent` give iterators and lists, `perceive` the entities with their names | `joshua_npc_memory_entry` and `_recent` give one by its number. `joshua_npc_perceive` gives copies, which the caller gives back | Cyrius has no iterators and no destructors | phase 4.1 |
+| 49 | The way around obstacles is found by a closure | By a function with a `ctx` of its own, which adds places with `joshua_route_add` | Cyrius functions have no surroundings of their own | phase 4.1 |
+| 50 | `priority` and `speed` may be missing in JSON | Every field has to be there. Scenes, which people write, may leave them out (4.2) | A field that is missing in a saved file is a mistake | phase 4.1 |
 
 ## Consequences
 

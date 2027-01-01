@@ -45,6 +45,7 @@
 | **D2** | **A limit of cyrius 6.7.24 is not a limit of joshua.** It may be gone in a later version. Limits are written down with the version they were measured on and measured again when the pin moves. None removes a feature or decides how bundles are split. The limit on source size is known and will be repaired. | 2027-01-01 |
 | **D15** | **Random numbers come from tyche.** joshua's own generator went in 3.1, before simulations were saved for the first time: the maintainer had tyche and garjan repaired first (K14, K15). tyche's normal numbers take the place of joshua's. The same seed then gives another run than in 0.2.0, which no promise stands against (D12). | 2027-01-01 |
 | **D16** | **joshua's core stands on abaco as well as on hisab.** Where somebody stands exactly at the edge of a radius, which counts as the decimal that is written, no f64 tells whether they are within it. abaco's exact evaluator does, by its public call. Walking, cells and the clock can use it, too. | 2027-01-01 |
+| **D17** | **A file that says something joshua never writes is refused**, with an error that says what. That holds for every type that is saved, and each case goes into the register without a question. The maintainer had decided so three times (C24, C27, C28). | 2027-01-01 |
 
 ### 0.3 Accepted by the maintainer, 2027-01-01 ("Accept all")
 
@@ -209,7 +210,8 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 *Done when* the example in `lib.rs` runs: a scene is loaded, a guard walks to where they were sent, and the run is the same each time. From here on
 joshua can be used without a window.
 
-- [ ] **4.1** NPCs: perception, memory, strategies, walking, hearing. *C1, C12, C15, C16, C18*
+- [x] **4.1 NPCs** (2027-01-01): what they see, remember and decide, how they walk and hear, and the tick of all of them. After each tick an NPC is at the f64 nearest to the exact place, and one that is
+      saved on the way goes on in the same bits. *C1, C12, C15, C16, C18, C29, C30, C31, D17*
 - [ ] **4.2** Scenes in TOML and CYML, templates, `load_scene`.
 
 ### M5 — Editor (530 lines, 20 tests)
@@ -280,7 +282,7 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K5 | drishti, tarang | drishti 1.0.0, then the port of tarang | video, after v1 (D1) |
 | K6 | impetus | A public call for the contacts of a step. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-where-do-two-bodies-touch.md) | nothing: joshua reads the internal list, as kiran does |
 | K7 | impetus | A hull lies 32 mm deep in the floor, and a box of the same size 10. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-a-hull-lies-deeper-than-a-box.md) | nothing |
-| K8 | ganita | Public names for its steps with two and three f64s. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. **joshua calls none of them any more** (3.1): products are exact by the stdlib's public `f64_fma`, and normal numbers are tyche's. The request stays useful for kiran | nothing |
+| K8 | ganita | Public names for its steps with two and three f64s. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. **joshua calls none of them any more** (3.1): products are exact by the stdlib's public `f64_fma`, and normal numbers are tyche's. The request stays useful for kiran, and for NPCs that something pushes in every tick (4.1): each of them asks abaco anew, some 40 to 80 µs, which steps with pairs of f64s would do in one | nothing |
 | K9 | bayan | The position of every value in the JSON tree, and not of numbers alone. Filed in bayan's `docs/development/issues/`, `2027-01-01-json-tree-keeps-a-position-for-numbers-only.md` | nothing: an error names the field, and no line |
 | K10 | hisab | PCG32 with a stream, in memory of the caller's. Filed: `2027-01-01-pcg32-has-one-stream.md`. joshua doesn't need it any more (D15); the maintainer keeps the request for hisab to review | nothing |
 | K11 | bhava | `apply_decay` loses what is below a microsecond at every call. Filed: `2027-01-01-decay-loses-what-is-below-a-microsecond.md` | nothing: joshua hands it whole microseconds |

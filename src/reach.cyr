@@ -62,10 +62,9 @@ fn _joshua_within(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
 fn _joshua_within_closely(p: *HVec3d, q: *HVec3d, square: f64, r: *JoshuaReach): i64 {
     var radius: f64 = r.radius;
     if (radius >= 0.0) {} else { return 0; }               # nor is a NaN
-    # Places in steps of 1/1024 up to 16,384, as on a grid: nothing in `square` was rounded.
-    if (r.inside > 0.0 && _joshua_is_short(p.x) && _joshua_is_short(p.y) && _joshua_is_short(p.z)
-      && _joshua_is_short(q.x) && _joshua_is_short(q.y) && _joshua_is_short(q.z) && _joshua_is_short(radius)) {
-        return square <= r.square;
+    if (r.inside > 0.0 && _joshua_is_short(radius) == 1) {
+        var over = _joshua_over(p, q, radius);
+        if (over != 2) { return over <= 0; }
     }
     var far: f64 = hvec3d_distance(p, q);
     if (far != radius) { return far < radius; }
@@ -73,12 +72,54 @@ fn _joshua_within_closely(p: *HVec3d, q: *HVec3d, square: f64, r: *JoshuaReach):
     return _joshua_within_exactly(p, q, radius);
 }
 
-# Whether a number is a multiple of 1/1024 below 16,384. Its square is an f64, too, and so is the sum of three squares
-# of differences. It has at most 15 digits, so the decimal that it stands for as a setting is the number itself.
+# Whether a number is a multiple of 1/1024 below 16,384. It has at most 15 digits, so the decimal that it stands for as
+# a setting is the number itself, and its square is an f64, too.
 #must_use
 fn _joshua_is_short(x: f64): i64 {
     x = f64_abs(x) * 1024.0;
     return x < 16777216.0 && f64_floor(x) == x;
+}
+
+# What the f64 `d` is off by from a - b.
+#must_use
+fn _joshua_difference_off(a: f64, b: f64, d: f64): f64 {
+    var c: f64 = d - a;
+    return (a - (d - c)) - (b + c);
+}
+
+# Whether the distance, which is close to a short radius above 0, is above it, 1; below it, -1; or exactly that, 0. 2
+# when this can't tell. It sums up the squares of what lies between them on each axis and takes the radius' away, and
+# beside that all that is rounded on the way.
+#must_use
+fn _joshua_over(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
+    var a: *f64 = p;
+    var b: *f64 = q;
+    var sum: f64 = 0.0;
+    var rest: f64 = 0.0;
+    var exact = 1;
+    for (var k = 0; k < 3; k += 1) {
+        var d: f64 = a[k] - b[k];
+        var c: f64 = 0.0;
+        var off: f64 = _joshua_difference_off(a[k], b[k], d);
+        var h: f64 = d * d;
+        var low: f64 = f64_fma(d, d, -h) + 2.0 * d * off;  # what its square is
+        var next: f64 = sum + h;
+        c = next - sum;
+        var lost: f64 = (sum - (next - c)) + (h - c);      # and what the sum is
+        sum = next;
+        rest = rest + (low + lost);
+        exact = exact && off == 0.0 && low == 0.0 && lost == 0.0;
+    }
+    var square: f64 = radius * radius;
+    var over: f64 = sum - square;                          # exact, for the two are close to each other
+    if (exact == 1) { return (over > 0.0) - (over < 0.0); }
+    over = over + rest;
+    # What is rounded in `rest`, and the squares of `off`, are together below 2^-100 of the square.
+    var open: f64 = 0x39C0000000000000;                    # 2^-99
+    open = open * square;
+    if (over > open) { return 1; }
+    if (over < -open) { return -1; }
+    return 2;
 }
 
 # The same question for abaco, in which a variable is the f64 that it holds, and a number the decimal that is written.

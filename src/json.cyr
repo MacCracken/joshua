@@ -170,7 +170,12 @@ fn _joshua_json_need_list(d: *JoshuaJson, v, key: cstring): Result {
 # The three numbers of a field, such as a place, each the f64 nearest to what is written.
 #must_use
 fn _joshua_json_need_three(d: *JoshuaJson, v, key: cstring, out: *f64): Result {
-    var x = _joshua_json_need(d, v, key)?;
+    return _joshua_json_three_of(d, _joshua_json_need(d, v, key)?, key, out);
+}
+
+# The same of a value, which is that of the field `key`, or stands in a list with 0.
+#must_use
+fn _joshua_json_three_of(d: *JoshuaJson, x, key: cstring, out: *f64): Result {
     if (bayan_json_v_is_arr(x) == false || bayan_json_v_arr_len(x) != 3) {
         return _joshua_json_wrong(d, key, "has to be a list of 3 numbers");
     }

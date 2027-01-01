@@ -1,0 +1,629 @@
+# acting.tcyr — NPCs in a running simulation: they walk, turn, speak and hear, find no way, and go on in the same bits
+# after they were saved. An NPC by itself is in npc.tcyr, and that they are where they should be is for the oracle to
+# say (scripts/oracle/sweep.py, npc.walk).
+
+var err = 0;                                               # a JoshuaError
+var sim = 0;                                               # a simulation of 10 ticks a second
+var npcs = 0;                                              # a vec of NPCs that walk a unit in each tick
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# A new game without anybody.
+fn begin(): i64 {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = 10;
+    var t, v = joshua_simulation_new(&c, err);
+    sim = must(t, v);
+    t, v = joshua_simulation_start(sim, err);
+    must(t, v);
+    npcs = vec_with_capacity_a(fl_allocator(), 0);
+    return 0;
+}
+
+# The game is over.
+fn end(): i64 {
+    for (var i = 0; i < vec_len(npcs); i += 1) { joshua_npc_free(vec_get(npcs, i)); }
+    vec_free_a(fl_allocator(), npcs);
+    return joshua_simulation_free(sim);
+}
+
+# The i-th NPC.
+fn npc(i): *JoshuaNpc { return joshua_npc_of(vec_get(npcs, i)); }
+
+# Its entity.
+fn body(i): *JoshuaEntity {
+    return joshua_world_get(joshua_simulation_world(sim), joshua_npc_entity_id(npc(i)));
+}
+
+# A strategy of a kind.
+fn strategy(kind): *JoshuaReasoningStrategy {
+    var t, s = _joshua_reasoning_strategy_make(kind, 0, err);
+    return joshua_reasoning_strategy_of(must(t, s));
+}
+
+# An NPC at (x, 0, z). Returns its place in the list.
+fn add(name: Str, x: f64, z: f64, s: *JoshuaReasoningStrategy): i64 {
+    var t, e = joshua_entity_new(name, JOSHUA_ENTITY_NPC, err);
+    hvec3d_set(joshua_entity_position(must(t, e)), x, 0.0, z);
+    t, e = joshua_world_spawn(joshua_simulation_world(sim), e, err);
+    var c = 0;
+    t, c = joshua_npc_config_new(name, err);
+    t, c = joshua_npc_new(joshua_npc_config_of(must(t, c)), joshua_entity_id(e), s, err);
+    vec_push_a(fl_allocator(), npcs, must(t, c));
+    npc(vec_len(npcs) - 1).config.speed = 10.0;
+    return vec_len(npcs) - 1;
+}
+
+# One that does what it is told.
+fn led(name: Str, x: f64): i64 { return add(name, x, 0.0, strategy(JOSHUA_REASONING_RANDOM)); }
+
+# Going to (x, 0, z).
+fn go(x: f64, z: f64): *JoshuaNpcAction {
+    var p: HVec3d;
+    hvec3d_set(&p, x, 0.0, z);
+    var t, a = joshua_npc_action_move_to(&p, err);
+    return joshua_npc_action_of(must(t, a));
+}
+
+# Saying something.
+fn say(message: Str): *JoshuaNpcAction {
+    var t, a = joshua_npc_action_speak(message, err);
+    return joshua_npc_action_of(must(t, a));
+}
+
+# Adds a rule.
+fn rule(s: *JoshuaReasoningStrategy, a: *JoshuaNpcAction, priority): i64 {
+    var t, r = joshua_npc_rule_new("always", a, priority, err);
+    t, r = joshua_reasoning_strategy_add_rule(s, joshua_npc_rule_of(must(t, r)), err);
+    return must(t, r);
+}
+
+# What was begun last in a tick: the first letter of what was said, or the x of where somebody goes.
+var last = 0;
+
+# A tick of all with a function that finds ways. Returns how many things were begun.
+fn tick_on(find, ctx): i64 {
+    var t, v = joshua_simulation_tick_npcs_on(sim, npcs, find, ctx, err);
+    must(t, v);
+    t, v = joshua_simulation_step(sim, err);
+    var r: *JoshuaTickResult = joshua_tick_result_of(must(t, v));
+    var many = joshua_tick_result_event_count(r);
+    for (var i = 0; i < many; i += 1) {
+        var a: *JoshuaNpcAction = joshua_tick_result_event(r, i).action;
+        if (a.kind == JOSHUA_ACTION_MOVE) { last = f64_to(a.to.x); } else { last = load8(str_data(a.text)); }
+    }
+    joshua_tick_result_free(r);
+    return many;
+}
+# The same where every way is straight.
+fn tick(): i64 { return tick_on(0, 0); }
+
+# ── walking ────────────────────
+
+# rust tests/npcs.rs: npc_walks_at_its_speed_until_it_arrives
+fn test_walks() {
+    test_group("walking");
+    begin();
+    var a = led("a", 0.0);
+    joshua_npc_decide(npc(a), go(3.5, 0.0));
+    assert(tick() == 1 && last == 3, "setting off is one event");
+    assert(body(a).position.x == 1.0, "a unit in a tick");
+    var to: HVec3d;
+    assert(joshua_npc_destination(npc(a), &to) == 1 && to.x == 3.5, "on the way");
+    var more = tick();
+    assert(body(a).position.x == 2.0, "one decision is enough");
+    more = more + tick();
+    assert(body(a).position.x == 3.0, "for the whole way");
+    more = more + tick();
+    assert(body(a).position.x == 3.5, "and it arrives");
+    more = more + tick();
+    assert(body(a).position.x == 3.5 && more == 0, "where it stays, and nothing else has begun");
+    assert(joshua_npc_destination(npc(a), &to) == 0 && npc(a).last_action.kind == JOSHUA_ACTION_WAIT, "waiting");
+    end();
+
+    # C1: 0.5 units at 3 units a second and 60 ticks a second are 10 ticks, and 3 at 0.3 are 600.
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    var ways: f64[2];
+    var speeds: f64[2];
+    ways[0] = 0.5;
+    speeds[0] = 3.0;
+    ways[1] = 3.0;
+    speeds[1] = 0.3;
+    for (var k = 0; k < 2; k += 1) {
+        begin();
+        joshua_simulation_free(sim);
+        var t, v = joshua_simulation_new(&c, err);
+        sim = must(t, v);
+        t, v = joshua_simulation_start(sim, err);
+        a = led("a", 0.0);
+        npc(a).config.speed = speeds[k];
+        joshua_npc_decide(npc(a), go(ways[k], 0.0));
+        var n = 1;
+        tick();
+        while (joshua_npc_destination(npc(a), &to) == 1) {
+            tick();
+            n = n + 1;
+        }
+        assert_eq(n, 10 + k * 590, "it arrives in the exact tick");
+        end();
+    }
+    return 0;
+}
+
+# rust tests/npcs.rs: npc_faces_where_it_goes
+fn test_faces() {
+    test_group("where it faces");
+    var xs: f64[5];
+    var zs: f64[5];
+    var yaws: f64[5];
+    xs[0] = 0.0;  zs[0] = -5.0; yaws[0] = 0.0;
+    xs[1] = 5.0;  zs[1] = 0.0;  yaws[1] = 0xBFF921FB54442D18;                 # -π/2
+    xs[2] = 0.0;  zs[2] = 5.0;  yaws[2] = 0x400921FB54442D18;                 # π, and not -π (C12)
+    xs[3] = -5.0; zs[3] = 0.0;  yaws[3] = 0x3FF921FB54442D18;
+    xs[4] = 3.0;  zs[4] = -4.0; yaws[4] = 0xBFE4978FA3269EE1;                 # -atan(3/4)
+    for (var k = 0; k < 5; k += 1) {
+        begin();
+        var a = led("a", 0.0);
+        joshua_npc_decide(npc(a), go(xs[k], zs[k]));
+        tick();
+        assert(body(a).rotation.y == yaws[k], "its yaw turns -Z into the direction");
+        end();
+    }
+    return 0;
+}
+
+# rust tests/npcs.rs: npc_can_change_its_mind
+fn test_mind() {
+    test_group("another mind");
+    begin();
+    var a = led("a", 0.0);
+    joshua_npc_decide(npc(a), go(9.0, 0.0));
+    tick();
+    joshua_npc_decide(npc(a), say("Hello"));
+    assert(tick() == 1 && last == 72 && body(a).position.x == 2.0, "it can talk while it walks");
+    joshua_npc_decide(npc(a), go(2.0, 9.0));
+    assert(tick() == 1 && body(a).position.x == 2.0 && body(a).position.z == 1.0, "and go elsewhere");
+    var t, v = joshua_npc_action_wait(err);
+    joshua_npc_decide(npc(a), joshua_npc_action_of(must(t, v)));
+    assert_eq(tick(), 0, "waiting is no event");
+    tick();
+    assert(body(a).position.x == 2.0 && body(a).position.z == 1.0, "and ends the walk");
+    end();
+    return 0;
+}
+
+# rust tests/npcs.rs: script_goes_on_after_the_npc_has_arrived
+fn test_script() {
+    test_group("a script that walks");
+    begin();
+    var s: *JoshuaReasoningStrategy = strategy(JOSHUA_REASONING_SCRIPTED);
+    var t, v = joshua_reasoning_strategy_add_action(s, go(3.0, 0.0), err);
+    t, v = joshua_reasoning_strategy_add_action(s, say("here"), err);
+    t, v = joshua_reasoning_strategy_add_action(s, go(0.0, 0.0), err);
+    t, v = joshua_reasoning_strategy_add_action(s, say("there"), err);
+    add("patrol", 0.0, 0.0, s);
+    var when = 0;
+    var what = 0;
+    for (var i = 1; i <= 9; i += 1) {
+        if (tick() == 1) {
+            when = when * 10 + i;
+            what = what * 1000 + last;
+        }
+    }
+    assert_eq(when, 14589, "the script goes on when it has arrived");
+    assert_eq(what, 3104000116003, "there, here, back, there, and again");
+    end();
+    return 0;
+}
+
+# rust tests/npcs.rs: rule_is_followed_as_long_as_it_is_there
+fn test_rules() {
+    test_group("rules");
+    begin();
+    var s: *JoshuaReasoningStrategy = strategy(JOSHUA_REASONING_RULE_BASED);
+    rule(s, go(5.0, 0.0), 0);
+    var a = add("a", 0.0, 0.0, s);
+    assert(tick() == 1 && tick() == 0 && body(a).position.x == 2.0, "it sets off once");
+    joshua_npc_set_strategy(npc(a), strategy(JOSHUA_REASONING_RULE_BASED));
+    tick();
+    assert(body(a).position.x == 2.0, "without the rule it stands");
+    end();
+
+    # C30: who is there already doesn't set off, and goes back when somebody has pushed them away.
+    begin();
+    s = strategy(JOSHUA_REASONING_RULE_BASED);
+    rule(s, go(2.0, 0.0), 0);
+    a = add("guard", 2.0, 0.0, s);
+    var many = 0;
+    for (var i = 0; i < 20; i += 1) { many = many + tick(); }
+    assert(many == 0 && body(a).position.x == 2.0, "who is there already doesn't set off");
+    body(a).position.x = 4.5;
+    for (var i = 0; i < 20; i += 1) { many = many + tick(); }
+    assert(many == 1 && body(a).position.x == 2.0, "and goes back once when pushed away");
+
+    # C31: a rule says the same words once, until another one wins in between.
+    s = strategy(JOSHUA_REASONING_RULE_BASED);
+    rule(s, say("Halt!"), 0);
+    joshua_npc_set_strategy(npc(a), s);
+    var b = led("b", 3.0);
+    many = 0;
+    for (var i = 0; i < 20; i += 1) { many = many + tick(); }
+    assert_eq(many, 1, "a rule says its words once");
+    var heard = 0;
+    for (var i = 0; i < joshua_npc_memory_count(npc(b).memory); i += 1) {
+        heard = heard + (joshua_npc_memory_entry(npc(b).memory, i).kind == JOSHUA_MEMORY_RECEIVED);
+    }
+    assert_eq(heard, 1, "which is heard once");
+    rule(s, go(2.0, 0.0), 5);
+    tick();
+    var t, v = joshua_npc_rule_new("always", say("Halt!"), 9, err);
+    t, v = joshua_reasoning_strategy_add_rule(s, joshua_npc_rule_of(must(t, v)), err);
+    assert_eq(tick(), 1, "and again after something else");
+    joshua_npc_decide(npc(b), say("yes"));
+    many = tick();
+    joshua_npc_decide(npc(b), say("yes"));
+    assert(many == 1 && tick() == 1, "who is led says the same twice when told so");
+    end();
+    return 0;
+}
+
+# ── others ────────────────────
+
+# How many memories of a kind somebody has.
+fn remembers(i, kind): i64 {
+    var n = 0;
+    for (var k = 0; k < joshua_npc_memory_count(npc(i).memory); k += 1) {
+        n = n + (joshua_npc_memory_entry(npc(i).memory, k).kind == kind);
+    }
+    return n;
+}
+
+# rust tests/npcs.rs: speech_is_heard_by_those_around
+fn test_hears() {
+    test_group("hearing");
+    begin();
+    var alice = led("alice", 0.0);
+    var bob = led("bob", 5.0);
+    var carol = led("carol", 500.0);
+    joshua_npc_decide(npc(alice), say("Shall we play a game?"));
+    tick();
+    assert(remembers(alice, JOSHUA_MEMORY_RECEIVED) == 0 && remembers(carol, JOSHUA_MEMORY_RECEIVED) == 0,
+      "neither who speaks nor who is far away");
+    var m: *JoshuaMemoryEntry = joshua_npc_memory_recent(npc(bob).memory, 0);
+    assert(m.kind == JOSHUA_MEMORY_RECEIVED && m.tick == 1 && str_eq_cstr(m.text, "alice") == 1
+      && str_eq_cstr(m.content, "Shall we play a game?") == 1, "but who is near, from whom, and what");
+    end();
+
+    # C15: 50.04 away, coming nearer by 0.05 in this tick, and hears as far as 50. It is the same in every order.
+    for (var k = 0; k < 2; k += 1) {
+        begin();
+        var who = k;
+        var other = 1 - k;
+        if (k == 0) {
+            led("speaker", 0.0);
+            led("listener", 50.04);
+        } else {
+            led("listener", 50.04);
+            led("speaker", 0.0);
+        }
+        npc(other).config.speed = 0.5;
+        joshua_npc_decide(npc(who), say("hey"));
+        joshua_npc_decide(npc(other), go(0.0, 0.0));
+        tick();
+        assert(body(other).position.x < 50.0 && remembers(other, JOSHUA_MEMORY_RECEIVED) == 0,
+          "who was too far away when the tick began doesn't hear it");
+        joshua_npc_decide(npc(who), say("hey"));
+        tick();
+        assert_eq(remembers(other, JOSHUA_MEMORY_RECEIVED), 1, "and does in the next one");
+        end();
+    }
+    return 0;
+}
+
+# rust tests/npcs.rs: memory_reaches_back_further_than_a_second, npcs_see_the_same_world_whatever_their_order
+fn test_sees() {
+    test_group("seeing each other");
+    begin();
+    var guard = led("guard", 0.0);
+    led("crate", 5.0);
+    var t, v = joshua_memory_entry_received(0, "captain", "Keep the gate shut", err);
+    t, v = joshua_npc_memory_push(npc(guard).memory, joshua_memory_entry_of(must(t, v)), err);
+    for (var i = 0; i < 1000; i += 1) { tick(); }
+    assert_eq(joshua_npc_memory_count(npc(guard).memory), 3, "the order, the crate, and waiting");
+    assert_eq(joshua_npc_memory_entry(npc(guard).memory, 0).kind, JOSHUA_MEMORY_RECEIVED, "the oldest is still there");
+    t, v = joshua_entity_new("stranger", JOSHUA_ENTITY_PLAYER, err);
+    t, v = joshua_world_spawn(joshua_simulation_world(sim), must(t, v), err);
+    var id: JoshuaEntityId = *joshua_entity_id(must(t, v));
+    tick();
+    joshua_entity_free(joshua_world_despawn(joshua_simulation_world(sim), &id));
+    tick();
+    assert_eq(joshua_npc_memory_count(npc(guard).memory), 5, "somebody came, and went");
+    end();
+    for (var k = 0; k < 2; k += 1) {
+        begin();
+        for (var i = 0; i < 2; i += 1) {
+            # They come into sight of each other in the first tick.
+            var x: f64 = 0.0;
+            if (i == k) { x = 51.5; }
+            joshua_npc_decide(npc(led("a", x)), go(25.0, 0.0));
+        }
+        tick();
+        assert(remembers(0, JOSHUA_MEMORY_PERCEIVED) == 0 && remembers(1, JOSHUA_MEMORY_PERCEIVED) == 0,
+          "nobody sees what the others do in the same tick");
+        tick();
+        assert(remembers(0, JOSHUA_MEMORY_PERCEIVED) == 1 && remembers(1, JOSHUA_MEMORY_PERCEIVED) == 1, "but then");
+        end();
+    }
+    return 0;
+}
+
+# rust tests/npcs.rs: absent_npcs_do_nothing, impossible_moves_do_no_harm
+fn test_absent() {
+    test_group("who isn't there, and ways that are none");
+    begin();
+    var gone = led("gone", 0.0);
+    var asleep = led("asleep", 0.0);
+    var here = led("here", 0.0);
+    joshua_entity_free(joshua_world_despawn(joshua_simulation_world(sim), joshua_npc_entity_id(npc(gone))));
+    body(asleep).active = 0;
+    for (var i = 0; i < 3; i += 1) { joshua_npc_decide(npc(i), go(5.0, 0.0)); }
+    assert_eq(tick(), 1, "one of three sets off");
+    assert(body(asleep).position.x == 0.0 && body(here).position.x == 1.0 && npc(asleep).ticks_alive == 0,
+      "the one here");
+    var t, v = joshua_simulation_pause(sim, err);
+    t, v = joshua_simulation_tick_npcs(sim, npcs, err);
+    refused(t, "simulation error: NPCs cannot act in state Paused");
+    end();
+
+    begin();
+    var a = led("a", 0.0);
+    joshua_npc_decide(npc(a), go(F64_NAN, 0.0));
+    assert(tick() == 0 && body(a).position.x == 0.0, "nobody goes nowhere");
+    var p: HVec3d;
+    hvec3d_set(&p, 0.0, F64_INFINITY, 0.0);
+    t, v = joshua_npc_walk(npc(a), &p, 1, err);
+    refused(t, "invalid parameter: a place has to be three numbers, for the walk of a");
+    var speeds: f64[3];
+    speeds[0] = 0.0;
+    speeds[1] = -1.0;
+    speeds[2] = F64_NAN;
+    for (var k = 0; k < 3; k += 1) {
+        npc(a).config.speed = speeds[k];
+        joshua_npc_decide(npc(a), go(1.0, 0.0));
+        tick();
+        assert(body(a).position.x == 0.0, "nor with such a speed");
+    }
+    npc(a).config.speed = 1.0;
+    body(a).position.y = F64_NAN;
+    joshua_npc_decide(npc(a), go(1.0, 0.0));
+    tick();
+    assert(body(a).position.x == 0.0, "nor from a place that is none");
+    body(a).position.y = 0.0;
+    t, v = joshua_npc_walk(npc(a), &p, -1, err);
+    refused(t, "invalid parameter: a count can't be below 0");
+    npc(a).config.speed = F64_INFINITY;
+    joshua_npc_decide(npc(a), go(0.0, 7.0));
+    tick();
+    assert(body(a).position.z == 7.0 && body(a).rotation.y > 3.1, "with an infinite one it is there at once");
+    vec_push_a(fl_allocator(), npcs, npc(a));
+    joshua_npc_decide(npc(a), say("twice"));
+    t, v = joshua_simulation_tick_npcs(sim, npcs, err);
+    assert_eq(t, Ok, "who stands in the list twice does no harm");
+    vec_pop(npcs);
+    end();
+    return 0;
+}
+
+# ── ways ────────────────────
+
+var asked = 0;
+# Finds a straight way, when `open` is 1.
+fn find(open: *i64, from: *HVec3d, to: *HVec3d, route): i64 {
+    asked = asked + 1;
+    if (open[0] == 0) { return 0; }
+    return joshua_route_add(route, to);
+}
+
+# Finds one around a corner.
+fn around(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    var corner: HVec3d;
+    hvec3d_set(&corner, to.x, from.y, from.z);
+    if (joshua_route_add(route, &corner) == 0) { return -1; }
+    return joshua_route_add(route, to);
+}
+
+# Gives a way that is no place.
+fn nowhere(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    var p: HVec3d;
+    hvec3d_set(&p, F64_NAN, 0.0, 0.0);
+    return joshua_route_add(route, &p);
+}
+
+# rust tests/npcs.rs: unreachable_places_are_remembered_and_tried_again_later
+fn test_ways() {
+    test_group("ways around, and none");
+    begin();
+    var s: *JoshuaReasoningStrategy = strategy(JOSHUA_REASONING_RULE_BASED);
+    rule(s, go(5.0, 0.0), 0);
+    var a = add("a", 0.0, 0.0, s);
+    var open: i64[1];
+    open[0] = 0;
+    for (var i = 0; i < 50; i += 1) { tick_on(&find, &open); }
+    assert(asked == 1 && remembers(a, JOSHUA_MEMORY_CUSTOM) == 1, "it asks once, and remembers that there is no way");
+    var m: *JoshuaMemoryEntry = joshua_npc_memory_recent(npc(a).memory, 0);
+    assert(str_eq_cstr(m.text, "no way") == 1 && str_eq_cstr(m.content, "{\"to\":[5.0,0.0,0.0]}") == 1, "to where");
+    for (var i = 0; i < 10; i += 1) { tick_on(&find, &open); }
+    assert_eq(asked, 1, "60 ticks long");
+    tick_on(&find, &open);
+    assert(asked == 2 && remembers(a, JOSHUA_MEMORY_CUSTOM) == 1, "then it asks again (C18)");
+    open[0] = 1;
+    for (var i = 0; i < 60; i += 1) { tick_on(&find, &open); }
+    assert(asked == 3 && body(a).position.x == 0.0 + 1.0, "and sets off when there is one");
+    for (var i = 0; i < 9; i += 1) { tick_on(&find, &open); }
+    assert(asked == 3 && body(a).position.x == 5.0, "to the end");
+    end();
+
+    begin();
+    a = led("a", 0.0);
+    joshua_npc_decide(npc(a), go(2.5, 2.0));
+    tick_on(&around, 0);
+    tick_on(&around, 0);
+    assert(body(a).position.x == 2.0 && body(a).position.z == 0.0, "along the corner");
+    tick_on(&around, 0);
+    assert(body(a).position.x == 2.5 && body(a).position.z == 0.5, "with what is left of the tick behind it");
+    joshua_npc_decide(npc(a), go(9.0, 9.0));
+    assert(tick_on(&nowhere, 0) == 1 && body(a).position.z == 0.5, "a way that is none leads nowhere");
+    end();
+    return 0;
+}
+
+# ── saving ────────────────────
+
+# The place and the age of all, as JSON.
+fn all_json(s: *JoshuaSimulation, list): Str {
+    var sb = str_builder_new();
+    var t, v = joshua_simulation_to_json(s, default_alloc(), err);
+    str_builder_add(sb, must(t, v));
+    for (var i = 0; i < vec_len(list); i += 1) {
+        t, v = joshua_npc_to_json(vec_get(list, i), default_alloc(), err);
+        str_builder_add(sb, must(t, v));
+    }
+    return str_builder_build(sb);
+}
+
+# What all of them do by chance: some are sent somewhere, one is pushed, one gets another speed.
+fn live(s: *JoshuaSimulation, list): i64 {
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var n: *JoshuaNpc = joshua_npc_of(vec_get(list, i));
+        var what = joshua_simulation_rand_u32(s) % 40;
+        if (what == 0) {
+            var x: f64 = joshua_simulation_rand_range(s, -9.0, 9.0);
+            joshua_npc_decide(n, go(x, joshua_simulation_rand_range(s, -9.0, 9.0)));
+        }
+        if (what == 1) { joshua_npc_decide(n, say("hello")); }
+        if (what == 2) { n.config.speed = f64_from(joshua_simulation_rand_u32(s) % 50 + 1) / 10.0; }
+        if (what == 3) {
+            var e: *JoshuaEntity = joshua_world_get_mut(joshua_simulation_world(s), joshua_npc_entity_id(n));
+            e.position.x = joshua_simulation_rand_range(s, -9.0, 9.0);
+        }
+    }
+    var t, v = joshua_simulation_tick_npcs_on(s, list, &around, 0, err);
+    must(t, v);
+    t, v = joshua_simulation_step(s, err);
+    return joshua_tick_result_free(must(t, v));
+}
+
+# rust tests/npcs.rs: walking_survives_saving
+fn test_saving() {
+    test_group("saved on the way");
+    begin();
+    for (var i = 0; i < 8; i += 1) {
+        led("n", f64_from(i));
+        npc(i).config.perception_radius = 4.0;
+    }
+    for (var i = 0; i < 200; i += 1) { live(sim, npcs); }
+    var t, v = joshua_simulation_to_json(sim, default_alloc(), err);
+    t, v = joshua_simulation_from_json(must(t, v), err);
+    var copy = must(t, v);
+    var list = vec_new();
+    var walking = 0;
+    for (var i = 0; i < 8; i += 1) {
+        t, v = joshua_npc_to_json(npc(i), default_alloc(), err);
+        t, v = joshua_npc_from_json(must(t, v), err);
+        vec_push(list, must(t, v));
+        walking = walking + (_joshua_npc_walk_of(npc(i)).ticks > 1);
+    }
+    assert(walking > 2, "some of them are on their way");
+    assert_eq(str_eq(all_json(sim, npcs), all_json(copy, list)), 1, "all are loaded as they were");
+    # In each tick one of the copies is saved and loaded again, so that every kind of a moment comes up.
+    var same = 0;
+    var odd = 0;
+    for (var i = 0; i < 300; i += 1) {
+        live(sim, npcs);
+        live(copy, list);
+        for (var k = 0; k < 8; k += 1) { odd = odd + (_joshua_npc_walk_of(npc(k)).done2 != 0.0); }
+        t, v = joshua_npc_to_json(vec_get(list, i % 8), default_alloc(), err);
+        must(t, v);
+        joshua_npc_free(vec_get(list, i % 8));
+        t, v = joshua_npc_from_json(v, err);
+        vec_set(list, i % 8, must(t, v));
+        same = same + str_eq(all_json(sim, npcs), all_json(copy, list));
+    }
+    assert(odd > 5, "some of the ways are no f64");
+    assert_eq(same, 300, "and go on as the original, to the last byte");
+    for (var i = 0; i < 8; i += 1) { joshua_npc_free(vec_get(list, i)); }
+    joshua_simulation_free(copy);
+    end();
+    return 0;
+}
+
+# With each block refused once: an NPC's own tick has changed nothing then, and nothing is lost.
+fn test_no_memory() {
+    test_group("without memory");
+    var live_ = fl_live_count();
+    var failed = 0;
+    var whole = 1;
+    for (var n = 0; n < 130; n += 1) {
+        begin();
+        var a = led("a", 0.0);
+        led("b", 3.0);
+        joshua_npc_decide(npc(a), say("hello"));
+        var t, v = joshua_npc_to_json(npc(a), default_alloc(), err);
+        var text: Str = must(t, v);
+        fl_fail_after(n);
+        var x, one = joshua_npc_from_json(text, err);
+        var y, two = joshua_npc_perceive(npc(a), joshua_simulation_world(sim), 1, err);
+        var z, three = joshua_npc_tick(npc(a), joshua_simulation_world(sim), 1, err);
+        var u, four = joshua_simulation_tick_npcs_on(sim, npcs, &around, 0, err);
+        fl_fail_after(-1);
+        failed = failed + (x == Err) + (y == Err) + (z == Err) + (u == Err);
+        if (x == Ok) { joshua_npc_free(one); }
+        if (y == Ok) { joshua_perception_free(two); }
+        if (z == Err) { whole = whole && npc(a).ticks_alive <= 1; }
+        end();
+        if (fl_live_count() != live_) { return assert_eq(fl_live_count(), live_, "nothing is lost"); }
+    }
+    assert(failed > 80, "much of it was refused");
+    return assert_eq(whole, 1, "what fails has changed nothing, and nothing is lost");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    test_walks();
+    test_faces();
+    test_mind();
+    test_script();
+    test_rules();
+    test_hears();
+    test_sees();
+    test_absent();
+    test_ways();
+    test_saving();
+    test_no_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

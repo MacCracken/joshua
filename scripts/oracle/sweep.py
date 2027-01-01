@@ -42,7 +42,19 @@ def cancelling():
     return [low + random.randint(-2, 2), high, drawn] if F64.finite(low + 2) else [F64.sign | high, high, drawn]
 
 
+def far_walk():
+    """A walk at any size there is, along an axis now and then, where the nearest number is a tie between two."""
+    size, n = Q(2) ** random.randint(-1000, 1000), random.randint(2, 4)
+    points = [[F64.nearest(size * Q(random.uniform(-1, 1))) for _ in range(3)] for _ in range(n)]
+    if random.random() < 0.5:
+        for a, b in zip(points, points[1:]):
+            k = random.randrange(3)
+            b[:] = [F64.nearest(F64.value(x) + (size * Q(random.randint(1, 40), 20) if i == k else 0)) for i, x in enumerate(a)]
+    return [random.randint(1, 60), rate(), F64.text("1"), F64.nearest(size * Q(random.randint(1, 60), 20))] + [x for p in points for x in p]
+
+
 RANGE = {
+    "npc.walk": far_walk,
     "rng.range": lambda: random.choice((cancelling, lambda: sorted(wild(2), key=F64.value) + [word()]))(), "setting.written": lambda: wild(1), "sim.dt": lambda: [rate()] + positive(1),
     "sim.time": lambda: [random.getrandbits(53), rate()] + positive(1),
     "world.distance": lambda: wild(6), "world.within": lambda: wild(6) + wild(1), "editor.snap": lambda: wild(1) + positive(1),

@@ -107,6 +107,8 @@ Everything passes, without a warning, before a phase is called done. What was sk
 - **No abort path in library code.** Whatever allocates can fail, and says so
 - **Every type that is saved or sent** has a writer, a strict reader and a round-trip test. What the compiler generates to read JSON takes a missing
   field for 0, which is not strict
+- **A file that says something joshua never writes is refused**, with an error that says what (the maintainer, 2027-01-01, D17). Each case goes
+  into the register, without asking first
 - No `src/` file includes another; the order is `[lib] modules` in `cyrius.cyml`. Optional parts are bundles of their own, and the core needs none
 - A stdlib module joins the manifest with its first caller, a dependency in the phase that first needs it
 - **No warnings**, not only no failures

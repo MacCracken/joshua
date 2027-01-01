@@ -1,0 +1,190 @@
+# acting.fcyr — NPCs in games by chance, each played twice: once as it is, and once with their list turned around and
+# one of them saved and loaded after each tick. Nobody may notice: what each one sees, hears, remembers and does, and
+# where they are, is the same. Saved NPCs with a few bytes changed are loaded, which either works or is an error.
+
+const GAMES = 120;
+const TICKS = 40;
+const MOST = 7;
+
+var r = 0;
+var al = 0;                                                # for texts
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# A place on a grid of halves, so that many are exactly at the edge of what somebody sees.
+fn some(p: *HVec3d): i64 {
+    hvec3d_set(p, f64_from(below(40) - 20) / 2.0, f64_from(below(3)) / 2.0, f64_from(below(40) - 20) / 2.0);
+    return 0;
+}
+
+# An action of any kind.
+fn action(): *JoshuaNpcAction {
+    var t = 0;
+    var a = 0;
+    var p: HVec3d;
+    some(&p);
+    match below(6) {
+        0 => { t, a = joshua_npc_action_speak("hello", 0); }
+        1 => { t, a = joshua_npc_action_interact("lever", 0); }
+        2 => { t, a = joshua_npc_action_wait(0); }
+        3 => { t, a = joshua_npc_action_think(0); }
+        _ => { t, a = joshua_npc_action_move_to(&p, 0); }
+    }
+    return joshua_npc_action_of(a);
+}
+
+# A strategy of any kind.
+fn strategy(): *JoshuaReasoningStrategy {
+    var t, s = _joshua_reasoning_strategy_make(below(4), "", 0);
+    var made: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(s);
+    for (var i = below(4); i > 0; i = i - 1) {
+        var x = 0;
+        if (made.kind == JOSHUA_REASONING_SCRIPTED) { t, x = joshua_reasoning_strategy_add_action(made, action(), 0); }
+        if (made.kind == JOSHUA_REASONING_RULE_BASED) {
+            t, x = joshua_npc_rule_new("", action(), below(3), 0);
+            t, x = joshua_reasoning_strategy_add_rule(made, joshua_npc_rule_of(x), 0);
+        }
+    }
+    return made;
+}
+
+# An NPC in a world.
+fn made(w: *JoshuaWorld): *JoshuaNpc {
+    var t, e = joshua_entity_new("e", JOSHUA_ENTITY_NPC, 0);
+    some(joshua_entity_position(e));
+    t, e = joshua_world_spawn(w, e, 0);
+    var c = 0;
+    t, c = joshua_npc_config_new("n", 0);
+    var config: *JoshuaNpcConfig = joshua_npc_config_of(c);
+    config.perception_radius = f64_from(below(12));
+    config.memory_capacity = below(12);
+    config.speed = f64_from(1 + below(99)) / 10.0;
+    t, c = joshua_npc_new(config, joshua_entity_id(e), strategy(), 0);
+    return joshua_npc_of(c);
+}
+
+# An NPC as JSON.
+fn json(n: *JoshuaNpc): Str {
+    var t, v = joshua_npc_to_json(n, al, 0);
+    if (t == Err) { return str_from("no text"); }
+    return v;
+}
+
+# An NPC of a text, or 0.
+fn loaded(text: Str): *JoshuaNpc {
+    var t, v = joshua_npc_from_json(text, 0);
+    if (t == Err) { return joshua_npc_of(0); }
+    return joshua_npc_of(v);
+}
+
+# Finds ways over a corner, and now and then none, always the same for the same places.
+fn find(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    if (to.x == 1.5) { return 0; }
+    var corner: HVec3d;
+    hvec3d_set(&corner, to.x, to.y, from.z);
+    if (joshua_route_add(route, &corner) == 0) { return -1; }
+    return joshua_route_add(route, to);
+}
+
+# A tick of a game. 1 when it works.
+fn tick(s: *JoshuaSimulation, list): i64 {
+    var t, v = joshua_simulation_tick_npcs_on(s, list, &find, 0, 0);
+    if (t == Err) { return 0; }
+    t, v = joshua_simulation_step(s, 0);
+    if (t == Err) { return 0; }
+    joshua_tick_result_free(joshua_tick_result_of(v));
+    return 1;
+}
+
+# The world of a game as JSON.
+fn world(s: *JoshuaSimulation): Str {
+    var t, v = joshua_world_to_json(joshua_simulation_world(s), al, 0);
+    if (t == Err) { return str_from("no text"); }
+    return v;
+}
+
+# A text that is nearly right is refused, or taken and saved as the same again.
+fn nearly(text: Str): i64 {
+    var n = str_len(text);
+    var p = alloc_via(al, n);                              # in a block of its own, so that a byte too far is seen
+    memcpy(p, str_data(text), n);
+    for (var i = 1 + below(2); i > 0; i = i - 1) { store8(p + below(n), below(256)); }
+    var a: *JoshuaNpc = loaded(str_new_a(al, p, n));
+    if (a == 0) { return 1; }
+    var once: Str = json(a);
+    joshua_npc_free(a);
+    a = loaded(once);
+    if (a == 0) { return 0; }
+    var right = str_eq(json(a), once);
+    joshua_npc_free(a);
+    return right;
+}
+
+# One game. Returns whether nobody has noticed.
+fn game(): i64 {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = 1 + below(30);
+    c.seed = below(1000);
+    var t, v = joshua_simulation_new(&c, 0);
+    var s: *JoshuaSimulation = joshua_simulation_of(v);
+    t, v = joshua_simulation_start(s, 0);
+    var many = 1 + below(MOST);
+    var here = vec_with_capacity_a(fl_allocator(), many);
+    var there = vec_with_capacity_a(fl_allocator(), many);
+    for (var i = 0; i < many; i += 1) { vec_push_a(fl_allocator(), here, made(joshua_simulation_world(s))); }
+    t, v = joshua_simulation_copy(s, 0);
+    var other: *JoshuaSimulation = joshua_simulation_of(v);
+    reset_via(al);
+    for (var i = many - 1; i >= 0; i = i - 1) { vec_push_a(fl_allocator(), there, loaded(json(vec_get(here, i)))); }
+    var right = 1;
+    for (var k = 0; k < TICKS && right == 1; k += 1) {
+        reset_via(al);
+        var who = below(many);
+        if (below(3) == 0) {
+            var a: *JoshuaNpcAction = action();
+            t, v = joshua_npc_action_copy(a, 0);
+            joshua_npc_decide(vec_get(here, who), a);
+            joshua_npc_decide(vec_get(there, many - 1 - who), joshua_npc_action_of(v));
+        }
+        right = tick(s, here) && tick(other, there);
+        who = below(many);
+        var text: Str = json(vec_get(there, many - 1 - who));
+        right = right && str_eq(text, json(vec_get(here, who))) == 1;
+        joshua_npc_free(vec_get(there, many - 1 - who));
+        vec_set(there, many - 1 - who, loaded(text));
+        if (k % 8 == 0) { right = right && nearly(text) == 1; }
+    }
+    for (var i = 0; i < many; i += 1) {
+        right = right && str_eq(json(vec_get(here, i)), json(vec_get(there, many - 1 - i))) == 1;
+        joshua_npc_free(vec_get(here, i));
+        joshua_npc_free(vec_get(there, many - 1 - i));
+    }
+    right = right && str_eq(world(s), world(other)) == 1;
+    vec_free_a(fl_allocator(), here);
+    vec_free_a(fl_allocator(), there);
+    joshua_simulation_free(s);
+    joshua_simulation_free(other);
+    return right;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    r = alloc(sizeof(JoshuaRng));
+    al = arena_allocator_growable(65536);
+    joshua_rng_init(r, 1983, 7);
+    var live = fl_live_count();
+    var right = 0;
+    for (var i = 0; i < GAMES; i += 1) { right = right + game(); }
+    assert_eq(right, GAMES, "the order of the list, saving and loading change nothing");
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

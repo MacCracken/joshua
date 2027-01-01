@@ -135,6 +135,56 @@ fn time(): i64 {
     return 1;
 }
 
+# Where somebody has walked to. Returns 1 when the call was for it.
+fn walk(): i64 {
+    if (asked("npc.walk") == 0) { return 0; }
+    var w: JoshuaWalk;
+    var place: HVec3d;
+    var turned: i64[1];
+    var yaw: f64[1];
+    var ever = 0;
+    var faces: f64 = 0.0;
+    fl_init();
+    if (_joshua_walk_init(&w) == 0) { return 0; }
+    hvec3d_set(&place, double(4), double(5), double(6));
+    for (var k = 7; k < args; k += 1) { vec_push_a(fl_allocator(), w.route, word[k]); }
+    for (var n = 0; n < word[0]; n += 1) {
+        if (_joshua_walk_tick(&w, &place, double(3), word[1], double(2), &turned, &yaw) == 0) { return 0; }
+        if (turned[0] == 1) {
+            ever = 1;
+            faces = yaw[0];
+        }
+    }
+    put_f64(place.x);
+    put_f64(place.y);
+    put_f64(place.z);
+    put_int(ever);
+    put_f64(faces);
+    put_int(_joshua_walk_left(&w));
+    _joshua_walk_drop(&w);
+    return 1;
+}
+
+# How many tenths a memory has for a distance: "chair(4.4m)". Returns 1 when the call was for it.
+fn tenths(): i64 {
+    if (asked("text.tenths") == 0) { return 0; }
+    var b: u8[320];
+    var x: f64 = double(0);
+    var n = fmt_float_fixed_buf(x, &b, 1);
+    var all = 0;
+    for (var i = 0; i < n; i += 1) {
+        if (b[i] >= 48 && b[i] <= 57) { all = all * 10 + b[i] - 48; }
+    }
+    if (b[0] == 45) { all = 0 - all; }
+    put_int(all);
+    return 1;
+}
+
+# Answers a call, if joshua has the function. Returns 1 then.
+fn known(): i64 {
+    return foundation() == 1 || reach() == 1 || time() == 1 || walk() == 1 || tenths() == 1;
+}
+
 # Reads one argument, the bytes from p to before e. The text of a decimal is not kept: nothing takes one yet.
 fn read(p, e): i64 {
     var v = 0;
@@ -176,7 +226,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        if (foundation() == 0 && reach() == 0 && time() == 0) { str_builder_putc(said, 45); }
+        if (known() == 0) { str_builder_putc(said, 45); }
         str_builder_putc(said, 10);
         p = e + 1;
     }

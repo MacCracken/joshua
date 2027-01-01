@@ -1,0 +1,488 @@
+# npc.tcyr — an NPC by itself: its configuration, what it remembers and sees, how it decides, and its JSON. What many of
+# them do in a simulation is in acting.tcyr.
+
+var err = 0;                                               # a JoshuaError
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# Saying something.
+fn say(message: Str): *JoshuaNpcAction {
+    var t, a = joshua_npc_action_speak(message, err);
+    return joshua_npc_action_of(must(t, a));
+}
+
+# Doing nothing.
+fn wait(): *JoshuaNpcAction {
+    var t, a = joshua_npc_action_wait(err);
+    return joshua_npc_action_of(must(t, a));
+}
+
+# A strategy of a kind, without anything in it.
+fn strategy(kind): *JoshuaReasoningStrategy {
+    var t, s = _joshua_reasoning_strategy_make(kind, "claude", err);
+    return joshua_reasoning_strategy_of(must(t, s));
+}
+
+# Adds a rule.
+fn rule(s: *JoshuaReasoningStrategy, condition: Str, a: *JoshuaNpcAction, priority): i64 {
+    var t, r = joshua_npc_rule_new(condition, a, priority, err);
+    t, r = joshua_reasoning_strategy_add_rule(s, joshua_npc_rule_of(must(t, r)), err);
+    return must(t, r);
+}
+
+# An NPC with a strategy. Its entity is that of a seed, in no world yet.
+fn made(name: Str, s: *JoshuaReasoningStrategy): *JoshuaNpc {
+    var id: JoshuaEntityId;
+    joshua_entity_id_from_seed(&id, 1983, 0);
+    var t, c = joshua_npc_config_new(name, err);
+    must(t, c);
+    t, c = joshua_npc_new(joshua_npc_config_of(c), &id, s, err);
+    return joshua_npc_of(must(t, c));
+}
+
+# A world with the NPC at 0.
+fn world(): *JoshuaWorld {
+    var id: JoshuaEntityId;
+    joshua_entity_id_from_seed(&id, 1983, 0);
+    var t, w = joshua_world_new(err);
+    must(t, w);
+    var e = 0;
+    t, e = _joshua_entity_with(&id, "npc", JOSHUA_ENTITY_NPC, 0, err);
+    t, e = joshua_world_spawn(w, must(t, e), err);
+    must(t, e);
+    return joshua_world_of(w);
+}
+
+# Somebody else at x. Returns their ID.
+fn put(w: *JoshuaWorld, name: Str, kind, x: f64): *JoshuaEntityId {
+    var t, e = joshua_entity_new(name, kind, err);
+    hvec3d_set(joshua_entity_position(must(t, e)), x, 0.0, 0.0);
+    t, e = joshua_world_spawn(w, e, err);
+    return joshua_entity_id(must(t, e));
+}
+
+# ── configuration ────────────────────
+
+# rust src/npc.rs: npc_config_serde_roundtrip
+fn test_config() {
+    test_group("configuration");
+    var t, v = joshua_npc_config_new("WOPR", err);
+    var c: *JoshuaNpcConfig = joshua_npc_config_of(must(t, v));
+    assert(c.perception_radius == 50.0 && c.memory_capacity == 100 && c.speed == 3.0
+      && str_len(c.personality_prompt) == 0,
+      "what it begins with");
+    t, v = joshua_npc_config_set_personality(c, "You are a military computer.", err);
+    must(t, v);
+    var id: JoshuaNpcId;
+    joshua_npc_id_from_seed(&id, 1, 2);
+    c.id = id;
+    t, v = joshua_npc_config_to_json(c, default_alloc(), err);
+    joshua_npc_config_free(c);
+    var text: Str = must(t, v);
+    t, v = joshua_npc_config_from_json(text, err);
+    c = joshua_npc_config_of(must(t, v));
+    assert(str_eq_cstr(c.name, "WOPR") == 1 && c.memory_capacity == 100 && c.speed == 3.0, "it is loaded");
+    t, v = joshua_npc_config_to_json(c, default_alloc(), err);
+    assert_eq(str_eq(must(t, v), text), 1, "and saved as the same text");
+    c.speed = F64_INFINITY;
+    t, v = joshua_npc_config_to_json(c, default_alloc(), err);
+    refused(t, "invalid parameter: `speed` has a number that is infinite or none, and can't be saved");
+    joshua_npc_config_free(c);
+    joshua_npc_config_free(0);
+    return 0;
+}
+
+# ── memory ────────────────────
+
+# A memory with five entries of the ticks 0 to 4, and room for so many.
+fn five(capacity): *JoshuaNpcMemory {
+    var t, m = joshua_npc_memory_new(capacity, err);
+    must(t, m);
+    for (var i = 0; i < 5; i += 1) {
+        var v = 0;
+        t, v = joshua_memory_entry_perceived(i, "something", err);
+        t, v = joshua_npc_memory_push(m, joshua_memory_entry_of(must(t, v)), err);
+        must(t, v);
+    }
+    return joshua_npc_memory_of(m);
+}
+
+# The ticks of what is remembered, as one number.
+fn ticks(m: *JoshuaNpcMemory): i64 {
+    var n = 0;
+    for (var i = 0; i < joshua_npc_memory_count(m); i += 1) { n = n * 10 + joshua_npc_memory_entry(m, i).tick; }
+    return n;
+}
+
+# rust src/npc.rs: memory_push_and_evict, memory_recent
+# rust tests/regressions.rs: memory_without_capacity_stays_empty
+fn test_memory() {
+    test_group("memory");
+    var m: *JoshuaNpcMemory = five(3);
+    assert(joshua_npc_memory_count(m) == 3 && joshua_npc_memory_capacity(m) == 3, "room for three");
+    assert_eq(ticks(m), 234, "the oldest have gone");
+    assert(joshua_npc_memory_recent(m, 0).tick == 4 && joshua_npc_memory_recent(m, 1).tick == 3, "the newest first");
+    assert(joshua_npc_memory_recent(m, 3) == 0 && joshua_npc_memory_entry(m, 3) == 0
+      && joshua_npc_memory_entry(m, -1) == 0,
+      "and no fourth");
+    joshua_npc_memory_clear(m);
+    assert_eq(joshua_npc_memory_count(m), 0, "forgotten");
+    joshua_npc_memory_free(m);
+    joshua_npc_memory_free(0);
+    m = five(10);
+    assert_eq(ticks(m), 1234, "room for ten");
+    joshua_npc_memory_free(m);
+    m = five(0);
+    assert_eq(joshua_npc_memory_count(m), 0, "no room");
+    joshua_npc_memory_free(m);
+    var t, v = joshua_npc_memory_new(-1, err);
+    refused(t, "invalid parameter: a count can't be below 0");
+    return 0;
+}
+
+# A memory as JSON, and back.
+fn memory_json(t, v, want: cstring): i64 {
+    var m: *JoshuaMemoryEntry = joshua_memory_entry_of(must(t, v));
+    t, v = joshua_memory_entry_to_json(m, default_alloc(), err);
+    joshua_memory_entry_free(m);
+    var text: Str = must(t, v);
+    assert_streq(str_data(text), want, want);
+    t, v = joshua_memory_entry_from_json(text, err);
+    m = joshua_memory_entry_of(must(t, v));
+    t, v = joshua_memory_entry_to_json(m, default_alloc(), err);
+    joshua_memory_entry_free(m);
+    return assert_eq(str_eq(must(t, v), text), 1, "and back");
+}
+
+# rust src/npc.rs: memory_entry_serde_roundtrip, memory_serde_roundtrip
+fn test_memory_json() {
+    test_group("memory as JSON");
+    var t, v = joshua_memory_entry_perceived(1, "saw a chair", err);
+    memory_json(t, v, "{\"Perceived\":{\"tick\":1,\"description\":\"saw a chair\"}}");
+    var a: *JoshuaNpcAction = wait();
+    t, v = joshua_memory_entry_acted(2, a, err);
+    memory_json(t, v, "{\"Acted\":{\"tick\":2,\"action\":\"Wait\"}}");
+    joshua_npc_action_free(a);
+    t, v = joshua_memory_entry_received(3, "radio", "hello", err);
+    memory_json(t, v, "{\"Received\":{\"tick\":3,\"source\":\"radio\",\"content\":\"hello\"}}");
+    t, v = joshua_memory_entry_mood_changed(4, "felt happy", err);
+    memory_json(t, v, "{\"MoodChanged\":{\"tick\":4,\"description\":\"felt happy\"}}");
+    t, v = joshua_memory_entry_custom(5, "test", bayan_json_v_parse(str_from("{\"foo\":1}")), err);
+    memory_json(t, v, "{\"Custom\":{\"tick\":5,\"kind\":\"test\",\"payload\":{\"foo\":1}}}");
+    t, v = joshua_memory_entry_custom(5, "test", 0, err);
+    refused(t, "invalid parameter: a memory needs a payload");
+    t, v = joshua_memory_entry_from_json("{\"Dreamt\":{}}", err);
+    refused(t, "invalid parameter: this has to be Perceived, Acted, Received, MoodChanged or Custom");
+
+    # Seven of them in a ring of three begin somewhere in the middle.
+    var m: *JoshuaNpcMemory = five(3);
+    t, v = joshua_npc_memory_to_json(m, default_alloc(), err);
+    joshua_npc_memory_free(m);
+    var text: Str = must(t, v);
+    t, v = joshua_npc_memory_from_json(text, err);
+    m = joshua_npc_memory_of(must(t, v));
+    assert(ticks(m) == 234 && joshua_npc_memory_capacity(m) == 3, "all of them, the oldest first");
+    joshua_npc_memory_free(m);
+    t, v = joshua_npc_memory_from_json("{\"capacity\":1,\"entries\":[{\"Acted\":{\"tick\":1,\"action\":\"Wait\"}},"
+      + "{\"Acted\":{\"tick\":2,\"action\":\"Wait\"}}]}", err);
+    refused(t, "invalid parameter: `entries` has more of them than `capacity` says");
+    t, v = joshua_npc_memory_from_json("{\"capacity\":5,\"entries\":[{\"Acted\":{\"tick\":1,"
+      + "\"action\":\"Jump\"}}]}", err);
+    return refused(t, "invalid parameter: entries[0]: `action` has to be Move, Speak, Interact, Wait or Think");
+}
+
+# ── seeing ────────────────────
+
+# rust src/npc.rs: npc_perceive_in_world, npc_perceive_excludes_self, perception_serde_roundtrip
+# rust src/npc.rs: failed_tick_changes_nothing
+fn test_perceive() {
+    test_group("seeing");
+    var n: *JoshuaNpc = made("guard", strategy(JOSHUA_REASONING_RANDOM));
+    var w: *JoshuaWorld = world();
+    var t, v = joshua_npc_perceive(n, w, 1, err);
+    var p: *JoshuaPerception = joshua_perception_of(must(t, v));
+    assert_eq(vec_len(p.visible_entities), 0, "it doesn't see itself");
+    joshua_perception_free(p);
+    joshua_perception_free(0);
+    put(w, "chair", JOSHUA_ENTITY_PROP, 5.0);
+    put(w, "distant", JOSHUA_ENTITY_PROP, 200.0);
+    put(w, "edge", JOSHUA_ENTITY_PROP, 50.0);
+    put(w, "trap", JOSHUA_ENTITY_TRIGGER, 3.0);            # C16
+    t, v = joshua_npc_perceive(n, w, 5, err);
+    p = joshua_perception_of(must(t, v));
+    assert(p.tick == 5 && vec_len(p.visible_entities) == 2, "those within its radius, and no trigger");
+    var s: *JoshuaPerceivedEntity = joshua_perceived_entity_of(vec_get(p.visible_entities, 0));
+    assert(str_eq_cstr(s.name, "chair") == 1 && s.kind == JOSHUA_ENTITY_PROP && s.distance == 5.0
+      && s.position.x == 5.0,
+      "who, what, how far and where");
+    t, v = joshua_perception_to_json(p, default_alloc(), err);
+    var text: Str = must(t, v);
+    t, v = joshua_perceived_entity_to_json(s, default_alloc(), err);
+    assert(strstr(str_cstr(text), str_cstr(must(t, v))) > 0, "as JSON");
+    joshua_perception_free(p);
+    t, v = joshua_perception_from_json(text, err);
+    p = joshua_perception_of(must(t, v));
+    t, v = joshua_perception_to_json(p, default_alloc(), err);
+    assert(str_eq(must(t, v), text) == 1 && vec_len(p.visible_entities) == 2, "and back");
+    joshua_perception_free(p);
+    joshua_world_clear(w);
+    t, v = joshua_npc_tick(n, w, 1, err);
+    refused(t, "NPC error: its entity is not in the world: a1865103-f158-4212-974a-59cd15caa5f8");
+    assert(n.ticks_alive == 0 && joshua_npc_memory_count(n.memory) == 0 && n.last_action == 0,
+      "and nothing has changed");
+    joshua_npc_free(n);
+    joshua_npc_free(0);
+    joshua_world_free(w);
+    return 0;
+}
+
+# The text of the newest memory of a kind, or nothing.
+fn newest(n: *JoshuaNpc, kind): cstring {
+    for (var i = 0; i < joshua_npc_memory_count(n.memory); i += 1) {
+        var m: *JoshuaMemoryEntry = joshua_npc_memory_recent(n.memory, i);
+        if (m.kind == kind) { return str_data(m.text); }
+    }
+    return "";
+}
+
+# One tick of the NPC alone.
+fn tick(n: *JoshuaNpc, w: *JoshuaWorld): *JoshuaNpcAction {
+    var t, a = joshua_npc_tick(n, w, n.ticks_alive + 1, err);
+    return joshua_npc_action_of(must(t, a));
+}
+
+# rust src/npc.rs: npc_tick_updates_memory
+# rust tests/integration.rs: npc_perceive_and_tick
+fn test_remembers() {
+    test_group("what it remembers of what it sees");
+    var n: *JoshuaNpc = made("guard", strategy(JOSHUA_REASONING_RANDOM));
+    var w: *JoshuaWorld = world();
+    assert_eq(tick(n, w).kind, JOSHUA_ACTION_WAIT, "it waits");
+    assert_eq(joshua_npc_memory_count(n.memory), 1, "and remembers that, but not that nobody is there");
+    var chair: JoshuaEntityId = *put(w, "chair", JOSHUA_ENTITY_PROP, 5.0);
+    hvec3d_set(joshua_entity_position(joshua_world_get_mut(w, &chair)), 3.0, 1.0, 3.0);
+    tick(n, w);
+    assert_streq(newest(n, JOSHUA_MEMORY_PERCEIVED), "Saw: chair(4.4m)", "somebody new");
+    put(w, "table", JOSHUA_ENTITY_PROP, 0.25);
+    tick(n, w);
+    assert_streq(newest(n, JOSHUA_MEMORY_PERCEIVED), "Saw: chair(4.4m), table(0.2m)",
+      "two: a half goes to the even digit");
+    for (var i = 0; i < 9; i += 1) { tick(n, w); }
+    assert(joshua_npc_memory_count(n.memory) == 3 && n.ticks_alive == 12, "the same again is nothing new");
+    joshua_entity_free(joshua_world_despawn(w, &chair));
+    tick(n, w);
+    assert_streq(newest(n, JOSHUA_MEMORY_PERCEIVED), "Saw: table(0.2m)", "one has gone");
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next(w, &at);
+    e = joshua_world_next_mut(w, &at);
+    e.active = 0;
+    tick(n, w);
+    assert_streq(newest(n, JOSHUA_MEMORY_PERCEIVED), "Saw: nothing", "and so has the other (C29)");
+    tick(n, w);
+    assert_eq(joshua_npc_memory_count(n.memory), 5, "which it remembers once");
+    var huge: f64 = 0x7FEFFFFFFFFFFFFF;
+    put(w, "star", JOSHUA_ENTITY_PROP, huge);
+    n.config.perception_radius = F64_INFINITY;
+    tick(n, w);
+    var text = newest(n, JOSHUA_MEMORY_PERCEIVED);
+    assert(strlen(text) == 323 && strstr(text, "Saw: star(179769313486231570") == 0, "a distance of 309 digits");
+    joshua_npc_free(n);
+    joshua_world_free(w);
+    return 0;
+}
+
+# ── deciding ────────────────────
+
+# What an NPC would do, as its kind, or the first letter of what it says.
+fn would(n: *JoshuaNpc): i64 {
+    var t, v = joshua_npc_select_action(n, err);
+    var a: *JoshuaNpcAction = joshua_npc_action_of(must(t, v));
+    var kind = a.kind;
+    if (kind == JOSHUA_ACTION_SPEAK) { kind = load8(str_data(a.text)); }
+    joshua_npc_action_free(a);
+    return kind;
+}
+
+# rust src/npc.rs: npc_scripted_strategy, highest_priority_wins
+# rust tests/regressions.rs: script_starts_with_its_first_action, first_of_equal_rules_wins
+fn test_decides() {
+    test_group("deciding");
+    var script: *JoshuaReasoningStrategy = strategy(JOSHUA_REASONING_SCRIPTED);
+    var t, v = joshua_reasoning_strategy_add_action(script, wait(), err);
+    t, v = joshua_npc_action_think(err);
+    t, v = joshua_reasoning_strategy_add_action(script, joshua_npc_action_of(must(t, v)), err);
+    var n: *JoshuaNpc = made("npc", script);
+    assert_eq(would(n), JOSHUA_ACTION_WAIT, "a script begins with its first action");
+    n.ticks_alive = 1;
+    assert_eq(would(n), JOSHUA_ACTION_THINK, "then comes the second");
+    n.ticks_alive = 2;
+    assert_eq(would(n), JOSHUA_ACTION_WAIT, "and the first again");
+    joshua_npc_free(n);
+    script = strategy(JOSHUA_REASONING_SCRIPTED);
+    n = made("npc", script);
+    assert_eq(would(n), JOSHUA_ACTION_WAIT, "an empty one waits");
+    t, v = joshua_reasoning_strategy_add_action(script, say("1"), err);
+    t, v = joshua_reasoning_strategy_add_action(script, say("2"), err);
+    t, v = joshua_reasoning_strategy_add_action(script, say("3"), err);
+    var w: *JoshuaWorld = world();
+    var said = 0;
+    for (var i = 0; i < 4; i += 1) { said = said * 10 + load8(str_data(tick(n, w).text)) - 48; }
+    assert_eq(said, 1231, "three, and the first again");
+    joshua_npc_free(n);
+    joshua_world_free(w);
+
+    var rules: *JoshuaReasoningStrategy = strategy(JOSHUA_REASONING_RULE_BASED);
+    n = made("npc", rules);
+    assert_eq(would(n), JOSHUA_ACTION_WAIT, "without rules it waits");
+    rule(rules, "low", say("l"), 0);
+    rule(rules, "high", say("h"), 5);
+    assert_eq(would(n), 104, "the highest priority wins");
+    rule(rules, "as high", say("x"), 5);
+    assert_eq(would(n), 104, "and the first among equals");
+    rule(rules, "lowest", say("y"), -2147483648);
+    joshua_npc_decide(n, say("d"));
+    assert_eq(would(n), 104, "an NPC with rules doesn't listen");
+    joshua_npc_set_strategy(n, strategy(JOSHUA_REASONING_AI_DRIVEN));
+    assert_eq(would(n), 100, "one that is led does what was decided");
+    joshua_npc_decide(n, joshua_npc_action_of(0));
+    assert_eq(would(n), JOSHUA_ACTION_WAIT, "and waits otherwise");
+    t, v = joshua_npc_rule_new("no", joshua_npc_action_of(0), 2147483648, err);
+    refused(t, "invalid parameter: a priority has to be from -2147483648 to 2147483647");
+    t, v = joshua_reasoning_strategy_add_action(n.strategy, joshua_npc_action_of(0), err);
+    refused(t, "invalid parameter: only a script has actions");
+    t, v = joshua_reasoning_strategy_add_rule(n.strategy, joshua_npc_rule_of(0), err);
+    refused(t, "invalid parameter: only a strategy of rules has rules");
+    joshua_npc_free(n);
+    return 0;
+}
+
+# A strategy as JSON, and back.
+fn strategy_json(text: cstring): i64 {
+    var t, v = joshua_reasoning_strategy_from_json(str_from(text), err);
+    var s: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(must(t, v));
+    t, v = joshua_reasoning_strategy_to_json(s, default_alloc(), err);
+    joshua_reasoning_strategy_free(s);
+    return assert_streq(str_data(must(t, v)), text, text);
+}
+
+# rust src/npc.rs: reasoning_strategy_serde_roundtrip
+fn test_strategy_json() {
+    test_group("strategies as JSON");
+    strategy_json("\"Random\"");
+    strategy_json("{\"Scripted\":{\"actions\":[\"Wait\",{\"Speak\":{\"message\":\"a\"}}]}}");
+    strategy_json("{\"RuleBased\":{\"rules\":[{\"condition\":\"always\",\"action\":\"Wait\",\"priority\":-3}]}}");
+    strategy_json("{\"AiDriven\":{\"model\":\"claude\"}}");
+    var t, v = joshua_reasoning_strategy_from_json("\"Wise\"", err);
+    refused(t, "invalid parameter: this has to be Random, Scripted, RuleBased or AiDriven");
+    t, v = joshua_reasoning_strategy_from_json("{\"Scripted\":{\"actions\":[\"Wait\",7]}}", err);
+    refused(t, "invalid parameter: actions[1]: this has to be an object with one name");
+    t, v = joshua_reasoning_strategy_from_json("{\"RuleBased\":{\"rules\":[{\"condition\":\"a\",\"action\":\"Wait\","
+      + "\"priority\":18446744073709551615}]}}", err);
+    refused(t, "invalid parameter: a priority has to be from -2147483648 to 2147483647");
+    t, v = joshua_npc_rule_from_json("{\"condition\":\"a\",\"action\":\"Wait\",\"priority\":1.5}", err);
+    refused(t, "invalid parameter: `priority` has to be a whole number");
+    t, v = joshua_npc_rule_from_json("{\"condition\":\"a\",\"action\":\"Wait\",\"priority\":2}", err);
+    var r: *JoshuaNpcRule = joshua_npc_rule_of(must(t, v));
+    t, v = joshua_npc_rule_to_json(r, default_alloc(), err);
+    joshua_npc_rule_free(r);
+    joshua_npc_rule_free(0);
+    return assert_streq(str_data(must(t, v)), "{\"condition\":\"a\",\"action\":\"Wait\",\"priority\":2}",
+      "a rule alone");
+}
+
+# ── JSON ────────────────────
+
+# An NPC as JSON.
+fn json(n: *JoshuaNpc): Str {
+    var t, v = joshua_npc_to_json(n, default_alloc(), err);
+    return must(t, v);
+}
+
+# An NPC's text with one piece of it changed is refused with these words.
+fn refused_with(text: Str, old: cstring, new: cstring, why: cstring): i64 {
+    var at = strstr(str_cstr(text), old);
+    if (at < 0) { return assert_streq("", old, "the text has it"); }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_sub(text, 0, at));
+    str_builder_add_cstr(sb, new);
+    str_builder_add(sb, str_sub(text, at + strlen(old), str_len(text) - at - strlen(old)));
+    var t, v = joshua_npc_from_json(str_builder_build(sb), err);
+    return refused(t, why);
+}
+
+# rust src/npc.rs: npc_serde_roundtrip
+fn test_json() {
+    test_group("an NPC as JSON");
+    var n: *JoshuaNpc = made("WOPR", strategy(JOSHUA_REASONING_RANDOM));
+    var w: *JoshuaWorld = world();
+    put(w, "chair", JOSHUA_ENTITY_PROP, 5.0);
+    tick(n, w);
+    tick(n, w);
+    joshua_npc_decide(n, say("Shall we play a game?"));
+    var to: HVec3d[2];
+    hvec3d_set(&to, 1.0, 0.0, 0.0);
+    hvec3d_set(&to + 24, 1.5, 0.0, 2.0);
+    var t, v = joshua_npc_walk(n, &to, 2, err);
+    must(t, v);
+    var text: Str = json(n);
+    t, v = joshua_npc_from_json(text, err);
+    var back: *JoshuaNpc = joshua_npc_of(must(t, v));
+    assert(str_eq_cstr(back.config.name, "WOPR") == 1 && back.ticks_alive == 2, "it is loaded");
+    assert_eq(joshua_entity_id_same(joshua_npc_entity_id(back), joshua_npc_entity_id(n)), 1, "with its entity");
+    assert_eq(str_eq(json(back), text), 1, "and saved as the same text");
+    joshua_npc_free(back);
+    joshua_npc_free(n);
+    joshua_world_free(w);
+    # What joshua never writes (D17).
+    refused_with(text, "\"ticks_on_the_way\":0", "\"ticks_on_the_way\":3",
+      "invalid parameter: `ticks_on_the_way` can't be above `ticks_alive`");
+    refused_with(text, "\"tried_at\":0", "\"tried_at\":3",
+      "invalid parameter: `tried_at` can't be above `ticks_alive`");
+    refused_with(text, "\"tried_at\":0", "\"tried_at\":1",
+      "invalid parameter: `tried_at` has to be 0 without an `unreachable` place");
+    refused_with(text, "[1.5,0.0,2.0]", "[1.5,0.0]", "invalid parameter: route[1]: this has to be a list of 3 numbers");
+    refused_with(text, "\"walk\":null", "\"walk\":{}", "invalid parameter: `from` is missing");
+    refused_with(text, "\"route\":[[1.0,0.0,0.0],[1.5,0.0,2.0]],\"walk\":null", "\"route\":[],\"walk\":{}",
+      "invalid parameter: `walk` has to be null without a `route`");
+    refused_with(text, "\"in_sight\":[", "\"in_sight\":[1,", "invalid parameter: in_sight[0]: this has to be a text");
+    return refused_with(text, "\"last_action\":\"Wait\"", "\"last_action\":\"Run\"",
+      "invalid parameter: `last_action` has to be Move, Speak, Interact, Wait or Think");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var live = fl_live_count();
+    test_config();
+    test_memory();
+    test_memory_json();
+    test_perceive();
+    test_remembers();
+    test_decides();
+    test_strategy_json();
+    test_json();
+    assert_eq(fl_live_count(), live, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

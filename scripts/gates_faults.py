@@ -16,7 +16,7 @@ MAIN = "    test_ganita();\n"
 CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "the square root of 2 = 1.414213562373095048...");\n'
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
 ASKED = '    if (asked("rng.f64") == 1) {\n        var r = JoshuaRng { word[0] };\n        put_f64(joshua_rng_f64(&r));\n'      # where tests/answers.cyr answers one
-LOOP = "        if (foundation() == 0 && reach() == 0 && time() == 0) { str_builder_putc(said, 45); }\n"
+LOOP = "        if (known() == 0) { str_builder_putc(said, 45); }\n"
 PLAN, LEDGER, REFS = "docs/development/joshua-port-plan.md", "docs/development/ledger.md", "scripts/oracle/refs.py"
 
 MARKED = '''# marked.tcyr — ports a test in a function that nothing calls.
@@ -119,6 +119,7 @@ FAULTS = [
     ("truth", "a product that is off by its last digits", [("src/rng.cyr", "f64_fma(to, u, -b);", "0.0;")], "an answer past 1 ulp"),
     ("truth", "a range that reaches its end", [("src/rng.cyr", "if (x >= high && low < high)", "if (x > high && low < high)")], "an answer past 1 ulp"),
     ("truth", "a radius that counts as its f64", [("src/reach.cyr", "return _joshua_within_exactly(p, q, radius);", "return 1;")], "an answer past 1 ulp"),
+    ("truth", "a walk that arrives a tick late", [("src/walk.cyr", "if (x[0] <= 0.0) { w.arrives = w.arrives - 1; }", "")], "an answer past 1 ulp"),
     ("truth", "a function that is ported and not answered for", [("tests/answers.cyr", 'asked("rng.f64")', 'asked("rng.f63")')], "or none"),
     ("truth", "a function of the port's own that is not answered for", [("tests/answers.cyr", 'asked("setting.written")', 'asked("setting.read")')], "or none"),
     ("truth", "a program that answers too much", [("tests/answers.cyr", LOOP, LOOP + "        if (word[0] == 0) { str_builder_putc(said, 10); }\n")], "or none"),
@@ -126,6 +127,8 @@ FAULTS = [
     ("elf", "a tick whose length is rounded before it is counted", [("src/clock.cyr", "f64_from(ticks * c.whole) / c.parts", "f64_from(ticks) * (f64_from(c.whole) / c.parts)")], "simulation on elf"),
     ("elf", "IDs that a saved simulation forgets to have given out", [("src/simulation.cyr", "    s.ids_issued = _joshua_json_need_whole(d, v, \"ids_issued\")?;", "    _joshua_json_need_whole(d, v, \"ids_issued\")?;")], "simulation on elf"),
     ("elf", "an input of another tick that nobody minds", [("src/replay.cyr", "if (input.tick != f.tick) {", "if (input.tick < 0) {")], "replay on elf"),
+    ("elf", "a walk that goes on otherwise after loading", [("src/npc.cyr", "    w.done2 = x[0];", "    w.done2 = 0.0;")], "acting on elf"),
+    ("elf", "a rule that says its words in every tick", [("src/npc.cyr", "n.strategy.kind != JOSHUA_REASONING_RULE_BASED || n.again == 0;", "1;")], "acting on elf"),
     ("elf", "a suite that ends early", [("tests/silent.tcyr", None, SILENT)], "silent"),
     ("elf", "a warning in a suite", [("tests/scaffold.tcyr", "# The harness.", ONE + "# The harness."), ("tests/scaffold.tcyr", MAIN, MAIN + "    one();\n")], "warnings in scaffold on elf"),
     ("bounds", "a subscript past the end", [("tests/scaffold.tcyr", CHECK, CHECK + "    var few: i64[2];\n    var k = 2 + load8(\"\");\n    few[k] = 0;\n")], "scaffold on bounds"),
@@ -141,6 +144,7 @@ FAULTS = [
     ("fuzz", "a clock that has no time at tick 0", [("src/clock.cyr", "    c.parts = 1.0;", "    c.parts = 0.0;")], "fuzzing, tests/simulation.fcyr"),
     ("fuzz", "an event that is lost in loading", [("src/event.cyr", "        vec_push_a(fl_allocator(), list, e);\n    }\n    d.list = 0;", "        if (i > 0) { vec_push_a(fl_allocator(), list, e); } else { joshua_tick_event_free(e); }\n    }\n    d.list = 0;")], "fuzzing, tests/"),
     ("fuzz", "a player that plays a frame twice after a gap", [("src/replay.cyr", "if (f.tick <= tick) { low = middle + 1; }", "if (f.tick < tick) { low = middle + 1; }")], "fuzzing, tests/replay.fcyr"),
+    ("fuzz", "who hears by where others are now", [("src/npc.cyr", "        a.place = e.position;", "        a.place = *joshua_entity_position(joshua_world_next(w, &v));")], "fuzzing, tests/acting.fcyr"),
     ("fuzz", "a write past the end, in a folder", [("tests/logging/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a read past the end", [("tests/reach.fcyr", None, FUZZER % ("fmt_int(load64(p + 16));\n    println(\"\");\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a harness that does not look at its last block", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);", "0"))], "ends without assert_summary()"),

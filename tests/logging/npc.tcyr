@@ -1,0 +1,66 @@
+# npc.tcyr — what is told when an NPC chooses, and when it can't walk where it should.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write, and its level.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (level > SK_DEBUG) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told * 10 + level;
+    return 0;
+}
+
+# Gives a way that is no place.
+fn nowhere(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    var p: HVec3d;
+    hvec3d_set(&p, F64_INFINITY, 0.0, 0.0);
+    return joshua_route_add(route, &p);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    var err: JoshuaError;
+    var t, v = joshua_simulation_new(0, &err);
+    var s: *JoshuaSimulation = joshua_simulation_of(v);
+    t, v = joshua_simulation_start(s, &err);
+    t, v = joshua_entity_new("guard", JOSHUA_ENTITY_NPC, &err);
+    t, v = joshua_world_spawn(joshua_simulation_world(s), v, &err);
+    var c = 0;
+    var r = 0;
+    t, c = joshua_npc_config_new("Guard", &err);
+    t, r = joshua_reasoning_strategy_random(&err);
+    t, c = joshua_npc_new(joshua_npc_config_of(c), joshua_entity_id(v), joshua_reasoning_strategy_of(r), &err);
+    var n: *JoshuaNpc = joshua_npc_of(c);
+    var npcs = vec_new();
+    vec_push(npcs, n);
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_DEBUG);
+    test_group("what NPCs tell");
+    t, v = joshua_simulation_tick_npcs(s, npcs, &err);
+    assert_streq(&line, "joshua::npc: npc action selected npc=Guard tick=1 action=Wait", "what it has chosen");
+    var p: HVec3d;
+    hvec3d_set(&p, 0.0, F64_NAN, 0.0);
+    t, v = joshua_npc_action_move_to(&p, &err);
+    joshua_npc_decide(n, joshua_npc_action_of(v));
+    t, v = joshua_simulation_tick_npcs(s, npcs, &err);
+    assert_streq(&line, "joshua::npc: cannot walk there npc=Guard why=a place has to be three numbers", "to no place");
+    hvec3d_set(&p, 1.0, 0.0, 0.0);
+    t, v = joshua_npc_action_move_to(&p, &err);
+    joshua_npc_decide(n, joshua_npc_action_of(v));
+    t, v = joshua_simulation_tick_npcs_on(s, npcs, &nowhere, 0, &err);
+    assert_streq(&line, "joshua::npc: cannot walk there npc=Guard why=a way has to be made of numbers", "on no way");
+    assert_eq(told, SK_DEBUG * 10000 + SK_DEBUG * 1000 + SK_WARN * 100 + SK_DEBUG * 10 + SK_WARN,
+      "two of them as warnings");
+    joshua_npc_free(n);
+    joshua_simulation_free(s);
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -94,6 +94,28 @@ fn joshua_npc_action_copy(a: *JoshuaNpcAction, err: *JoshuaError): Result {
     return Ok(c);
 }
 
+# The name of a kind of action.
+#must_use
+fn joshua_npc_action_kind_name(kind): cstring {
+    match kind {
+        JOSHUA_ACTION_MOVE => { return "Move"; }
+        JOSHUA_ACTION_SPEAK => { return "Speak"; }
+        JOSHUA_ACTION_INTERACT => { return "Interact"; }
+        JOSHUA_ACTION_WAIT => { return "Wait"; }
+        _ => { return "Think"; }
+    }
+    return "Think";
+}
+
+# Whether two actions are the same: of one kind, to the same place, or with the same text. A place with a NaN is none.
+#must_use
+fn joshua_npc_action_same(a: *JoshuaNpcAction, b: *JoshuaNpcAction): i64 {
+    if (a.kind != b.kind) { return 0; }
+    if (a.kind == JOSHUA_ACTION_MOVE) { return a.to.x == b.to.x && a.to.y == b.to.y && a.to.z == b.to.z; }
+    if (a.text == 0 || b.text == 0) { return a.text == b.text; }
+    return str_eq(a.text, b.text);
+}
+
 # ── JSON ────────────────────
 
 # An action as JSON, in the shape of 0.2.0: `{"Move":{"x":1.0,"y":0.0,"z":2.0}}`, `"Wait"`. `Ok` with a Str in the

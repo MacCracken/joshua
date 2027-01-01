@@ -389,12 +389,7 @@ fn _joshua_entity_value(d: *JoshuaJson, e: *JoshuaEntity): i64 {
     var v = bayan_json_v_obj_new_a(d.tree);
     v = _joshua_json_put(d, v, "id", _joshua_uuid_value(d, joshua_entity_id(e)));
     v = _joshua_json_put(d, v, "name", bayan_json_v_str_new_a(d.tree, e.name));
-    var kind = 0;
-    if (e.kind == JOSHUA_ENTITY_CUSTOM) {
-        kind = bayan_json_v_str_new_a(d.tree, e.custom);
-        kind = _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "Custom", kind);
-    } else { kind = _joshua_json_cstr(d, _joshua_entity_kind(e.kind)); }
-    v = _joshua_json_put(d, v, "kind", kind);
+    v = _joshua_json_put(d, v, "kind", _joshua_entity_kind_value(d, e.kind, e.custom));
     v = _joshua_json_put(d, v, "position", _joshua_json_three(d, "position", joshua_entity_position(e)));
     v = _joshua_json_put(d, v, "rotation", _joshua_json_three(d, "rotation", joshua_entity_rotation(e)));
     v = _joshua_json_put(d, v, "active", bayan_json_v_bool_new_a(d.tree, e.active != 0));
@@ -412,6 +407,12 @@ fn _joshua_entity_value(d: *JoshuaJson, e: *JoshuaEntity): i64 {
         }
     }
     return _joshua_json_put(d, v, "properties", properties);
+}
+
+# A kind as bayan's value: one of the names, or `{"Custom":"boss"}`.
+fn _joshua_entity_kind_value(d: *JoshuaJson, kind, custom: Str): i64 {
+    if (kind != JOSHUA_ENTITY_CUSTOM) { return _joshua_json_cstr(d, _joshua_entity_kind(kind)); }
+    return _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "Custom", bayan_json_v_str_new_a(d.tree, custom));
 }
 
 # Makes a new entity of bayan's value.

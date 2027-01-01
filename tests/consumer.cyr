@@ -81,6 +81,32 @@ fn main(): i64 {
     if (t == Err || joshua_replay_player_total_frames(v) != 5) { return 16; }
     joshua_replay_player_free(v);
     joshua_simulation_free(sim);
+    # An NPC that walks 1 unit at 3 units a second, which are 20 ticks.
+    t, v = joshua_simulation_new(0, &err);
+    sim = joshua_simulation_of(v);
+    t, v = joshua_simulation_start(sim, &err);
+    t, v = joshua_entity_new("Guard", JOSHUA_ENTITY_NPC, &err);
+    if (t == Ok) { t, v = joshua_simulation_spawn(sim, v, &err); }
+    if (t == Err) { return 17; }
+    var guard: *JoshuaEntity = joshua_entity_of(v);
+    var how = 0;
+    t, how = joshua_reasoning_strategy_random(&err);
+    t, v = joshua_npc_config_new("Guard", &err);
+    if (t == Ok) { t, v = joshua_npc_new(v, joshua_entity_id(guard), how, &err); }
+    if (t == Err) { return 18; }
+    var npcs = vec_new();
+    vec_push(npcs, v);
+    hvec3d_set(&here, 1.0, 0.0, 0.0);
+    t, v = joshua_npc_action_move_to(&here, &err);
+    joshua_npc_decide(vec_get(npcs, 0), v);
+    for (var i = 0; i < 20; i += 1) {
+        if (guard.position.x >= 1.0) { return 19; }
+        t, v = joshua_simulation_tick_npcs(sim, npcs, &err);
+        if (t == Err) { return 20; }
+    }
+    if (guard.position.x != 1.0) { return 21; }
+    joshua_npc_free(vec_get(npcs, 0));
+    joshua_simulation_free(sim);
     # Nothing of this takes memory.
     var used = alloc_used();
     for (var i = 0; i < 1000; i += 1) {

@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 3.2: **simulation and replay (M3) are done**
+**Last updated**: 2027-01-01, after phase 4.1: **NPCs see, remember, decide, walk and hear**
 
 ## Version
 
@@ -23,10 +23,11 @@
 | **2.1** The world | **done** 2027-01-01 |
 | **3.1** The simulation | **done** 2027-01-01 |
 | **3.2** Recordings and their player | **done** 2027-01-01 |
-| **4.1** NPCs | next |
-| The rest of M4, and M5 to M10 | not started |
+| **4.1** NPCs | **done** 2027-01-01 |
+| **4.2** Scenes | next |
+| M5 to M10 | not started |
 
-The [ledger](ledger.md) has 103 of 347 tests, 149 of 542 public items and 11 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
+The [ledger](ledger.md) has 133 of 347 tests, 191 of 542 public items and 13 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
 
 | File in `src/` | What it is |
 |---|---|
@@ -45,22 +46,28 @@ The [ledger](ledger.md) has 103 of 347 tests, 149 of 542 public items and 11 of 
 | `event.cyr` | `JoshuaTickEvent` and `JoshuaPhysicsEvent`: what happens in a tick |
 | `simulation.cyr` | `JoshuaSimulation`: states, ticks, events, IDs and random numbers, metrics, JSON |
 | `replay.cyr` | `JoshuaReplayRecorder`, `JoshuaRecording`, `JoshuaReplayPlayer`: what each tick has brought, with its inputs |
+| `walk.cyr` | where somebody is who walks along points, after each tick and to the nearest f64 |
+| `memory.cyr` | `JoshuaNpcMemory` and `JoshuaMemoryEntry`: what an NPC remembers |
+| `strategy.cyr` | `JoshuaReasoningStrategy` and `JoshuaNpcRule`: scripts, rules, and decisions from outside |
+| `npc.cyr` | `JoshuaNpc`: seeing, deciding, acting, and the tick of all NPCs |
 
-## Checks after phase 3.2
+## Checks after phase 4.1
 
 On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0 and tyche 1.2.4:
 
 - `scripts/gates.sh` passes, and nothing is skipped.
-- Fourteen suites with 692 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
-- The oracle has 31 references, and the port answers 12 of them: 8,500 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 for the time, up to the ends of what an f64 holds, none wrong.
+- Seventeen suites with 868 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
+- The oracle has 31 references, and the port answers 14 of them: 8,700 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 for the time, up to the ends of what an f64 holds, none wrong.
 - A simulation is saved after 150 ticks of chance. The loaded one has the same 200 ticks after that, to the last byte, and so has a copy.
 - 250 simulations are played by calls in any order, and held to the rules of the states. Each is saved now and then, and saved texts with a few wrong bytes are refused, or taken and saved as the same again. This found that a clock with a
   scale such as 1/3 had no time at tick 0.
+- 20,000 walks by hand, from 10⁻³⁰⁰ to 10³⁰⁰ and with many at a tie between two f64s: every place is the nearest one. 200,000 pairs at the edge of a short radius: every decision is the exact one.
+- Eight NPCs are sent around, pushed and given other speeds by chance. Saved and loaded in every tick, they go on as the original, to the last byte. 120 games are played twice, the second time with the list of NPCs turned around: nobody notices.
 - A run of 100 ticks is recorded with its inputs. A new simulation with these inputs gives the same recording, to the last byte. 1,500 recordings by chance, with gaps and with mistakes, are played against a plain list of their ticks.
 - All memory is given back, also when any single block is refused, and nothing has changed then.
 - A program in a project of its own uses `dist/joshua.cyr` with hisab, abaco and tyche on all three targets, and on x86_64 with logging.
-- `scripts/gates_faults.py` plants 54 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
-- CI passed on all three targets up to `34cae15`, which has all of phase 3.1.
+- `scripts/gates_faults.py` plants 58 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
+- CI passed on all three targets up to `c1073f0`, which has all of phase 3.2.
 
 Programs are built with their dead code until the pin reaches cyrius 6.8.1: 6.7.24 refuses to take it out of one with abaco (`[build] dce`).
 
@@ -79,7 +86,7 @@ for these.
 
 JSON, on bayan: a generator is saved in 2.4 µs and loaded in 3.0, and an ID is loaded in 2.6.
 
-The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`), the best of three runs, against the last numbers in `rust-old/bench-history.csv`:
+The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`, `tests/npc.bcyr`), the best of three runs, against the last numbers in `rust-old/bench-history.csv`:
 
 | Benchmark | joshua | Rust | |
 |---|---:|---:|---:|
@@ -91,6 +98,13 @@ The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`), th
 | `replay_record_100_frames` | 18 µs | 3.7 µs | × 4.9 |
 | the next frame of a player | 31 ns | | |
 | saving and loading 10,000 frames | 64 ms | | |
+| `npc_tick` | 3.8 µs | 2.4 µs | × 1.5 |
+| `tick_100_npcs` | 1.5 ms | 0.27 ms | × 5.4 |
+| 100 NPCs set off at once | 2.4 ms | | |
+| 100 NPCs that something else moves in every tick | 7.7 ms | | |
+
+`tick_100_npcs` is a crowd in which many stand exactly at the edge of each other's sight. An NPC that sets off asks abaco, which takes some 20 µs; the ticks after that don't. One that something else pushes in every tick, such as physics, sets off anew each
+time: for crowds of those, steps with pairs of f64s in ganita (K8) would help.
 
 The world against Rust 0.2.0, whose numbers are the last ones in `rust-old/bench-history.csv`, from the same machine. joshua's are the best of three runs while it was very busy (a load of 27 on 16 cores), so they are more on the high side:
 

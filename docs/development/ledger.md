@@ -11,7 +11,7 @@
 | 2.1, done | 31 of 31 | 34 of 34 | 8 of 8 |
 | 3.1, done | 37 of 37 | 54 of 54 | 2 of 2 |
 | 3.2, done | 20 of 20 | 38 of 38 | 1 of 1 |
-| 4.1 | 0 of 30 | 0 of 42 | 0 of 2 |
+| 4.1, done | 30 of 30 | 42 of 42 | 2 of 2 |
 | 4.2 | 0 of 22 | 0 of 24 | 0 of 1 |
 | 5.1 | 0 of 22 | 0 of 46 | 0 of 1 |
 | 6.1 | 0 of 12 | 0 of 11 |  |
@@ -26,7 +26,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 103 of 347 | 149 of 542 | 11 of 18 |
+| **All** | 133 of 347 | 191 of 542 | 13 of 18 |
 
 ## Not carried
 
@@ -133,22 +133,22 @@
 | `src/navigation.rs` | `navigator_serde_roundtrip` | 6.3 |  |
 | `src/npc.rs` | `npc_id_display` | 1.1 | `tests/ids.tcyr:8` |
 | `src/npc.rs` | `npc_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:123` |
-| `src/npc.rs` | `npc_config_serde_roundtrip` | 4.1 |  |
+| `src/npc.rs` | `npc_config_serde_roundtrip` | 4.1 | `tests/npc.tcyr:81` |
 | `src/npc.rs` | `npc_action_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:442` |
 | `src/npc.rs` | `npc_action_move_to` | 3.1 | `tests/simulation.tcyr:442` |
-| `src/npc.rs` | `memory_push_and_evict` | 4.1 |  |
-| `src/npc.rs` | `memory_recent` | 4.1 |  |
-| `src/npc.rs` | `memory_serde_roundtrip` | 4.1 |  |
-| `src/npc.rs` | `perception_serde_roundtrip` | 4.1 |  |
-| `src/npc.rs` | `npc_perceive_in_world` | 4.1 |  |
-| `src/npc.rs` | `npc_perceive_excludes_self` | 4.1 |  |
-| `src/npc.rs` | `npc_scripted_strategy` | 4.1 |  |
-| `src/npc.rs` | `npc_tick_updates_memory` | 4.1 |  |
-| `src/npc.rs` | `npc_serde_roundtrip` | 4.1 |  |
-| `src/npc.rs` | `reasoning_strategy_serde_roundtrip` | 4.1 |  |
-| `src/npc.rs` | `memory_entry_serde_roundtrip` | 4.1 |  |
-| `src/npc.rs` | `failed_tick_changes_nothing` | 4.1 |  |
-| `src/npc.rs` | `highest_priority_wins` | 4.1 |  |
+| `src/npc.rs` | `memory_push_and_evict` | 4.1 | `tests/npc.tcyr:132` |
+| `src/npc.rs` | `memory_recent` | 4.1 | `tests/npc.tcyr:132` |
+| `src/npc.rs` | `memory_serde_roundtrip` | 4.1 | `tests/npc.tcyr:172` |
+| `src/npc.rs` | `perception_serde_roundtrip` | 4.1 | `tests/npc.tcyr:211` |
+| `src/npc.rs` | `npc_perceive_in_world` | 4.1 | `tests/npc.tcyr:211` |
+| `src/npc.rs` | `npc_perceive_excludes_self` | 4.1 | `tests/npc.tcyr:211` |
+| `src/npc.rs` | `npc_scripted_strategy` | 4.1 | `tests/npc.tcyr:321` |
+| `src/npc.rs` | `npc_tick_updates_memory` | 4.1 | `tests/npc.tcyr:269` |
+| `src/npc.rs` | `npc_serde_roundtrip` | 4.1 | `tests/npc.tcyr:428` |
+| `src/npc.rs` | `reasoning_strategy_serde_roundtrip` | 4.1 | `tests/npc.tcyr:383` |
+| `src/npc.rs` | `memory_entry_serde_roundtrip` | 4.1 | `tests/npc.tcyr:172` |
+| `src/npc.rs` | `failed_tick_changes_nothing` | 4.1 | `tests/npc.tcyr:212` |
+| `src/npc.rs` | `highest_priority_wins` | 4.1 | `tests/npc.tcyr:321` |
 | `src/npc.rs` | `npc_and_entity_ids_of_a_seed_differ` | 1.1 | `tests/ids.tcyr:68` |
 | `src/npc.rs` | `npc_has_emotional_state` | 6.1 |  |
 | `src/npc.rs` | `npc_stimulate_and_classify` | 6.1 |  |
@@ -336,22 +336,22 @@
 | `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 | `tests/world.tcyr:165` |
 | `tests/integration.rs` | `replay_record_and_playback` | 3.2 | `tests/replay.tcyr:198` |
 | `tests/integration.rs` | `scene_load_and_spawn` | 4.2 |  |
-| `tests/integration.rs` | `npc_perceive_and_tick` | 4.1 |  |
+| `tests/integration.rs` | `npc_perceive_and_tick` | 4.1 | `tests/npc.tcyr:270` |
 | `tests/integration.rs` | `multiplayer_session` | 9.1 |  |
 | `tests/integration.rs` | `script_registry` | 8.1 |  |
 | `tests/integration.rs` | `editor_undo_redo` | 5.1 |  |
-| `tests/npcs.rs` | `npc_walks_at_its_speed_until_it_arrives` | 4.1 |  |
-| `tests/npcs.rs` | `npc_faces_where_it_goes` | 4.1 |  |
-| `tests/npcs.rs` | `npc_can_change_its_mind` | 4.1 |  |
-| `tests/npcs.rs` | `script_goes_on_after_the_npc_has_arrived` | 4.1 |  |
-| `tests/npcs.rs` | `rule_is_followed_as_long_as_it_is_there` | 4.1 |  |
-| `tests/npcs.rs` | `speech_is_heard_by_those_around` | 4.1 |  |
-| `tests/npcs.rs` | `memory_reaches_back_further_than_a_second` | 4.1 |  |
-| `tests/npcs.rs` | `npcs_see_the_same_world_whatever_their_order` | 4.1 |  |
-| `tests/npcs.rs` | `absent_npcs_do_nothing` | 4.1 |  |
-| `tests/npcs.rs` | `impossible_moves_do_no_harm` | 4.1 |  |
-| `tests/npcs.rs` | `unreachable_places_are_remembered_and_tried_again_later` | 4.1 |  |
-| `tests/npcs.rs` | `walking_survives_saving` | 4.1 |  |
+| `tests/npcs.rs` | `npc_walks_at_its_speed_until_it_arrives` | 4.1 | `tests/acting.tcyr:119` |
+| `tests/npcs.rs` | `npc_faces_where_it_goes` | 4.1 | `tests/acting.tcyr:170` |
+| `tests/npcs.rs` | `npc_can_change_its_mind` | 4.1 | `tests/acting.tcyr:192` |
+| `tests/npcs.rs` | `script_goes_on_after_the_npc_has_arrived` | 4.1 | `tests/acting.tcyr:212` |
+| `tests/npcs.rs` | `rule_is_followed_as_long_as_it_is_there` | 4.1 | `tests/acting.tcyr:236` |
+| `tests/npcs.rs` | `speech_is_heard_by_those_around` | 4.1 | `tests/acting.tcyr:298` |
+| `tests/npcs.rs` | `memory_reaches_back_further_than_a_second` | 4.1 | `tests/acting.tcyr:340` |
+| `tests/npcs.rs` | `npcs_see_the_same_world_whatever_their_order` | 4.1 | `tests/acting.tcyr:340` |
+| `tests/npcs.rs` | `absent_npcs_do_nothing` | 4.1 | `tests/acting.tcyr:377` |
+| `tests/npcs.rs` | `impossible_moves_do_no_harm` | 4.1 | `tests/acting.tcyr:377` |
+| `tests/npcs.rs` | `unreachable_places_are_remembered_and_tried_again_later` | 4.1 | `tests/acting.tcyr:459` |
+| `tests/npcs.rs` | `walking_survives_saving` | 4.1 | `tests/acting.tcyr:533` |
 | `tests/npcs.rs` | `speed_comes_from_the_scene` | 4.2 |  |
 | `tests/npcs.rs` | `npc_finds_the_way_around_a_wall` | 6.3 |  |
 | `tests/regressions.rs` | `world_order_is_spawn_order` | 2.1 | `tests/world.tcyr:106` |
@@ -367,9 +367,9 @@
 | `tests/regressions.rs` | `metrics_count_active_npcs` | 3.1 | `tests/simulation.tcyr:345` |
 | `tests/regressions.rs` | `recording_can_start_in_the_middle_of_a_run` | 3.2 | `tests/replay.tcyr:153` |
 | `tests/regressions.rs` | `frames_out_of_order_are_an_error` | 3.2 | `tests/replay.tcyr:115` |
-| `tests/regressions.rs` | `memory_without_capacity_stays_empty` | 4.1 |  |
-| `tests/regressions.rs` | `script_starts_with_its_first_action` | 4.1 |  |
-| `tests/regressions.rs` | `first_of_equal_rules_wins` | 4.1 |  |
+| `tests/regressions.rs` | `memory_without_capacity_stays_empty` | 4.1 | `tests/npc.tcyr:133` |
+| `tests/regressions.rs` | `script_starts_with_its_first_action` | 4.1 | `tests/npc.tcyr:322` |
+| `tests/regressions.rs` | `first_of_equal_rules_wins` | 4.1 | `tests/npc.tcyr:322` |
 | `tests/regressions.rs` | `bad_scene_spawns_nothing` | 4.2 |  |
 | `tests/regressions.rs` | `positions_that_are_not_finite_are_rejected` | 4.2 |  |
 | `tests/regressions.rs` | `player_ids_and_hosts_are_unique` | 9.1 |  |
@@ -610,55 +610,55 @@
 | `src/npc.rs` | `NpcId::from_seed` | 1.1 | `ids.npc` | `src/ids.cyr:38` |
 | `src/npc.rs` | `NpcId::default` | 1.1 |  | `src/ids.cyr:28` |
 | `src/npc.rs` | `NpcId::display` | 1.1 |  | `src/ids.cyr:67` |
-| `src/npc.rs` | `NpcConfig` | 4.1 |  |  |
-| `src/npc.rs` | `NpcConfig::json` | 4.1 |  |  |
-| `src/npc.rs` | `NpcConfig::new` | 4.1 |  |  |
-| `src/npc.rs` | `NpcConfig::with_speed` | 4.1 |  |  |
-| `src/npc.rs` | `NpcConfig::with_personality` | 4.1 |  |  |
-| `src/npc.rs` | `NpcConfig::with_perception_radius` | 4.1 |  |  |
-| `src/npc.rs` | `NpcConfig::with_memory_capacity` | 4.1 |  |  |
+| `src/npc.rs` | `NpcConfig` | 4.1 |  | `src/npc.cyr:19` |
+| `src/npc.rs` | `NpcConfig::json` | 4.1 |  | `src/npc.cyr:807` |
+| `src/npc.rs` | `NpcConfig::new` | 4.1 |  | `src/npc.cyr:37` |
+| `src/npc.rs` | `NpcConfig::with_speed` | 4.1 |  | `src/npc.cyr:19` |
+| `src/npc.rs` | `NpcConfig::with_personality` | 4.1 |  | `src/npc.cyr:72` |
+| `src/npc.rs` | `NpcConfig::with_perception_radius` | 4.1 |  | `src/npc.cyr:19` |
+| `src/npc.rs` | `NpcConfig::with_memory_capacity` | 4.1 |  | `src/npc.cyr:20` |
 | `src/npc.rs` | `NpcAction` | 3.1 |  | `src/action.cyr:7` |
-| `src/npc.rs` | `NpcAction::json` | 3.1 |  | `src/action.cyr:101` |
+| `src/npc.rs` | `NpcAction::json` | 3.1 |  | `src/action.cyr:123` |
 | `src/npc.rs` | `NpcAction::move_to` | 3.1 |  | `src/action.cyr:30` |
-| `src/npc.rs` | `Perception` | 4.1 |  |  |
-| `src/npc.rs` | `Perception::json` | 4.1 |  |  |
-| `src/npc.rs` | `PerceivedEntity` | 4.1 |  |  |
-| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  |  |
-| `src/npc.rs` | `MemoryEntry` | 4.1 |  |  |
-| `src/npc.rs` | `MemoryEntry::json` | 4.1 |  |  |
-| `src/npc.rs` | `MemoryEntry::tick` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::json` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::new` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::push` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::len` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::is_empty` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::capacity` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::iter` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::recent` | 4.1 |  |  |
-| `src/npc.rs` | `NpcMemory::clear` | 4.1 |  |  |
-| `src/npc.rs` | `ReasoningStrategy` | 4.1 |  |  |
-| `src/npc.rs` | `ReasoningStrategy::json` | 4.1 |  |  |
-| `src/npc.rs` | `NpcRule` | 4.1 |  |  |
-| `src/npc.rs` | `NpcRule::json` | 4.1 |  |  |
-| `src/npc.rs` | `NpcRule::new` | 4.1 |  |  |
-| `src/npc.rs` | `NpcRule::with_priority` | 4.1 |  |  |
-| `src/npc.rs` | `Npc` | 4.1 |  |  |
-| `src/npc.rs` | `Npc::json` | 4.1 |  |  |
-| `src/npc.rs` | `Npc::new` | 4.1 |  |  |
-| `src/npc.rs` | `Npc::with_tick_secs` | 4.1 | `feelings.fade` |  |
-| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` |  |
-| `src/npc.rs` | `Npc::select_action` | 4.1 |  |  |
-| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given |  |
-| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` |  |
-| `src/npc.rs` | `Npc::decide` | 4.1 |  |  |
-| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths`, `feelings.grow`, `feelings.threat`, `feelings.fade` |  |
+| `src/npc.rs` | `Perception` | 4.1 |  | `src/npc.cyr:206` |
+| `src/npc.rs` | `Perception::json` | 4.1 |  | `src/npc.cyr:833` |
+| `src/npc.rs` | `PerceivedEntity` | 4.1 |  | `src/npc.cyr:195` |
+| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  | `src/npc.cyr:826` |
+| `src/npc.rs` | `MemoryEntry` | 4.1 |  | `src/memory.cyr:8` |
+| `src/npc.rs` | `MemoryEntry::json` | 4.1 |  | `src/memory.cyr:228` |
+| `src/npc.rs` | `MemoryEntry::tick` | 4.1 |  | `src/memory.cyr:23` |
+| `src/npc.rs` | `NpcMemory` | 4.1 |  | `src/memory.cyr:126` |
+| `src/npc.rs` | `NpcMemory::json` | 4.1 |  | `src/memory.cyr:247` |
+| `src/npc.rs` | `NpcMemory::new` | 4.1 |  | `src/memory.cyr:135` |
+| `src/npc.rs` | `NpcMemory::push` | 4.1 |  | `src/memory.cyr:169` |
+| `src/npc.rs` | `NpcMemory::len` | 4.1 |  | `src/memory.cyr:191` |
+| `src/npc.rs` | `NpcMemory::is_empty` | 4.1 |  | `src/memory.cyr:191` |
+| `src/npc.rs` | `NpcMemory::capacity` | 4.1 |  | `src/memory.cyr:196` |
+| `src/npc.rs` | `NpcMemory::iter` | 4.1 |  | `src/memory.cyr:201` |
+| `src/npc.rs` | `NpcMemory::recent` | 4.1 |  | `src/memory.cyr:210` |
+| `src/npc.rs` | `NpcMemory::clear` | 4.1 |  | `src/memory.cyr:217` |
+| `src/npc.rs` | `ReasoningStrategy` | 4.1 |  | `src/strategy.cyr:8` |
+| `src/npc.rs` | `ReasoningStrategy::json` | 4.1 |  | `src/strategy.cyr:194` |
+| `src/npc.rs` | `NpcRule` | 4.1 |  | `src/strategy.cyr:27` |
+| `src/npc.rs` | `NpcRule::json` | 4.1 |  | `src/strategy.cyr:175` |
+| `src/npc.rs` | `NpcRule::new` | 4.1 |  | `src/strategy.cyr:47` |
+| `src/npc.rs` | `NpcRule::with_priority` | 4.1 |  | `src/strategy.cyr:47` |
+| `src/npc.rs` | `Npc` | 4.1 |  | `src/npc.cyr:101` |
+| `src/npc.rs` | `Npc::json` | 4.1 |  | `src/npc.cyr:853` |
+| `src/npc.rs` | `Npc::new` | 4.1 |  | `src/npc.cyr:127` |
+| `src/npc.rs` | `Npc::with_tick_secs` | 4.1 |  | `src/npc.cyr:101` |
+| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` | `src/npc.cyr:222` |
+| `src/npc.rs` | `Npc::select_action` | 4.1 |  | `src/npc.cyr:389` |
+| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given | `src/npc.cyr:503` |
+| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` | `src/npc.cyr:516` |
+| `src/npc.rs` | `Npc::decide` | 4.1 |  | `src/npc.cyr:380` |
+| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths` | `src/npc.cyr:434` |
 | `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  |  |
 | `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` |  |
 | `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  |  |
 | `src/npc.rs` | `Npc::stimulate` | 6.1 |  |  |
 | `src/npc.rs` | `Npc::mood_state` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::mood` | 6.1 |  |  |
+| `src/npc.rs` | `Npc::mood` | 6.1 | `feelings.grow`, `feelings.threat` |  |
 | `src/npc.rs` | `Npc::record_interaction` | 6.1 |  |  |
 | `src/npc.rs` | `Npc::relationship_to` | 6.1 |  |  |
 | `src/npc.rs` | `Npc::allies` | 6.1 |  |  |
@@ -880,8 +880,8 @@
 | `src/simulation.rs` | `Simulation::despawn` | 3.1 |  | `src/simulation.cyr:381` |
 | `src/simulation.rs` | `Simulation::emit` | 3.1 |  | `src/simulation.cyr:352` |
 | `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  |  |
-| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` |  |
-| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` |  |
+| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:677` |
+| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:687` |
 | `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
 | `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` | `src/simulation.cyr:311` |
 | `src/simulation.rs` | `Simulation::rng` | 3.1 | the generator itself | `src/simulation.cyr:302` |
@@ -951,8 +951,8 @@
 | `benches/benchmarks.rs` | `world_query_radius_indexed_1000` | 2.1 | `tests/world.bcyr:30` |
 | `benches/benchmarks.rs` | `simulation_step` | 3.1 | `tests/simulation.bcyr:18` |
 | `benches/benchmarks.rs` | `simulation_100_ticks` | 3.1 | `tests/simulation.bcyr:24` |
-| `benches/benchmarks.rs` | `npc_tick` | 4.1 |  |
-| `benches/benchmarks.rs` | `tick_100_npcs` | 4.1 |  |
+| `benches/benchmarks.rs` | `npc_tick` | 4.1 | `tests/npc.bcyr:34` |
+| `benches/benchmarks.rs` | `tick_100_npcs` | 4.1 | `tests/npc.bcyr:39` |
 | `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 |  |
 | `benches/benchmarks.rs` | `world_snapshot_500` | 2.1 | `tests/world.bcyr:46` |
 | `benches/benchmarks.rs` | `replay_record_100_frames` | 3.2 | `tests/replay.bcyr:20` |

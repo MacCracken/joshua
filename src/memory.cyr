@@ -1,0 +1,370 @@
+# memory.cyr — what an NPC remembers: what it saw, did and heard, and what a game wants it to. When there is no room for
+# more, the oldest goes.
+#
+#     var t, m = joshua_memory_entry_received(7, "captain", "Keep the gate shut", &err);
+#     if (t == Ok) { t, m = joshua_npc_memory_push(npc.memory, joshua_memory_entry_of(m), &err); }
+
+# The kinds of memories. They are never renumbered.
+# rust src/npc.rs: MemoryEntry
+enum JoshuaMemoryKind {
+    # Saw something: `text` describes it.
+    JOSHUA_MEMORY_PERCEIVED = 0;
+    # Did something: `action`.
+    JOSHUA_MEMORY_ACTED = 1;
+    # Heard something: `text` says from whom, and `content` what.
+    JOSHUA_MEMORY_RECEIVED = 2;
+    # Felt something else: `text` describes it.
+    JOSHUA_MEMORY_MOOD_CHANGED = 3;
+    # Something of the game's own: `text` is its kind, and `content` its payload as JSON, which bayan reads.
+    JOSHUA_MEMORY_CUSTOM = 4;
+}
+
+# A memory, and the tick that it is of. What its kind doesn't have is 0.
+# rust src/npc.rs: MemoryEntry::tick
+struct JoshuaMemoryEntry { kind; tick; text: Str; content: Str; action: *JoshuaNpcAction; }
+
+# What an address of a memory is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_memory_entry_of(p): *JoshuaMemoryEntry { return p; }
+
+# Having seen something.
+#must_use
+fn joshua_memory_entry_perceived(tick, description: Str, err: *JoshuaError): Result {
+    return _joshua_memory_entry_make(JOSHUA_MEMORY_PERCEIVED, tick, description, 0, err);
+}
+
+# Having done something, which the memory copies.
+#must_use
+fn joshua_memory_entry_acted(tick, action: *JoshuaNpcAction, err: *JoshuaError): Result {
+    var e = _joshua_memory_entry_make(JOSHUA_MEMORY_ACTED, tick, 0, 0, err)?;
+    var m: *JoshuaMemoryEntry = joshua_memory_entry_of(e);
+    var t, a = joshua_npc_action_copy(action, err);
+    if (t == Err) {
+        joshua_memory_entry_free(m);
+        return Err(a);
+    }
+    m.action = a;
+    return Ok(m);
+}
+
+# Having heard something from somebody.
+#must_use
+fn joshua_memory_entry_received(tick, source: Str, content: Str, err: *JoshuaError): Result {
+    return _joshua_memory_entry_make(JOSHUA_MEMORY_RECEIVED, tick, source, content, err);
+}
+
+# Feeling something else than before.
+#must_use
+fn joshua_memory_entry_mood_changed(tick, description: Str, err: *JoshuaError): Result {
+    return _joshua_memory_entry_make(JOSHUA_MEMORY_MOOD_CHANGED, tick, description, 0, err);
+}
+
+# Something of the game's own: a name for its kind, and a value of bayan's, which it copies. `Err` without memory, for a
+# name that is no UTF-8, and for a value as joshua_entity_set refuses it.
+#must_use
+fn joshua_memory_entry_custom(tick, kind: Str, payload, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_need_utf8(kind, err)?;
+    if (payload == 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a memory needs a payload"); }
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_memory_entry_custom(&d, tick, kind, payload);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# The same with a document that is there.
+#must_use
+fn _joshua_memory_entry_custom(d: *JoshuaJson, tick, kind: Str, payload): Result {
+    var sorted = _joshua_json_sorted(d, "payload", payload, _JOSHUA_PROPERTY_DEEP);
+    var text: Str = _joshua_json_build(d, sorted, fl_allocator())?;
+    var t, v = _joshua_memory_entry_make(JOSHUA_MEMORY_CUSTOM, tick, kind, text, d.err);
+    _joshua_give_back(text);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A memory with copies of its texts, which are 0 for those that have none.
+#must_use
+fn _joshua_memory_entry_make(kind, tick, text: Str, content: Str, err: *JoshuaError): Result {
+    if (tick < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a tick can't be below 0"); }
+    if (text != 0) { _joshua_need_utf8(text, err)?; }
+    if (content != 0) { _joshua_need_utf8(content, err)?; }
+    var m: *JoshuaMemoryEntry = joshua_memory_entry_of(alloc_via(fl_allocator(), sizeof(JoshuaMemoryEntry)));
+    if (m == 0) { return _joshua_memory_no_memory(err); }
+    memset(m, 0, sizeof(JoshuaMemoryEntry));
+    m.kind = kind;
+    m.tick = tick;
+    if (text != 0) { m.text = _joshua_keep(text); }
+    if (content != 0) { m.content = _joshua_keep(content); }
+    if ((text != 0 && m.text == 0) || (content != 0 && m.content == 0)) {
+        joshua_memory_entry_free(m);
+        return _joshua_memory_no_memory(err);
+    }
+    return Ok(m);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_memory_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for what an NPC remembers");
+}
+
+# Gives a memory back. 0 is fine.
+fn joshua_memory_entry_free(m: *JoshuaMemoryEntry): i64 {
+    if (m == 0) { return 0; }
+    _joshua_give_back(m.text);
+    _joshua_give_back(m.content);
+    joshua_npc_action_free(m.action);
+    return free_via(fl_allocator(), m);
+}
+
+# ── all that an NPC remembers ────────────────────
+
+# The memories of an NPC, at most `capacity`. `entries` is a ring: the oldest one is at `first`.
+# rust src/npc.rs: NpcMemory
+struct JoshuaNpcMemory { capacity; entries; first; }
+
+# What an address of an NPC's memories is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_npc_memory_of(p): *JoshuaNpcMemory { return p; }
+
+# An empty memory with room for so many. With 0 nothing is remembered.
+# rust src/npc.rs: NpcMemory::new
+#must_use
+fn joshua_npc_memory_new(capacity, err: *JoshuaError): Result {
+    if (capacity < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a count can't be below 0"); }
+    var m: *JoshuaNpcMemory = joshua_npc_memory_of(alloc_via(fl_allocator(), sizeof(JoshuaNpcMemory)));
+    if (m == 0) { return _joshua_memory_no_memory(err); }
+    m.capacity = capacity;
+    m.first = 0;
+    m.entries = vec_with_capacity_a(fl_allocator(), 0);
+    if (m.entries == 0) {
+        free_via(fl_allocator(), m);
+        return _joshua_memory_no_memory(err);
+    }
+    return Ok(m);
+}
+
+# Gives all memories back. 0 is fine.
+fn joshua_npc_memory_free(m: *JoshuaNpcMemory): i64 {
+    if (m == 0) { return 0; }
+    joshua_npc_memory_clear(m);
+    vec_free_a(fl_allocator(), m.entries);
+    return free_via(fl_allocator(), m);
+}
+
+# Makes room for `more` memories: 1, or 0 without memory. So many can't fail to be remembered after that.
+#must_use
+fn _joshua_npc_memory_room(m: *JoshuaNpcMemory, more): i64 {
+    var n = vec_len(m.entries);
+    if (more > m.capacity - n) { more = m.capacity - n; }
+    return more <= 0 || _joshua_room(m.entries, more) == 0;
+}
+
+# Remembers something. The memory owns it from then on, but not after an `Err`. When there is no room for more, the
+# oldest one goes.
+# rust src/npc.rs: NpcMemory::push
+#must_use
+fn joshua_npc_memory_push(m: *JoshuaNpcMemory, e: *JoshuaMemoryEntry, err: *JoshuaError): Result {
+    if (_joshua_npc_memory_room(m, 1) == 0) { return _joshua_memory_no_memory(err); }
+    return Ok(_joshua_npc_memory_add(m, e));
+}
+
+# The same when there is room.
+fn _joshua_npc_memory_add(m: *JoshuaNpcMemory, e: *JoshuaMemoryEntry): i64 {
+    var n = vec_len(m.entries);
+    if (m.capacity == 0) { return joshua_memory_entry_free(e); }
+    if (n < m.capacity) {
+        vec_push_a(fl_allocator(), m.entries, e);
+        return 0;
+    }
+    joshua_memory_entry_free(vec_get(m.entries, m.first));
+    vec_set(m.entries, m.first, e);
+    m.first = (m.first + 1) % n;
+    return 0;
+}
+
+# How many memories there are.
+# rust src/npc.rs: NpcMemory::len, NpcMemory::is_empty
+#must_use
+fn joshua_npc_memory_count(m: *JoshuaNpcMemory): i64 { return vec_len(m.entries); }
+
+# How many there can be.
+# rust src/npc.rs: NpcMemory::capacity
+#must_use
+fn joshua_npc_memory_capacity(m: *JoshuaNpcMemory): i64 { return m.capacity; }
+
+# The i-th memory, the oldest one first and counted from 0, or 0 when there are not so many.
+# rust src/npc.rs: NpcMemory::iter
+#must_use
+fn joshua_npc_memory_entry(m: *JoshuaNpcMemory, i): *JoshuaMemoryEntry {
+    var n = vec_len(m.entries);
+    if (i < 0 || i >= n) { return joshua_memory_entry_of(0); }
+    return joshua_memory_entry_of(vec_get(m.entries, (m.first + i) % n));
+}
+
+# The same with the newest one first.
+# rust src/npc.rs: NpcMemory::recent
+#must_use
+fn joshua_npc_memory_recent(m: *JoshuaNpcMemory, i): *JoshuaMemoryEntry {
+    return joshua_npc_memory_entry(m, vec_len(m.entries) - 1 - i);
+}
+
+# Forgets everything.
+# rust src/npc.rs: NpcMemory::clear
+fn joshua_npc_memory_clear(m: *JoshuaNpcMemory): i64 {
+    for (var i = 0; i < vec_len(m.entries); i += 1) { joshua_memory_entry_free(vec_get(m.entries, i)); }
+    m.first = 0;
+    return vec_truncate(m.entries, 0);
+}
+
+# ── JSON ────────────────────
+
+# A memory as JSON, in the shape of 0.2.0: `{"Perceived":{"tick":1,"description":"…"}}`. `Ok` with a Str in the memory
+# of `al`.
+# rust src/npc.rs: MemoryEntry::json
+#must_use
+fn joshua_memory_entry_to_json(m: *JoshuaMemoryEntry, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_memory_entry_value, m, al, err);
+}
+
+# A new memory from such a text.
+#must_use
+fn joshua_memory_entry_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_memory_entry_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# All memories as JSON: `{"capacity":100,"entries":[…]}`, the oldest one first.
+# rust src/npc.rs: NpcMemory::json
+#must_use
+fn joshua_npc_memory_to_json(m: *JoshuaNpcMemory, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_npc_memory_value, m, al, err);
+}
+
+# New memories from such a text. `Err` also when there are more of them than there is room for (D17).
+#must_use
+fn joshua_npc_memory_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_npc_memory_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A memory as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_memory_entry_value(d: *JoshuaJson, m: *JoshuaMemoryEntry): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var out = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick", bayan_json_v_uint_new_a(d.tree, m.tick));
+    match m.kind {
+        JOSHUA_MEMORY_PERCEIVED => {
+            v = _joshua_json_put(d, v, "description", bayan_json_v_str_new_a(d.tree, m.text));
+            return _joshua_json_put(d, out, "Perceived", v);
+        }
+        JOSHUA_MEMORY_ACTED => {
+            v = _joshua_json_put(d, v, "action", _joshua_npc_action_value(d, m.action));
+            return _joshua_json_put(d, out, "Acted", v);
+        }
+        JOSHUA_MEMORY_RECEIVED => {
+            v = _joshua_json_put(d, v, "source", bayan_json_v_str_new_a(d.tree, m.text));
+            v = _joshua_json_put(d, v, "content", bayan_json_v_str_new_a(d.tree, m.content));
+            return _joshua_json_put(d, out, "Received", v);
+        }
+        JOSHUA_MEMORY_MOOD_CHANGED => {
+            v = _joshua_json_put(d, v, "description", bayan_json_v_str_new_a(d.tree, m.text));
+            return _joshua_json_put(d, out, "MoodChanged", v);
+        }
+        _ => {
+            v = _joshua_json_put(d, v, "kind", bayan_json_v_str_new_a(d.tree, m.text));
+            v = _joshua_json_put(d, v, "payload", bayan_json_v_parse_a(d.tree, m.content));
+            return _joshua_json_put(d, out, "Custom", v);
+        }
+    }
+    return 0;
+}
+
+# Makes a new memory of bayan's value.
+#must_use
+fn _joshua_memory_entry_read(d: *JoshuaJson, v): Result {
+    var inner = _joshua_json_need_one(d, v, 0)?;
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    if (str_eq_cstr(name, "Perceived") == 1) {
+        var tick = _joshua_json_need_count(d, inner, "tick")?;
+        return joshua_memory_entry_perceived(tick, _joshua_json_need_text(d, inner, "description")?, d.err);
+    }
+    if (str_eq_cstr(name, "Acted") == 1) {
+        var tick = _joshua_json_need_count(d, inner, "tick")?;
+        var action = _joshua_npc_action_read(d, _joshua_json_need(d, inner, "action")?, "action")?;
+        var t, m = joshua_memory_entry_acted(tick, joshua_npc_action_of(action), d.err);
+        joshua_npc_action_free(joshua_npc_action_of(action));
+        if (t == Err) { return Err(m); }
+        return Ok(m);
+    }
+    if (str_eq_cstr(name, "Received") == 1) {
+        var tick = _joshua_json_need_count(d, inner, "tick")?;
+        var source: Str = _joshua_json_need_text(d, inner, "source")?;
+        return joshua_memory_entry_received(tick, source, _joshua_json_need_text(d, inner, "content")?, d.err);
+    }
+    if (str_eq_cstr(name, "MoodChanged") == 1) {
+        var tick = _joshua_json_need_count(d, inner, "tick")?;
+        return joshua_memory_entry_mood_changed(tick, _joshua_json_need_text(d, inner, "description")?, d.err);
+    }
+    if (str_eq_cstr(name, "Custom") == 1) {
+        var tick = _joshua_json_need_count(d, inner, "tick")?;
+        var kind: Str = _joshua_json_need_text(d, inner, "kind")?;
+        return _joshua_memory_entry_custom(d, tick, kind, _joshua_json_need(d, inner, "payload")?);
+    }
+    return _joshua_json_wrong(d, 0, "has to be Perceived, Acted, Received, MoodChanged or Custom");
+}
+
+# All memories as bayan's value.
+fn _joshua_npc_memory_value(d: *JoshuaJson, m: *JoshuaNpcMemory): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "capacity", bayan_json_v_uint_new_a(d.tree, m.capacity));
+    var all = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < joshua_npc_memory_count(m) && all != 0; i += 1) {
+        d.list = "entries";
+        d.at = i;
+        var one = _joshua_memory_entry_value(d, joshua_npc_memory_entry(m, i));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { return 0; }
+    }
+    d.list = 0;
+    return _joshua_json_put(d, v, "entries", all);
+}
+
+# Makes new memories of bayan's value.
+#must_use
+fn _joshua_npc_memory_read(d: *JoshuaJson, v): Result {
+    var capacity = _joshua_json_need_count(d, v, "capacity")?;
+    var all = _joshua_json_need_list(d, v, "entries")?;
+    var n = bayan_json_v_arr_len(all);
+    if (n > capacity) { return _joshua_json_wrong(d, "entries", "has more of them than `capacity` says"); }
+    var m: *JoshuaNpcMemory = joshua_npc_memory_of(joshua_npc_memory_new(capacity, d.err)?);
+    if (_joshua_npc_memory_room(m, n) == 0) {
+        joshua_npc_memory_free(m);
+        return _joshua_memory_no_memory(d.err);
+    }
+    for (var i = 0; i < n; i += 1) {
+        d.list = "entries";
+        d.at = i;
+        var t, e = _joshua_memory_entry_read(d, bayan_json_v_arr_get(all, i));
+        if (t == Err) {
+            joshua_npc_memory_free(m);
+            return Err(e);
+        }
+        _joshua_npc_memory_add(m, joshua_memory_entry_of(e));
+    }
+    d.list = 0;
+    return Ok(m);
+}

@@ -1,0 +1,1140 @@
+# npc.cyr — NPCs: they look around, remember, decide and act, tick by tick.
+#
+#     var t, c = joshua_npc_config_new("Guard", &err);
+#     var u, s = joshua_reasoning_strategy_random(&err);
+#     t, c = joshua_npc_new(joshua_npc_config_of(c), joshua_entity_id(e), joshua_reasoning_strategy_of(s), &err);
+#     var guard: *JoshuaNpc = joshua_npc_of(c);
+#     vec_push(npcs, guard);
+#     joshua_npc_decide(guard, joshua_npc_action_of(a));                  # an action, such as going somewhere
+#     t, c = joshua_simulation_tick_npcs(sim, npcs, &err);                # in each tick, before joshua_simulation_step
+#
+# In a tick all of them look at the world first and choose. None sees or hears yet what the others do in that tick, so
+# their order doesn't matter for it (C15).
+
+# ── configuration ────────────────────
+
+# Who an NPC is. `personality_prompt` tells a language model about it. `perception_radius` is how far it sees and hears,
+# and `speed` how fast it walks, in units of the world and for each second; both are settings, the decimals that are
+# written. Whoever wants others sets them, before the NPC is made or later. `memory_capacity` counts when it is made.
+# rust src/npc.rs: NpcConfig, NpcConfig::with_speed, NpcConfig::with_perception_radius
+# rust src/npc.rs: NpcConfig::with_memory_capacity
+struct JoshuaNpcConfig {
+    id: JoshuaNpcId;
+    name: Str;
+    personality_prompt: Str;
+    perception_radius: f64;
+    memory_capacity;
+    speed: f64;
+}
+
+# What an address of a configuration is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_npc_config_of(p): *JoshuaNpcConfig { return p; }
+
+# An NPC with this name, a random ID, no personality, a radius of 50, room for 100 memories and a speed of 3. Whoever
+# makes it gives it back with joshua_npc_config_free, until an NPC takes it.
+# rust src/npc.rs: NpcConfig::new
+#must_use
+fn joshua_npc_config_new(name: Str, err: *JoshuaError): Result {
+    var id: JoshuaNpcId;
+    joshua_npc_id_new(&id, err)?;
+    return _joshua_npc_config_with(&id, name, "", err);
+}
+
+# The same with an ID that there is, and a personality.
+#must_use
+fn _joshua_npc_config_with(id: *JoshuaNpcId, name: Str, prompt: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(name, err)?;
+    _joshua_need_utf8(prompt, err)?;
+    var c: *JoshuaNpcConfig = joshua_npc_config_of(alloc_via(fl_allocator(), sizeof(JoshuaNpcConfig)));
+    if (c == 0) { return _joshua_npc_no_memory(err); }
+    c.id = *id;
+    c.perception_radius = 50.0;
+    c.memory_capacity = 100;
+    c.speed = 3.0;
+    c.name = _joshua_keep(name);
+    c.personality_prompt = _joshua_keep(prompt);
+    if (c.name != 0 && c.personality_prompt != 0) { return Ok(c); }
+    joshua_npc_config_free(c);
+    return _joshua_npc_no_memory(err);
+}
+
+# Gives a configuration back. 0 is fine.
+fn joshua_npc_config_free(c: *JoshuaNpcConfig): i64 {
+    if (c == 0) { return 0; }
+    _joshua_give_back(c.name);
+    _joshua_give_back(c.personality_prompt);
+    return free_via(fl_allocator(), c);
+}
+
+# Says who the NPC is and how it behaves, for a language model.
+# rust src/npc.rs: NpcConfig::with_personality
+#must_use
+fn joshua_npc_config_set_personality(c: *JoshuaNpcConfig, prompt: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(prompt, err)?;
+    var own: Str = _joshua_keep(prompt);
+    if (own == 0) { return _joshua_npc_no_memory(err); }
+    _joshua_give_back(c.personality_prompt);
+    c.personality_prompt = own;
+    return Ok(0);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_npc_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for an NPC");
+}
+
+# ── NPCs ────────────────────
+
+# After so many ticks an NPC tries again to get where there was no way (C18).
+const _JOSHUA_PATIENCE = 60;
+
+# An NPC and the entity that it moves. `config`, `memory`, `strategy` and `tick_secs` are for everybody to change; for
+# all else there are functions.
+#
+# `decision` is what was decided for the next tick, or 0. `blocked` is 1 when there was no way to `unreachable`, which
+# was tried at the age of `tried_at`. `on_the_way` counts the ticks in which a script has waited for the NPC to arrive.
+# `in_sight` has the IDs of whoever it saw last. `last_action` is what it did last, or 0, and `again` whether it did the
+# same before. `ticks_alive` is its age. `tick_secs` is the length of a tick in seconds, for feelings.
+# rust src/npc.rs: Npc, Npc::with_tick_secs
+struct JoshuaNpc {
+    config: *JoshuaNpcConfig;
+    entity_id: JoshuaEntityId;
+    memory: *JoshuaNpcMemory;
+    strategy: *JoshuaReasoningStrategy;
+    decision: *JoshuaNpcAction;
+    walk: JoshuaWalk;
+    blocked;
+    unreachable: HVec3d;
+    tried_at;
+    on_the_way;
+    in_sight;
+    last_action: *JoshuaNpcAction;
+    again;
+    ticks_alive;
+    tick_secs: f64;
+}
+
+# What an address of an NPC is, for whoever got it from a Result or a list.
+#must_use
+#inline
+fn joshua_npc_of(p): *JoshuaNpc { return p; }
+
+# An NPC for an entity. It owns the configuration and the strategy from then on, but not after an `Err`. Whoever makes
+# it gives it back with joshua_npc_free.
+# rust src/npc.rs: Npc::new
+#must_use
+fn joshua_npc_new(c: *JoshuaNpcConfig, entity: *JoshuaEntityId, s: *JoshuaReasoningStrategy,
+  err: *JoshuaError): Result {
+    var n: *JoshuaNpc = joshua_npc_of(alloc_via(fl_allocator(), sizeof(JoshuaNpc)));
+    if (n == 0) { return _joshua_npc_no_memory(err); }
+    memset(n, 0, sizeof(JoshuaNpc));
+    var t, v = joshua_npc_memory_new(c.memory_capacity, err);
+    if (t == Ok) {
+        n.memory = v;
+        n.in_sight = vec_with_capacity_a(fl_allocator(), 0);
+        if (_joshua_walk_init(_joshua_npc_walk_of(n)) == 0 || n.in_sight == 0) { t, v = _joshua_npc_no_memory(err); }
+    }
+    if (t == Err) {
+        joshua_npc_free(n);
+        return Err(v);
+    }
+    n.config = c;
+    n.entity_id = *entity;
+    n.strategy = s;
+    n.tick_secs = 0x3F91111111111111;                      # 1/60
+    return Ok(n);
+}
+
+# Gives an NPC back with all that belongs to it, but not its entity. 0 is fine.
+fn joshua_npc_free(n: *JoshuaNpc): i64 {
+    if (n == 0) { return 0; }
+    joshua_npc_config_free(n.config);
+    joshua_npc_memory_free(n.memory);
+    joshua_reasoning_strategy_free(n.strategy);
+    joshua_npc_action_free(n.decision);
+    joshua_npc_action_free(n.last_action);
+    _joshua_walk_drop(_joshua_npc_walk_of(n));
+    if (n.in_sight != 0) { vec_free_a(fl_allocator(), n.in_sight); }
+    return free_via(fl_allocator(), n);
+}
+
+# Gives it another strategy, which it owns from then on. A script goes on from the place at which another one would be
+# now: only for a new NPC it begins with its first action.
+fn joshua_npc_set_strategy(n: *JoshuaNpc, s: *JoshuaReasoningStrategy): i64 {
+    if (n.strategy != s) { joshua_reasoning_strategy_free(n.strategy); }
+    n.strategy = s;
+    return 0;
+}
+
+# The ID of its entity.
+#must_use
+fn joshua_npc_entity_id(n: *JoshuaNpc): *JoshuaEntityId {
+    var p = n;
+    return p + offsetof(JoshuaNpc, entity_id);
+}
+
+# Its own ID.
+#must_use
+#inline
+fn joshua_npc_id(n: *JoshuaNpc): *JoshuaNpcId { return n.config; }
+
+# Its walk.
+#must_use
+fn _joshua_npc_walk_of(n: *JoshuaNpc): *JoshuaWalk {
+    var p = n;
+    return p + offsetof(JoshuaNpc, walk);
+}
+
+# ── looking around ────────────────────
+
+# Somebody that an NPC sees: who it is, as joshua_entity_new and joshua_entity_new_custom have it, how far away, to the
+# nearest f64, and where.
+# rust src/npc.rs: PerceivedEntity
+struct JoshuaPerceivedEntity {
+    entity_id: JoshuaEntityId;
+    name: Str;
+    kind;
+    custom: Str;
+    distance: f64;
+    position: HVec3d;
+}
+
+# All that an NPC sees in a tick, in the order of spawning.
+# rust src/npc.rs: Perception
+struct JoshuaPerception { tick; visible_entities; }
+
+# What an address of a perception is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_perception_of(p): *JoshuaPerception { return p; }
+
+# What an address of somebody in it is.
+#must_use
+#inline
+fn joshua_perceived_entity_of(p): *JoshuaPerceivedEntity { return p; }
+
+# Looks around: everybody active within the NPC's radius but itself, and no triggers, which nobody sees (C16). Uses the
+# world's spatial index when it holds. `Ok` with copies, which the caller gives back with joshua_perception_free. `Err`
+# when its entity isn't in the world, and without memory.
+# rust src/npc.rs: Npc::perceive
+#must_use
+fn joshua_npc_perceive(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Result {
+    var seen = _joshua_npc_look(n, w, err)?;
+    var place: *HVec3d = joshua_entity_position(joshua_world_get(w, joshua_npc_entity_id(n)));
+    var p: *JoshuaPerception = joshua_perception_of(alloc_via(fl_allocator(), sizeof(JoshuaPerception)));
+    var list = vec_with_capacity_a(fl_allocator(), vec_len(seen));
+    var whole = p != 0 && list != 0;
+    for (var i = 0; i < vec_len(seen) && whole == 1; i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(seen, i));
+        var far: f64 = hvec3d_distance(place, joshua_entity_position(e));
+        var t, one = _joshua_perceived_entity_make(joshua_entity_id(e), e.name, e.kind, e.custom, far,
+          joshua_entity_position(e), 0);
+        whole = t == Ok;
+        if (t == Ok) { vec_push_a(fl_allocator(), list, one); }
+    }
+    vec_free_a(fl_allocator(), seen);
+    if (whole == 0) {
+        _joshua_perceived_entities_free(list);
+        if (p != 0) { free_via(fl_allocator(), p); }
+        return _joshua_npc_no_memory(err);
+    }
+    p.tick = tick;
+    p.visible_entities = list;
+    return Ok(p);
+}
+
+# Somebody seen, with copies of the texts.
+#must_use
+fn _joshua_perceived_entity_make(id: *JoshuaEntityId, name: Str, kind, custom: Str, far: f64, at: *HVec3d,
+  err: *JoshuaError): Result {
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaPerceivedEntity));
+    var s: *JoshuaPerceivedEntity = joshua_perceived_entity_of(own);
+    if (s == 0) { return _joshua_npc_no_memory(err); }
+    memset(s, 0, sizeof(JoshuaPerceivedEntity));
+    s.entity_id = *id;
+    s.kind = kind;
+    s.distance = far;
+    s.position = *at;
+    s.name = _joshua_keep(name);
+    if (custom != 0) { s.custom = _joshua_keep(custom); }
+    if (s.name != 0 && (custom == 0 || s.custom != 0)) { return Ok(s); }
+    _joshua_perceived_entity_free(s);
+    return _joshua_npc_no_memory(err);
+}
+
+# Gives one of them back.
+fn _joshua_perceived_entity_free(s: *JoshuaPerceivedEntity): i64 {
+    _joshua_give_back(s.name);
+    _joshua_give_back(s.custom);
+    return free_via(fl_allocator(), s);
+}
+
+# Gives a list of them back. 0 is fine.
+fn _joshua_perceived_entities_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { _joshua_perceived_entity_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# Gives a perception back. 0 is fine.
+fn joshua_perception_free(p: *JoshuaPerception): i64 {
+    if (p == 0) { return 0; }
+    _joshua_perceived_entities_free(p.visible_entities);
+    return free_via(fl_allocator(), p);
+}
+
+# Whom an NPC sees: `Ok` with a vec of the world's own entities, which the caller gives back.
+#must_use
+fn _joshua_npc_look(n: *JoshuaNpc, w: *JoshuaWorld, err: *JoshuaError): Result {
+    var id: *JoshuaEntityId = joshua_npc_entity_id(n);
+    var own: *JoshuaEntity = joshua_world_get(w, id);
+    if (own == 0) {
+        var b: u8[JOSHUA_ID_TEXT];
+        return _joshua_fail_about(err, JOSHUA_ERR_NPC, "its entity is not in the world: ",
+          joshua_entity_id_text(id, &b), JOSHUA_ID_TEXT - 1);
+    }
+    var seen = joshua_world_query_radius_indexed(w, joshua_entity_position(own), n.config.perception_radius,
+      fl_allocator(), err)?;
+    var left = 0;
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(seen, i));
+        if (e == own || e.kind == JOSHUA_ENTITY_TRIGGER) { continue; }
+        vec_set(seen, left, e);
+        left = left + 1;
+    }
+    vec_truncate(seen, left);
+    return Ok(seen);
+}
+
+# Whether an NPC sees others than in the tick before.
+#must_use
+fn _joshua_npc_sees_others(n: *JoshuaNpc, seen): i64 {
+    if (vec_len(n.in_sight) != 2 * vec_len(seen)) { return 1; }
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        var id: *JoshuaEntityId = joshua_entity_id(vec_get(seen, i));
+        if (vec_get(n.in_sight, 2 * i) != id.high || vec_get(n.in_sight, 2 * i + 1) != id.low) { return 1; }
+    }
+    return 0;
+}
+
+# The IDs of those in sight, in a list as `in_sight` is. 0 without memory.
+#must_use
+fn _joshua_npc_ids_of(seen): i64 {
+    var ids = vec_with_capacity_a(fl_allocator(), 2 * vec_len(seen));
+    if (ids == 0) { return 0; }
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        var id: *JoshuaEntityId = joshua_entity_id(vec_get(seen, i));
+        vec_push_a(fl_allocator(), ids, id.high);
+        vec_push_a(fl_allocator(), ids, id.low);
+    }
+    return ids;
+}
+
+# What an NPC remembers of those in sight: "Saw: chair(5.0m), table(7.3m)", or "Saw: nothing" when the last one has gone
+# (C29). `radius` is how far it sees.
+#must_use
+fn _joshua_npc_saw(place: *HVec3d, seen, radius: f64, tick, err: *JoshuaError): Result {
+    if (vec_len(seen) == 0) { return joshua_memory_entry_perceived(tick, "Saw: nothing", err); }
+    # No distance takes more room than the radius, but for one digit more; without an end it can have 309 of them.
+    var digits: u8[320];
+    var widest = 320;
+    if (f64_is_finite(radius) == 1) { widest = fmt_float_fixed_buf(radius, &digits, 1) + 1; }
+    var size = 4;
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(seen, i));
+        size = size + str_len(e.name) + widest + 5;
+    }
+    var b = alloc_via(fl_allocator(), size);
+    if (b == 0) { return _joshua_npc_no_memory(err); }
+    memcpy(b, "Saw:", 4);
+    var at = b + 4;
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(seen, i));
+        if (i > 0) {
+            store8(at, 44);
+            at = at + 1;
+        }
+        store8(at, 32);
+        memcpy(at + 1, str_data(e.name), str_len(e.name));
+        at = at + 1 + str_len(e.name);
+        store8(at, 40);
+        var wide = fmt_float_fixed_buf(hvec3d_distance(place, joshua_entity_position(e)), &digits, 1);
+        memcpy(at + 1, &digits, wide);
+        memcpy(at + 1 + wide, "m)", 2);
+        at = at + 3 + wide;
+    }
+    var whole: Str = Str { b, at - b };
+    var t, m = joshua_memory_entry_perceived(tick, &whole, err);
+    free_via(fl_allocator(), b);
+    if (t == Err) { return Err(m); }
+    return Ok(m);
+}
+
+# ── deciding ────────────────────
+
+# Decides from outside what the NPC does in its next tick: a script, a language model or the game does. It owns the
+# action from then on. NPCs with a script or rules don't listen.
+# rust src/npc.rs: Npc::decide
+fn joshua_npc_decide(n: *JoshuaNpc, a: *JoshuaNpcAction): i64 {
+    if (n.decision != a) { joshua_npc_action_free(n.decision); }
+    n.decision = a;
+    return 0;
+}
+
+# What the NPC would do now: what its script or its rules say, or what was decided; to go on, when it is walking; and to
+# wait otherwise. `Ok` with a copy, which the caller gives back.
+# rust src/npc.rs: Npc::select_action
+#must_use
+fn joshua_npc_select_action(n: *JoshuaNpc, err: *JoshuaError): Result {
+    var a: JoshuaNpcAction;
+    _joshua_npc_select(n, &a);
+    return joshua_npc_action_copy(&a, err);
+}
+
+# The same into `out`, whose text stays the strategy's or the decision's.
+fn _joshua_npc_select(n: *JoshuaNpc, out: *JoshuaNpcAction): i64 {
+    var s: *JoshuaReasoningStrategy = n.strategy;
+    var said: *JoshuaNpcAction = joshua_npc_action_of(0);
+    memset(out, 0, sizeof(JoshuaNpcAction));
+    out.kind = JOSHUA_ACTION_WAIT;
+    if (s.kind == JOSHUA_REASONING_RULE_BASED) {
+        said = _joshua_reasoning_strategy_rule(s);
+        if (said != 0) { *out = *said; }
+        return 0;
+    }
+    if (s.kind != JOSHUA_REASONING_SCRIPTED) { said = n.decision; }
+    if (said != 0) {
+        *out = *said;
+        return 0;
+    }
+    var to: HVec3d;
+    if (joshua_npc_destination(n, &to) == 1) {
+        out.kind = JOSHUA_ACTION_MOVE;
+        out.to = to;
+        return 0;
+    }
+    if (s.kind == JOSHUA_REASONING_SCRIPTED && vec_len(s.actions) > 0) {
+        var place = 0;
+        if (n.ticks_alive > n.on_the_way) { place = (n.ticks_alive - n.on_the_way) % vec_len(s.actions); }
+        said = joshua_npc_action_of(vec_get(s.actions, place));
+        *out = *said;
+    }
+    return 0;
+}
+
+# A tick of the NPC alone: it looks around, remembers what is new, and picks an action. `Ok` with that, which belongs to
+# the NPC until its next tick. Carrying it out is up to the caller; joshua_simulation_tick_npcs does both. `Err`, and
+# nothing has changed, when its entity isn't in the world, and without memory.
+#
+# It remembers only what is new: whoever it sees when they are others than in the tick before, and what it does when
+# that is something else. Otherwise its memory would reach back for a second or two.
+# rust src/npc.rs: Npc::tick
+#must_use
+fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Result {
+    var seen = _joshua_npc_look(n, w, err)?;
+    var place: *HVec3d = joshua_entity_position(joshua_world_get(w, joshua_npc_entity_id(n)));
+    var chosen: JoshuaNpcAction;
+    _joshua_npc_select(n, &chosen);
+    # All that needs memory comes first, and only then does anything change.
+    var ids = 0;
+    var saw = 0;
+    var did = 0;
+    var action = 0;
+    var t = Ok;
+    var v = 0;
+    if (_joshua_npc_sees_others(n, seen) == 1) {
+        ids = _joshua_npc_ids_of(seen);
+        t, v = _joshua_npc_saw(place, seen, n.config.perception_radius, tick, err);
+        if (t == Ok) { saw = v; }
+        if (ids == 0) { t, v = _joshua_npc_no_memory(err); }
+    }
+    vec_free_a(fl_allocator(), seen);
+    var again = n.last_action != 0 && joshua_npc_action_same(n.last_action, &chosen) == 1;
+    if (t == Ok && again == 0) {
+        t, v = joshua_memory_entry_acted(tick, &chosen, err);
+        if (t == Ok) {
+            did = v;
+            t, v = joshua_npc_action_copy(&chosen, err);
+            if (t == Ok) { action = v; }
+        }
+    }
+    if (t == Ok && _joshua_npc_memory_room(n.memory, 2) == 0) { t, v = _joshua_npc_no_memory(err); }
+    if (t == Err) {
+        if (ids != 0) { vec_free_a(fl_allocator(), ids); }
+        joshua_memory_entry_free(saw);
+        joshua_memory_entry_free(did);
+        joshua_npc_action_free(action);
+        return Err(v);
+    }
+    if (saw != 0) {
+        _joshua_npc_memory_add(n.memory, saw);
+        vec_free_a(fl_allocator(), n.in_sight);
+        n.in_sight = ids;
+    }
+    if (did != 0) {
+        _joshua_npc_memory_add(n.memory, did);
+        joshua_npc_action_free(n.last_action);
+        n.last_action = action;
+    }
+    n.again = again;
+    joshua_npc_action_free(n.decision);
+    n.decision = joshua_npc_action_of(0);
+    if (n.strategy.kind == JOSHUA_REASONING_SCRIPTED && _joshua_walk_left(_joshua_npc_walk_of(n)) > 0) {
+        n.on_the_way = n.on_the_way + 1;
+    }
+    n.ticks_alive = n.ticks_alive + 1;                     # only now: a script begins with its first action, at age 0
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::npc", "npc action selected");
+    _joshua_event_str(&event, "npc", n.config.name);
+    _joshua_event_int(&event, "tick", tick);
+    _joshua_event_cstr(&event, "action", joshua_npc_action_kind_name(n.last_action.kind));
+    _joshua_event_end(&event);
+    #endif
+    return Ok(n.last_action);
+}
+
+# ── walking ────────────────────
+
+# Where the NPC is walking to: 1 with the place in `out`, or 0 when it stands.
+# rust src/npc.rs: Npc::destination
+#must_use
+fn joshua_npc_destination(n: *JoshuaNpc, out: *HVec3d): i64 {
+    var w: *JoshuaWalk = _joshua_npc_walk_of(n);
+    var left = _joshua_walk_left(w);
+    if (left == 0) { return 0; }
+    _joshua_walk_point(w, left - 1, out);
+    return 1;
+}
+
+# Walks along `count` places, which stand one behind the other at `points`, and stops at the last one. With 0 it stands
+# still. It happens in joshua_simulation_tick_npcs; an NPC with rules does only what these say. `Err`, and nothing has
+# changed, when a number is infinite or none, and without memory.
+# rust src/npc.rs: Npc::walk
+#must_use
+fn joshua_npc_walk(n: *JoshuaNpc, points: *HVec3d, count, err: *JoshuaError): Result {
+    if (count < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a count can't be below 0"); }
+    var route = vec_with_capacity_a(fl_allocator(), 3 * count);
+    if (route == 0) { return _joshua_npc_no_memory(err); }
+    var p = points;
+    for (var i = 0; i < 3 * count; i += 1) { vec_push_a(fl_allocator(), route, load64(p + 8 * i)); }
+    var t, v = _joshua_npc_take_route(n, route, err);
+    if (t == Ok) { return Ok(0); }
+    vec_free_a(fl_allocator(), route);
+    return Err(v);
+}
+
+# Takes a route of three numbers for each point, which the NPC owns from then on, but not after an `Err`.
+#must_use
+fn _joshua_npc_take_route(n: *JoshuaNpc, route, err: *JoshuaError): Result {
+    for (var i = 0; i < vec_len(route); i += 1) {
+        var x: f64 = vec_get(route, i);
+        if (f64_is_finite(x) == 1) { continue; }
+        return _joshua_fail_about(err, JOSHUA_ERR_INVALID_PARAMETER,
+          "a place has to be three numbers, for the walk of ", str_data(n.config.name), str_len(n.config.name));
+    }
+    var w: *JoshuaWalk = _joshua_npc_walk_of(n);
+    _joshua_walk_drop(w);
+    w.route = route;
+    w.next = 0;
+    w.ticks = 0;
+    w.known = 0;
+    return Ok(0);
+}
+
+# Adds a place to a route, for functions that find a way (joshua_simulation_tick_npcs_on). 1, or 0 without memory.
+#must_use
+fn joshua_route_add(route, p: *HVec3d): i64 {
+    if (_joshua_room(route, 3) != 0) { return 0; }
+    var at = p;                                            # without its type, or a sum would count whole places
+    for (var i = 0; i < 3; i += 1) { vec_push_a(fl_allocator(), route, load64(at + 8 * i)); }
+    return 1;
+}
+
+# Sets off to a place, if the NPC isn't on its way there already. `began` is 1 when that is a new beginning.
+#must_use
+fn _joshua_npc_head_for(n: *JoshuaNpc, from: *HVec3d, to: *HVec3d, tick, find, ctx, began: *i64,
+  err: *JoshuaError): Result {
+    var there: HVec3d;
+    began[0] = 0;
+    if (joshua_npc_destination(n, &there) == 1 && _joshua_same_place(&there, to) == 1) { return Ok(0); }
+    if (hvec3d_is_finite(to) == 0 || _joshua_same_place(from, to) == 1) {
+        # Nowhere, or where it is already, which is no beginning (C30).
+        #ifdef JOSHUA_LOGGING
+        if (hvec3d_is_finite(to) == 0) { _joshua_npc_warn(n, "a place has to be three numbers"); }
+        #endif
+        _joshua_walk_stop(_joshua_npc_walk_of(n));
+        _joshua_npc_block(n, 0);
+        return Ok(0);
+    }
+    var tried = n.blocked == 1 && _joshua_same_place(_joshua_npc_unreachable(n), to) == 1;
+    if (tried == 1 && n.ticks_alive - n.tried_at < _JOSHUA_PATIENCE) { return Ok(0); }
+    var route = vec_with_capacity_a(fl_allocator(), 3);
+    if (route == 0) { return _joshua_npc_no_memory(err); }
+    var way = 1;
+    if (find == 0) {
+        if (joshua_route_add(route, to) == 0) { way = -1; }
+    } else { way = fncall4(find, ctx, from, to, route); }
+    if (way == 1 && vec_len(route) == 0) { way = 0; }
+    var t = Ok;
+    var v = 0;
+    if (way < 0) { t, v = _joshua_npc_no_memory(err); }
+    if (way == 0 && tried == 0) { t, v = _joshua_npc_remember_no_way(n, to, tick, err); }
+    if (t == Err || way == 0) { vec_free_a(fl_allocator(), route); }
+    if (t == Err) { return Err(v); }
+    if (way == 1) {
+        _joshua_npc_block(n, 0);
+        t, v = _joshua_npc_take_route(n, route, 0);
+        if (t == Err) {
+            #ifdef JOSHUA_LOGGING
+            _joshua_npc_warn(n, "a way has to be made of numbers");
+            #endif
+            vec_free_a(fl_allocator(), route);
+            _joshua_walk_stop(_joshua_npc_walk_of(n));
+        }
+    } else {
+        _joshua_walk_stop(_joshua_npc_walk_of(n));
+        _joshua_npc_block(n, to);
+    }
+    began[0] = tried == 0;
+    return Ok(0);
+}
+
+# Notes that there is no way to a place, or with 0 that there is one again.
+fn _joshua_npc_block(n: *JoshuaNpc, to: *HVec3d): i64 {
+    n.blocked = to != 0;
+    n.tried_at = 0;
+    if (to == 0) { return 0; }
+    n.unreachable = *to;
+    n.tried_at = n.ticks_alive;
+    return 0;
+}
+
+# The place to which there was no way.
+#must_use
+fn _joshua_npc_unreachable(n: *JoshuaNpc): *HVec3d {
+    var p = n;
+    return p + offsetof(JoshuaNpc, unreachable);
+}
+
+# Remembers that there was no way: `{"Custom":{"tick":7,"kind":"no way","payload":{"to":[5.0,0.0,0.0]}}}`.
+#must_use
+fn _joshua_npc_remember_no_way(n: *JoshuaNpc, to: *HVec3d, tick, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t = Err;
+    var v = _joshua_json_put(&d, bayan_json_v_obj_new_a(d.tree), "to", _joshua_json_three(&d, "to", to));
+    if (v != 0) { t, v = _joshua_memory_entry_custom(&d, tick, "no way", v); } else {
+        t, v = _joshua_json_no_memory(&d);
+    }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    var u, bad = joshua_npc_memory_push(n.memory, joshua_memory_entry_of(v), err);
+    if (u == Ok) { return Ok(0); }
+    joshua_memory_entry_free(joshua_memory_entry_of(v));
+    return Err(bad);
+}
+
+#ifdef JOSHUA_LOGGING
+# Warns about an NPC that can't walk where it should.
+fn _joshua_npc_warn(n: *JoshuaNpc, why: cstring): i64 {
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_WARN, "joshua::npc", "cannot walk there");
+    _joshua_event_str(&event, "npc", n.config.name);
+    _joshua_event_cstr(&event, "why", why);
+    return _joshua_event_end(&event);
+}
+#endif
+
+# ── a tick of all of them ────────────────────
+
+# An NPC in a tick: whether it takes part, where it was at the beginning, and what it has chosen, which is its own.
+struct JoshuaActor { npc: *JoshuaNpc; there; place: HVec3d; action: *JoshuaNpcAction; }
+
+# What an address of one is.
+#must_use
+#inline
+fn _joshua_actor_of(p): *JoshuaActor { return p; }
+
+# Lets NPCs act for one tick, and carries out what they do. `npcs` is a vec of them. It belongs in front of
+# joshua_simulation_step, whose result has what they begin.
+#
+# First all of them look at the world and choose, and none sees what the others do. Then, in the order of the list:
+#
+# - Move: the NPC walks straight to the place at its speed and faces where it goes. It goes on in the next ticks until
+#   it arrives, waits, or decides to go elsewhere. Going to where it is already is no beginning (C30).
+# - Speak: all others remember it whose radius the speaker was in when the tick began (C15).
+# - Interact: what that does is up to the game, which gets the event.
+#
+# What an NPC begins is emitted as JOSHUA_TICK_NPC_ACTION. Waiting, thinking and going on are not, nor is a rule that
+# says the same words or the same deed as in the tick before (C31).
+#
+# NPCs whose entity is inactive or gone do nothing. `Err` when the simulation isn't running. Without memory it stops in
+# the middle: some have acted then, and others not.
+# rust src/simulation.rs: Simulation::tick_npcs
+#must_use
+fn joshua_simulation_tick_npcs(s: *JoshuaSimulation, npcs, err: *JoshuaError): Result {
+    return joshua_simulation_tick_npcs_on(s, npcs, 0, 0, err);
+}
+
+# The same with a function that finds the way, `fn (ctx, from: *HVec3d, to: *HVec3d, route): i64`. It adds the places to
+# pass with joshua_route_add, the destination as the last one, and returns 1; 0 when there is no way; and -1 without
+# memory. Without a way the NPC stays where it is and remembers that, and tries again after 60 ticks (C18). `ctx` is
+# handed through. It may not change the world. With 0 for `find` every way is straight.
+# rust src/simulation.rs: Simulation::tick_npcs_on
+#must_use
+fn joshua_simulation_tick_npcs_on(s: *JoshuaSimulation, npcs, find, ctx, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING) {
+        return _joshua_simulation_cannot(s, "NPCs cannot act in state ", err);
+    }
+    var count = vec_len(npcs);
+    if (count == 0) { return Ok(0); }
+    var actors = alloc_via(fl_allocator(), count * sizeof(JoshuaActor));
+    if (actors == 0) { return _joshua_npc_no_memory(err); }
+    var tick = joshua_simulation_tick_count(s) + 1;
+    var w: *JoshuaWorld = joshua_simulation_world(s);
+    var t = Ok;
+    var v = 0;
+    for (var i = 0; i < count && t == Ok; i += 1) {
+        var a: *JoshuaActor = _joshua_actor_of(actors + i * sizeof(JoshuaActor));
+        a.npc = vec_get(npcs, i);
+        var e: *JoshuaEntity = joshua_world_get(w, joshua_npc_entity_id(a.npc));
+        a.there = e != 0 && e.active != 0;
+        if (a.there == 0) { continue; }
+        a.place = e.position;
+        t, v = joshua_npc_tick(a.npc, w, tick, err);
+        a.action = v;
+    }
+    for (var i = 0; i < count && t == Ok; i += 1) {
+        t, v = _joshua_actor_act(s, actors, count, i, tick, find, ctx, err);
+    }
+    free_via(fl_allocator(), actors);
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# Carries out what the i-th one has chosen.
+#must_use
+fn _joshua_actor_act(s: *JoshuaSimulation, actors, count, i, tick, find, ctx, err: *JoshuaError): Result {
+    var a: *JoshuaActor = _joshua_actor_of(actors + i * sizeof(JoshuaActor));
+    var w: *JoshuaWorld = joshua_simulation_world(s);
+    if (a.there == 0) { return Ok(0); }
+    var n: *JoshuaNpc = a.npc;
+    var e: *JoshuaEntity = joshua_world_get(w, joshua_npc_entity_id(n));
+    if (e == 0) { return Ok(0); }
+    a.action = n.last_action;                              # again, for who stands in the list twice
+    var place: HVec3d = e.position;
+    var began: i64[1];
+    began[0] = 0;
+    match a.action.kind {
+        JOSHUA_ACTION_MOVE => {
+            var to: HVec3d = a.action.to;
+            _joshua_npc_head_for(n, &place, &to, tick, find, ctx, &began, err)?;
+        }
+        JOSHUA_ACTION_WAIT => { _joshua_walk_stop(_joshua_npc_walk_of(n)); }
+        JOSHUA_ACTION_THINK => {}
+        _ => { began[0] = n.strategy.kind != JOSHUA_REASONING_RULE_BASED || n.again == 0; }
+    }
+    if (began[0] == 1) {
+        _joshua_actor_tell(s, a, err)?;
+        if (a.action.kind == JOSHUA_ACTION_SPEAK) { _joshua_actor_say(actors, count, i, tick, err)?; }
+    }
+    var turned: i64[1];
+    var yaw: f64[1];
+    var c: *JoshuaSimulationConfig = joshua_simulation_config(s);
+    var walk: *JoshuaWalk = _joshua_npc_walk_of(n);
+    if (_joshua_walk_tick(walk, &place, n.config.speed, c.tick_rate_hz, c.time_scale, &turned, &yaw) == 0) {
+        return _joshua_npc_no_memory(err);
+    }
+    if (turned[0] == 1) { e.rotation.y = yaw[0]; }
+    if (_joshua_same_place(&place, joshua_entity_position(e)) == 0) {
+        e = joshua_world_get_mut(w, joshua_npc_entity_id(n));
+        e.position = place;
+    }
+    return Ok(0);
+}
+
+# Emits what an NPC has begun.
+#must_use
+fn _joshua_actor_tell(s: *JoshuaSimulation, a: *JoshuaActor, err: *JoshuaError): Result {
+    var own: *JoshuaNpcAction = joshua_npc_action_of(joshua_npc_action_copy(a.action, err)?);
+    var t, event = joshua_tick_event_npc_action(joshua_npc_id(a.npc), own, err);
+    if (t == Err) {
+        joshua_npc_action_free(own);
+        return Err(event);
+    }
+    var u, v = joshua_simulation_emit(s, joshua_tick_event_of(event), err);
+    if (u == Ok) { return Ok(0); }
+    joshua_tick_event_free(joshua_tick_event_of(event));
+    return Err(v);
+}
+
+# Lets all others remember what the i-th one has said, if they hear as far as from where they were to where it was.
+#must_use
+fn _joshua_actor_say(actors, count, i, tick, err: *JoshuaError): Result {
+    var speaker: *JoshuaActor = _joshua_actor_of(actors + i * sizeof(JoshuaActor));
+    for (var k = 0; k < count; k += 1) {
+        var a: *JoshuaActor = _joshua_actor_of(actors + k * sizeof(JoshuaActor));
+        if (k == i || a.there == 0) { continue; }
+        var near = _joshua_within(_joshua_actor_place(a), _joshua_actor_place(speaker), a.npc.config.perception_radius);
+        if (near < 0) { return _joshua_npc_no_memory(err); }
+        if (near == 0) { continue; }
+        var heard: *JoshuaMemoryEntry = joshua_memory_entry_of(
+          joshua_memory_entry_received(tick, speaker.npc.config.name, speaker.action.text, err)?);
+        var t, v = joshua_npc_memory_push(a.npc.memory, heard, err);
+        if (t == Err) {
+            joshua_memory_entry_free(heard);
+            return Err(v);
+        }
+    }
+    return Ok(0);
+}
+
+# Where one was at the beginning.
+#must_use
+fn _joshua_actor_place(a: *JoshuaActor): *HVec3d {
+    var p = a;
+    return p + offsetof(JoshuaActor, place);
+}
+
+# ── JSON ────────────────────
+
+# A configuration as JSON, in the shape of 0.2.0. `Ok` with a Str in the memory of `al`. `Err` when the radius or the
+# speed is infinite or no number (C21).
+# rust src/npc.rs: NpcConfig::json
+#must_use
+fn joshua_npc_config_to_json(c: *JoshuaNpcConfig, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_npc_config_value, c, al, err);
+}
+
+# A new configuration from such a text.
+#must_use
+fn joshua_npc_config_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_npc_config_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# Somebody seen as JSON.
+# rust src/npc.rs: PerceivedEntity::json
+#must_use
+fn joshua_perceived_entity_to_json(s: *JoshuaPerceivedEntity, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_perceived_entity_value, s, al, err);
+}
+
+# A perception as JSON.
+# rust src/npc.rs: Perception::json
+#must_use
+fn joshua_perception_to_json(p: *JoshuaPerception, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_perception_value, p, al, err);
+}
+
+# A new perception from such a text.
+#must_use
+fn joshua_perception_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_perception_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# An NPC as JSON, in the shape of 0.2.0, with how far it has walked and when it has looked for a way. Who loads it
+# together with the simulation goes on in the same bits.
+# rust src/npc.rs: Npc::json
+#must_use
+fn joshua_npc_to_json(n: *JoshuaNpc, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_npc_value, n, al, err);
+}
+
+# A new NPC from such a text. `Err` also when it says what joshua never writes, such as a script that has waited longer
+# than the NPC is old (D17).
+#must_use
+fn joshua_npc_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_npc_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A configuration as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_npc_config_value(d: *JoshuaJson, c: *JoshuaNpcConfig): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "id", _joshua_uuid_value(d, c));
+    v = _joshua_json_put(d, v, "name", bayan_json_v_str_new_a(d.tree, c.name));
+    v = _joshua_json_put(d, v, "personality_prompt", bayan_json_v_str_new_a(d.tree, c.personality_prompt));
+    v = _joshua_json_put(d, v, "perception_radius", _joshua_json_f64(d, "perception_radius", c.perception_radius));
+    v = _joshua_json_put(d, v, "memory_capacity", bayan_json_v_uint_new_a(d.tree, c.memory_capacity));
+    return _joshua_json_put(d, v, "speed", _joshua_json_f64(d, "speed", c.speed));
+}
+
+# Makes a new configuration of bayan's value.
+#must_use
+fn _joshua_npc_config_read(d: *JoshuaJson, v): Result {
+    var id: JoshuaNpcId;
+    var radius: f64[1];
+    var speed: f64[1];
+    _joshua_uuid_read(d, _joshua_json_need(d, v, "id")?, "id", &id)?;
+    var name: Str = _joshua_json_need_text(d, v, "name")?;
+    var prompt: Str = _joshua_json_need_text(d, v, "personality_prompt")?;
+    _joshua_json_need_f64(d, v, "perception_radius", &radius)?;
+    var capacity = _joshua_json_need_count(d, v, "memory_capacity")?;
+    _joshua_json_need_f64(d, v, "speed", &speed)?;
+    var c: *JoshuaNpcConfig = joshua_npc_config_of(_joshua_npc_config_with(&id, name, prompt, d.err)?);
+    c.perception_radius = radius[0];
+    c.memory_capacity = capacity;
+    c.speed = speed[0];
+    return Ok(c);
+}
+
+# Somebody seen as bayan's value.
+fn _joshua_perceived_entity_value(d: *JoshuaJson, s: *JoshuaPerceivedEntity): i64 {
+    var p = s;
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, s));
+    v = _joshua_json_put(d, v, "name", bayan_json_v_str_new_a(d.tree, s.name));
+    v = _joshua_json_put(d, v, "kind", _joshua_entity_kind_value(d, s.kind, s.custom));
+    v = _joshua_json_put(d, v, "distance", _joshua_json_f64(d, "distance", s.distance));
+    var place = _joshua_json_three(d, "position", p + offsetof(JoshuaPerceivedEntity, position));
+    return _joshua_json_put(d, v, "position", place);
+}
+
+# Makes somebody seen of bayan's value.
+#must_use
+fn _joshua_perceived_entity_read(d: *JoshuaJson, v): Result {
+    var id: JoshuaEntityId;
+    var far: f64[1];
+    var place: f64[3];
+    _joshua_uuid_read(d, _joshua_json_need(d, v, "entity_id")?, "entity_id", &id)?;
+    var name: Str = _joshua_json_need_text(d, v, "name")?;
+    var said = _joshua_json_need(d, v, "kind")?;
+    var kind = _joshua_entity_read_kind(d, said)?;
+    if (kind == JOSHUA_ENTITY_CUSTOM) { said = bayan_json_v_obj_val(said, 0); } else { said = 0; }
+    var custom: Str = bayan_json_v_str(said);              # 0 for joshua's own kinds
+    _joshua_json_need_f64(d, v, "distance", &far)?;
+    _joshua_json_need_three(d, v, "position", &place)?;
+    return _joshua_perceived_entity_make(&id, name, kind, custom, far[0], &place, d.err);
+}
+
+# A perception as bayan's value.
+fn _joshua_perception_value(d: *JoshuaJson, p: *JoshuaPerception): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick", bayan_json_v_uint_new_a(d.tree, p.tick));
+    var all = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < vec_len(p.visible_entities) && all != 0; i += 1) {
+        d.list = "visible_entities";
+        d.at = i;
+        var one = _joshua_perceived_entity_value(d, vec_get(p.visible_entities, i));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { return 0; }
+    }
+    d.list = 0;
+    return _joshua_json_put(d, v, "visible_entities", all);
+}
+
+# Makes a new perception of bayan's value.
+#must_use
+fn _joshua_perception_read(d: *JoshuaJson, v): Result {
+    var tick = _joshua_json_need_count(d, v, "tick")?;
+    var all = _joshua_json_need_list(d, v, "visible_entities")?;
+    var n = bayan_json_v_arr_len(all);
+    var p: *JoshuaPerception = joshua_perception_of(alloc_via(fl_allocator(), sizeof(JoshuaPerception)));
+    if (p == 0) { return _joshua_npc_no_memory(d.err); }
+    p.tick = tick;
+    p.visible_entities = vec_with_capacity_a(fl_allocator(), n);
+    if (p.visible_entities == 0) {
+        free_via(fl_allocator(), p);
+        return _joshua_npc_no_memory(d.err);
+    }
+    for (var i = 0; i < n; i += 1) {
+        d.list = "visible_entities";
+        d.at = i;
+        var t, one = _joshua_perceived_entity_read(d, bayan_json_v_arr_get(all, i));
+        if (t == Err) {
+            joshua_perception_free(p);
+            return Err(one);
+        }
+        vec_push_a(fl_allocator(), p.visible_entities, one);
+    }
+    d.list = 0;
+    return Ok(p);
+}
+
+# An action as bayan's value, or null for 0.
+fn _joshua_npc_maybe_action_value(d: *JoshuaJson, a: *JoshuaNpcAction): i64 {
+    if (a == 0) { return bayan_json_v_null_a(d.tree); }
+    return _joshua_npc_action_value(d, a);
+}
+
+# The action of a field: `Ok` with a new one, or with 0 for null.
+#must_use
+fn _joshua_npc_maybe_action_read(d: *JoshuaJson, v, key: cstring): Result {
+    var a = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_null(a) == true) { return Ok(0); }
+    return _joshua_npc_action_read(d, a, key);
+}
+
+# An NPC as bayan's value.
+fn _joshua_npc_value(d: *JoshuaJson, n: *JoshuaNpc): i64 {
+    var w: *JoshuaWalk = _joshua_npc_walk_of(n);
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "config", _joshua_npc_config_value(d, n.config));
+    v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, joshua_npc_entity_id(n)));
+    v = _joshua_json_put(d, v, "memory", _joshua_npc_memory_value(d, n.memory));
+    v = _joshua_json_put(d, v, "strategy", _joshua_reasoning_strategy_value(d, n.strategy));
+    v = _joshua_json_put(d, v, "decision", _joshua_npc_maybe_action_value(d, n.decision));
+    var route = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < _joshua_walk_left(w) && route != 0; i += 1) {
+        var p: HVec3d;
+        _joshua_walk_point(w, i, &p);
+        var one = _joshua_json_three(d, "route", &p);
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, route, one) != 0) { route = 0; }
+    }
+    v = _joshua_json_put(d, v, "route", route);
+    v = _joshua_json_put(d, v, "walk", _joshua_walk_value(d, w));
+    var place = 0;
+    if (n.blocked == 0) { place = bayan_json_v_null_a(d.tree); } else {
+        place = _joshua_json_three(d, "unreachable", _joshua_npc_unreachable(n));
+    }
+    v = _joshua_json_put(d, v, "unreachable", place);
+    v = _joshua_json_put(d, v, "tried_at", bayan_json_v_uint_new_a(d.tree, n.tried_at));
+    v = _joshua_json_put(d, v, "ticks_on_the_way", bayan_json_v_uint_new_a(d.tree, n.on_the_way));
+    var seen = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < vec_len(n.in_sight) && seen != 0; i += 2) {
+        var id = JoshuaEntityId { vec_get(n.in_sight, i), vec_get(n.in_sight, i + 1) };
+        var one = _joshua_uuid_value(d, &id);
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, seen, one) != 0) { seen = 0; }
+    }
+    v = _joshua_json_put(d, v, "in_sight", seen);
+    v = _joshua_json_put(d, v, "last_action", _joshua_npc_maybe_action_value(d, n.last_action));
+    v = _joshua_json_put(d, v, "ticks_alive", bayan_json_v_uint_new_a(d.tree, n.ticks_alive));
+    return _joshua_json_put(d, v, "tick_secs", _joshua_json_f64(d, "tick_secs", n.tick_secs));
+}
+
+# How far somebody has walked as bayan's value, or null for who stands or hasn't set off yet.
+fn _joshua_walk_value(d: *JoshuaJson, w: *JoshuaWalk): i64 {
+    if (w.ticks == 0) { return bayan_json_v_null_a(d.tree); }
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "from", _joshua_json_three(d, "from", _joshua_walk_from(w)));
+    v = _joshua_json_put(d, v, "at", _joshua_json_three(d, "at", _joshua_walk_at(w)));
+    v = _joshua_json_put(d, v, "ticks", bayan_json_v_uint_new_a(d.tree, w.ticks));
+    v = _joshua_json_put(d, v, "done", _joshua_json_f64(d, "done", w.done));
+    v = _joshua_json_put(d, v, "done_rest", _joshua_json_f64(d, "done_rest", w.done2));
+    v = _joshua_json_put(d, v, "speed", _joshua_json_f64(d, "speed", w.speed));
+    v = _joshua_json_put(d, v, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, w.rate));
+    return _joshua_json_put(d, v, "time_scale", _joshua_json_f64(d, "time_scale", w.scale));
+}
+
+# Makes a new NPC of bayan's value.
+#must_use
+fn _joshua_npc_read(d: *JoshuaJson, v): Result {
+    var id: JoshuaEntityId;
+    _joshua_uuid_read(d, _joshua_json_need(d, v, "entity_id")?, "entity_id", &id)?;
+    var c: *JoshuaNpcConfig = joshua_npc_config_of(_joshua_npc_config_read(d, _joshua_json_need(d, v, "config")?)?);
+    var t, x = _joshua_json_need(d, v, "strategy");
+    if (t == Ok) { t, x = _joshua_reasoning_strategy_read(d, x, "strategy"); }
+    if (t == Err) {
+        joshua_npc_config_free(c);
+        return Err(x);
+    }
+    var s: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(x);
+    t, x = joshua_npc_new(c, &id, s, d.err);
+    if (t == Err) {
+        joshua_npc_config_free(c);
+        joshua_reasoning_strategy_free(s);
+        return Err(x);
+    }
+    var n: *JoshuaNpc = joshua_npc_of(x);
+    t, x = _joshua_npc_fill(d, v, n);
+    if (t == Ok) { return Ok(n); }
+    joshua_npc_free(n);
+    return Err(x);
+}
+
+# Gives a new NPC all but its configuration, its entity and its strategy, which it has.
+#must_use
+fn _joshua_npc_fill(d: *JoshuaJson, v, n: *JoshuaNpc): Result {
+    var secs: f64[1];
+    var memory = _joshua_npc_memory_read(d, _joshua_json_need(d, v, "memory")?)?;
+    joshua_npc_memory_free(n.memory);
+    n.memory = memory;
+    n.decision = _joshua_npc_maybe_action_read(d, v, "decision")?;
+    n.last_action = _joshua_npc_maybe_action_read(d, v, "last_action")?;
+    n.ticks_alive = _joshua_json_need_count(d, v, "ticks_alive")?;
+    n.on_the_way = _joshua_json_need_count(d, v, "ticks_on_the_way")?;
+    if (n.on_the_way > n.ticks_alive) {
+        return _joshua_json_wrong(d, "ticks_on_the_way", "can't be above `ticks_alive`");
+    }
+    _joshua_json_need_f64(d, v, "tick_secs", &secs)?;
+    n.tick_secs = secs[0];
+    var place = _joshua_json_need(d, v, "unreachable")?;
+    n.tried_at = _joshua_json_need_count(d, v, "tried_at")?;
+    if (n.tried_at > n.ticks_alive) { return _joshua_json_wrong(d, "tried_at", "can't be above `ticks_alive`"); }
+    if (bayan_json_v_is_null(place) == false) {
+        _joshua_json_three_of(d, place, "unreachable", _joshua_npc_unreachable(n))?;
+        n.blocked = 1;
+    } elif (n.tried_at != 0) { return _joshua_json_wrong(d, "tried_at", "has to be 0 without an `unreachable` place"); }
+    var seen = _joshua_json_need_list(d, v, "in_sight")?;
+    for (var i = 0; i < bayan_json_v_arr_len(seen); i += 1) {
+        var id: JoshuaEntityId;
+        d.list = "in_sight";
+        d.at = i;
+        _joshua_uuid_read(d, bayan_json_v_arr_get(seen, i), 0, &id)?;
+        if (_joshua_room(n.in_sight, 2) != 0) { return _joshua_npc_no_memory(d.err); }
+        vec_push_a(fl_allocator(), n.in_sight, id.high);
+        vec_push_a(fl_allocator(), n.in_sight, id.low);
+    }
+    d.list = 0;
+    var route = _joshua_json_need_list(d, v, "route")?;
+    for (var i = 0; i < bayan_json_v_arr_len(route); i += 1) {
+        var p: HVec3d;
+        d.list = "route";
+        d.at = i;
+        _joshua_json_three_of(d, bayan_json_v_arr_get(route, i), 0, &p)?;
+        if (joshua_route_add(_joshua_npc_walk_of(n).route, &p) == 0) { return _joshua_npc_no_memory(d.err); }
+    }
+    d.list = 0;
+    var walk = _joshua_json_need(d, v, "walk")?;
+    if (bayan_json_v_is_null(walk) == true) { return Ok(0); }
+    if (_joshua_walk_left(_joshua_npc_walk_of(n)) == 0) {
+        return _joshua_json_wrong(d, "walk", "has to be null without a `route`");
+    }
+    return _joshua_walk_read(d, walk, _joshua_npc_walk_of(n));
+}
+
+# Reads how far somebody has walked.
+#must_use
+fn _joshua_walk_read(d: *JoshuaJson, v, w: *JoshuaWalk): Result {
+    var x: f64[1];
+    var c: JoshuaSimulationConfig;
+    _joshua_json_need_three(d, v, "from", _joshua_walk_from(w))?;
+    _joshua_json_need_three(d, v, "at", _joshua_walk_at(w))?;
+    w.ticks = _joshua_json_need_count(d, v, "ticks")?;
+    if (w.ticks == 0) { return _joshua_json_wrong(d, "ticks", "has to be above 0"); }
+    _joshua_json_need_f64(d, v, "done", &x)?;
+    w.done = x[0];
+    _joshua_json_need_f64(d, v, "done_rest", &x)?;
+    w.done2 = x[0];
+    _joshua_json_need_f64(d, v, "speed", &x)?;
+    w.speed = x[0];
+    if (w.done < 0.0) { return _joshua_json_wrong(d, "done", "can't be below 0"); }
+    if (w.speed <= 0.0) { return _joshua_json_wrong(d, "speed", "has to be above 0"); }
+    w.rate = _joshua_json_need_count(d, v, "tick_rate_hz")?;
+    _joshua_json_need_f64(d, v, "time_scale", &x)?;
+    w.scale = x[0];
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = w.rate;
+    c.time_scale = w.scale;
+    return joshua_simulation_config_validate(&c, d.err);
+}

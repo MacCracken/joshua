@@ -7,7 +7,7 @@ not only digits, needs the maintainer's word before it is built.
 
 **State, 2027-01-01**: the sweep of phase 0.5 is done. The maintainer has accepted section A as it was proposed ("Accept all"); the others follow from the rule that was accepted with the plan (D6). New rows are added in the phase that finds them. None waits for an answer.
 
-**Built so far**: C3 and C6, and how a setting is read (phase 1.1); C5, C19, C20, C21 and C23 (phase 2.1); C8, C24 and C25 (phase 3.1); C26, C27 and C28 (phase 3.2). C4 and C22 are gone with PCG32: random numbers are tyche's since 3.1 (D15).
+**Built so far**: C3 and C6, and how a setting is read (phase 1.1); C5, C19, C20, C21 and C23 (phase 2.1); C8, C24 and C25 (phase 3.1); C26, C27 and C28 (phase 3.2); C1, C12, C15, C16, C18, C29, C30 and C31 (phase 4.1). C4 and C22 are gone with PCG32: random numbers are tyche's since 3.1 (D15).
 
 ## A. What a game does changes: decided by the maintainer, 2027-01-01
 
@@ -119,3 +119,7 @@ Without any difference: the random numbers themselves, `next_f64`, `next_f32`, t
 | **C26** | A recording of 0.2.0, whose version is 1. Since random numbers are tyche's, the same seed gives other numbers | Its inputs, run again, give another run, and nobody is told | **Decided by the maintainer, 2027-01-01**: joshua's recordings have version 2, and no other is read |
 | **C27** | A recording that contradicts itself: an input that says another tick than the frame that it is in, or a rate or a scale of time with which no simulation runs, such as 0 | It is finished and loaded | **Decided by the maintainer, 2027-01-01**: an error that says what doesn't fit, when it is finished and when it is loaded. The recorder keeps its frames, so that the game can put it right |
 | **C28** | A saved player that stands at a tick which its recording doesn't reach, such as 999 of 100. joshua never writes one | It is loaded, and counts as finished. `seek` to the same tick is an error | **Decided by the maintainer, 2027-01-01**: loading it is the same error |
+| **C29** | An NPC remembers when it sees others than before, but not when the last one goes: its memory ends with "Saw: stranger(3.0m)" | Nothing | **Decided by the maintainer, 2027-01-01**: it remembers "Saw: nothing", once |
+| **C30** | An NPC is told to go where it stands already, as by a rule that holds on. "What an NPC begins is emitted. Going on is not" | It looks for a way and emits the event in every tick, 60 times a second | **Decided by the maintainer, 2027-01-01**: nothing begins. Pushed away, it goes back, which is one event |
+| **C31** | A rule that says or does something and holds on | In every tick: everybody around remembers it 60 times a second, and a memory of 100 is full after two seconds | **Decided by the maintainer, 2027-01-01**: with rules, the same words or the same deed as in the tick before are no new beginning. Scripts, and what a game decides, repeat whenever they say so |
+| **D17** | Saved NPCs that joshua never writes: more memories than there is room for, a script that has waited longer than the NPC is old, a try for a way at an age that it hasn't reached or without a place, a walk without a route, or with a speed or a clock that none has | They are loaded | Refused, by the rule for all files |

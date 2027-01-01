@@ -25,12 +25,16 @@ modules = [
     "src/log.cyr",
     "src/reach.cyr",
     "src/clock.cyr",
+    "src/walk.cyr",
     "src/entity.cyr",
     "src/world.cyr",
     "src/action.cyr",
     "src/event.cyr",
     "src/simulation.cyr",
     "src/replay.cyr",
+    "src/memory.cyr",
+    "src/strategy.cyr",
+    "src/npc.cyr",
 ]
 
 # The stdlib modules, vendored into lib/ by `cyrius deps` and put in front of every compile. A module joins with its first
@@ -84,12 +88,16 @@ modules = [
     "src/log.cyr",
     "src/reach.cyr",
     "src/clock.cyr",
+    "src/walk.cyr",
     "src/entity.cyr",
     "src/world.cyr",
     "src/action.cyr",
     "src/event.cyr",
     "src/simulation.cyr",
     "src/replay.cyr",
+    "src/memory.cyr",
+    "src/strategy.cyr",
+    "src/npc.cyr",
 ]
 
 # Test, bench and fuzz compiles only.
