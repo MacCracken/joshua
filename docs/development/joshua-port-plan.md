@@ -43,6 +43,7 @@
 |---|---|---|
 | **D1** | **Video comes after v1.** tarang is ported once drishti has reached its own v1. The `media` feature (998 lines, 11 unit tests) waits for that and holds up nothing else. | 2027-01-01 |
 | **D2** | **A limit of cyrius 6.7.24 is not a limit of joshua.** It may be gone in a later version. Limits are written down with the version they were measured on and measured again when the pin moves. None removes a feature or decides how bundles are split. The limit on source size is known and will be repaired. | 2027-01-01 |
+| **D15** | **Random numbers come from tyche.** joshua's own generator in `src/rng.cyr` goes as soon as tyche has a stream for each simulation (K14), best before simulations are saved (3.1). tyche's normal numbers take the place of joshua's. The same seed then gives another run than in 0.2.0, which no promise stands against (D12). | 2027-01-01 |
 
 ### 0.3 Accepted by the maintainer, 2027-01-01 ("Accept all")
 
@@ -277,16 +278,18 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K5 | drishti, tarang | drishti 1.0.0, then the port of tarang | video, after v1 (D1) |
 | K6 | impetus | A public call for the contacts of a step. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-where-do-two-bodies-touch.md) | nothing: joshua reads the internal list, as kiran does |
 | K7 | impetus | A hull lies 32 mm deep in the floor, and a box of the same size 10. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-a-hull-lies-deeper-than-a-box.md) | nothing |
-| K8 | ganita | Public names for its steps with two and three f64s. `src/rng.cyr` calls five of them by their private names, which a release may rename. The build would then fail. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. Random ranges can use 1.6.0's public `ganita_sum64_add_times`, once the pin of cyrius has it | nothing |
+| K8 | ganita | Public names for its steps with two and three f64s. `src/rng.cyr` calls five of them by their private names, which a release may rename. The build would then fail. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. Random ranges can use 1.6.0's public `ganita_sum64_add_times`, once the pin of cyrius has it, and normal numbers come from tyche (D15). joshua then needs none of the private names | nothing |
 | K9 | bayan | The position of every value in the JSON tree, and not of numbers alone. Filed in bayan's `docs/development/issues/`, `2027-01-01-json-tree-keeps-a-position-for-numbers-only.md` | nothing: an error names the field, and no line |
-| K10 | hisab | PCG32 with a stream, in memory of the caller's. Filed: `2027-01-01-pcg32-has-one-stream.md`. joshua has the generator in `src/rng.cyr`, as 0.2.0 had | nothing |
+| K10 | hisab | PCG32 with a stream, in memory of the caller's. Filed: `2027-01-01-pcg32-has-one-stream.md`. joshua doesn't need it any more (D15); the maintainer keeps the request for hisab to review | nothing |
 | K11 | bhava | `apply_decay` loses what is below a microsecond at every call. Filed: `2027-01-01-decay-loses-what-is-below-a-microsecond.md` | nothing: joshua hands it whole microseconds |
 | K12 | bayan | Calls that write TOML and CYML. Filed: `2027-01-01-toml-and-cyml-are-read-and-not-written.md` | **saving scenes, 4.2**: joshua writes none of its own |
 | K13 | cyrius | A strict form of the JSON readers that `#derive` generates. Filed: `2027-01-01-generated-json-readers-have-no-strict-form.md` | nothing: joshua checks the fields of its types on bayan's tree |
+| K14 | tyche | A stream of the caller's own: eight bytes of state, a seed and the number of a stream. It is on tyche's roadmap. Filed: `2027-01-01-joshua-needs-a-stream-of-its-own.md` | D15. Until then joshua's own generator stays |
+| K15 | garjan | Another name for `rng_seed`, which is tyche's as well: a program with both doesn't compile. Filed: `2027-01-01-rng-seed-is-also-tyches-name.md` | D15 for games with kiran's sound |
 
-**K6, K8 and K10 need a conversation with the maintainer**: in all three joshua goes around a library, or plans to ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
+**K6 and K8 need a conversation with the maintainer**: in both joshua goes around a library, or plans to ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
 
-K1 to K3 and K6 to K13 were filed in their repositories' `docs/development/issues/` on 2027-01-01, after a look at the newest version of each. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
+K1 to K3 and K6 to K15 were filed in their repositories' `docs/development/issues/` on 2027-01-01, after a look at the newest version of each. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
 there, so neither needs an issue.
 
 ---
