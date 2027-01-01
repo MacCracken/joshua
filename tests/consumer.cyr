@@ -24,6 +24,10 @@ fn main(): i64 {
     var v = 0;
     t, v = joshua_entity_id_new(&id, &err);
     if (t == Err) { return 5; }
+    t, v = joshua_rng_to_json(&r, default_alloc(), &err);
+    var back: JoshuaRng;
+    if (t == Ok) { t, v = joshua_rng_from_json(&back, v, &err); }
+    if (t == Err || back.state != r.state || back.inc != r.inc) { return 8; }
     # Nothing of this takes memory.
     var used = alloc_used();
     for (var i = 0; i < 1000; i += 1) {

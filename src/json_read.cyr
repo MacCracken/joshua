@@ -1,0 +1,500 @@
+# json_read.cyr — reads JSON (RFC 8259) strictly, straight from its text: every field is there, once, of its kind and in
+# its range, or the text is refused with the line and the column where it is wrong. Names that nobody knows are passed
+# over, as serde does it, so that a newer joshua can add some.
+#
+#     var j: JoshuaJsonIn;
+#     _joshua_json_read(&j, str_data(text), str_len(text), JOSHUA_ERR_REPLAY, err);
+#     var seen = 0;
+#     _joshua_json_enter(&j, 123)?;                        # {
+#     while (1 == 1) {
+#         match _joshua_json_field(&j, "tick, kind", 3, &seen)? {       # 3: both have to be there
+#             0 => { tick = _joshua_json_need_whole(&j, -1)?; }
+#             1 => { n = _joshua_json_need_text(&j, &kind, 32)?; }
+#             _ => { break; }                              # }
+#         }
+#     }
+#     _joshua_json_end(&j)?;
+#
+# It builds no tree of what it reads (ADR 0005): what a text takes in memory is what its reader makes of it.
+
+# How many objects and lists can be in each other, as in serde_json.
+const _JOSHUA_JSON_DEEP = 127;
+
+# A text that is being read: where it is and how long, how far it is read, how many objects and lists are open, whether
+# one was just opened, the field whose value comes, as its name's place and length or 0, and how to fail.
+struct JoshuaJsonIn { text; len; at; deep; fresh; field; field_len; code; err: *JoshuaError; }
+
+# Begins to read the `len` bytes at `text`. What is wrong with them is an error with `code`.
+fn _joshua_json_read(j: *JoshuaJsonIn, text, len, code, err: *JoshuaError): i64 {
+    memset(j, 0, sizeof(JoshuaJsonIn));
+    j.text = text;
+    j.len = len;
+    j.code = code;
+    j.err = err;
+    return 0;
+}
+
+# Ends it: behind the value there may be nothing but blanks.
+#must_use
+fn _joshua_json_end(j: *JoshuaJsonIn): Result {
+    if (_joshua_json_peek(j) >= 0) { return _joshua_json_fail(j, j.at, "nothing may stand behind the end"); }
+    return Ok(0);
+}
+
+# ── errors ────────────────────
+
+# Fails over what is at byte `at`: `line 2, column 5: ` and `what`. A column is a character, and both begin with 1.
+#must_use
+fn _joshua_json_fail(j: *JoshuaJsonIn, at, what: cstring): Result { return _joshua_json_fail_of(j, at, "", 0, what); }
+
+# The same with a field's name in front: "`tick` is missing".
+#must_use
+fn _joshua_json_fail_of(j: *JoshuaJsonIn, at, name, name_len, what: cstring): Result {
+    if (j.err == 0) { return Err(j.code); }
+    var line = 1;
+    var column = 1;
+    for (var i = 0; i < at; i += 1) {
+        var c = load8(j.text + i);
+        column = column + ((c & 0xC0) != 0x80);
+        if (c == 10) {
+            line = line + 1;
+            column = 1;
+        }
+    }
+    var t: JoshuaText;
+    _joshua_error_begin(j.err, j.code, &t);
+    _joshua_text_cstr(&t, "line ");
+    _joshua_text_int(&t, line);
+    _joshua_text_cstr(&t, ", column ");
+    _joshua_text_int(&t, column);
+    _joshua_text_cstr(&t, ": ");
+    if (name_len > 0) {
+        _joshua_text_cstr(&t, "`");
+        _joshua_text_bytes(&t, name, name_len);
+        _joshua_text_cstr(&t, "` ");
+    }
+    _joshua_text_cstr(&t, what);
+    return Err(j.code);
+}
+
+# Fails because the value at byte `at` is another one than `what`, which begins with "has to be".
+#must_use
+fn _joshua_json_wrong(j: *JoshuaJsonIn, at, what: cstring): Result {
+    if (j.field != 0) { return _joshua_json_fail_of(j, at, j.field, j.field_len, what); }
+    # `this has to be a list`
+    var b: u8[64];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 64);
+    _joshua_text_cstr(&t, "this ");
+    _joshua_text_cstr(&t, what);
+    return _joshua_json_fail(j, at, &b);
+}
+
+# ── objects and lists ────────────────────
+
+# Goes to what comes next that is no blank, and returns this byte, or -1 at the end.
+fn _joshua_json_peek(j: *JoshuaJsonIn): i64 {
+    while (j.at < j.len) {
+        var c = load8(j.text + j.at);
+        if (c != 32 && c != 10 && c != 13 && c != 9) { return c; }
+        j.at = j.at + 1;
+    }
+    return -1;
+}
+
+# Takes the beginning of an object, `{`, 123, or of a list, `[`, 91.
+#must_use
+fn _joshua_json_enter(j: *JoshuaJsonIn, c): Result {
+    if (_joshua_json_peek(j) != c) {
+        if (c == 91) { return _joshua_json_wrong(j, j.at, "has to be a list"); }
+        return _joshua_json_wrong(j, j.at, "has to be an object");
+    }
+    if (j.deep == _JOSHUA_JSON_DEEP) { return _joshua_json_fail(j, j.at, "this is nested too deeply"); }
+    j.at = j.at + 1;
+    j.deep = j.deep + 1;
+    j.fresh = 1;
+    j.field = 0;
+    return Ok(0);
+}
+
+# Goes to the next value of a list, or the next name of an object, `Ok(1)`, or behind its end `c`, `Ok(0)`.
+#must_use
+fn _joshua_json_more(j: *JoshuaJsonIn, c): Result {
+    var next = _joshua_json_peek(j);
+    var fresh = j.fresh;
+    j.fresh = 0;
+    j.field = 0;
+    if (next == c) {
+        j.at = j.at + 1;
+        j.deep = j.deep - 1;
+        return Ok(0);
+    }
+    if (next < 0) { return _joshua_json_fail(j, j.at, "the text ends too early"); }
+    if (fresh == 0) {
+        if (next != 44) {
+            if (c == 93) { return _joshua_json_fail(j, j.at, "there has to be a `,` or a `]`"); }
+            return _joshua_json_fail(j, j.at, "there has to be a `,` or a `}`");
+        }
+        j.at = j.at + 1;
+        next = _joshua_json_peek(j);
+    }
+    if (c == 125 && next != 34) { return _joshua_json_fail(j, j.at, "there has to be a name in quotes"); }
+    return Ok(1);
+}
+
+# Takes the `:` behind a name.
+#must_use
+fn _joshua_json_colon(j: *JoshuaJsonIn): Result {
+    if (_joshua_json_peek(j) != 58) { return _joshua_json_fail(j, j.at, "there has to be a `:`"); }
+    j.at = j.at + 1;
+    return Ok(0);
+}
+
+# The next field of an object that is known: `Ok` with which one of `names` it is, from 0 on, and its value comes next.
+# `Ok(-1)` at the object's end, which is then behind. `names` is a list such as "tick, kind", of 64 names at the most,
+# `needed` has a bit for each that has to be there, and `seen` begins with 0. A field that is there twice is refused,
+# and one that isn't among them is passed over.
+#must_use
+fn _joshua_json_field(j: *JoshuaJsonIn, names: cstring, needed, seen: *i64): Result {
+    while (1 == 1) {
+        if (_joshua_json_more(j, 125)? == 0) { break; }
+        var from = j.at;
+        var b: u8[64];
+        var n = _joshua_json_take(j, &b, 64)?;
+        _joshua_json_colon(j)?;
+        var k = -1;
+        if (n <= 64) { k = _joshua_word_of(names, &b, n); }
+        if (k < 0) {
+            _joshua_json_skip(j)?;
+            continue;
+        }
+        var name, name_len = _joshua_word_at(names, k);
+        if (((seen[0] >> k) & 1) == 1) { return _joshua_json_fail_of(j, from, name, name_len, "is there twice"); }
+        seen[0] = seen[0] | (1 << k);
+        j.field = name;
+        j.field_len = name_len;
+        return Ok(k);
+    }
+    var missing = needed & ~seen[0];
+    if (missing == 0) { return Ok(-1); }
+    var k = 0;
+    while (((missing >> k) & 1) == 0) { k = k + 1; }
+    var name, name_len = _joshua_word_at(names, k);
+    return _joshua_json_fail_of(j, j.at - 1, name, name_len, "is missing");
+}
+
+# Word k of a list such as "tick, kind": where it is, and how long. 0 and 0 behind the last one.
+#must_use
+fn _joshua_word_at(list: cstring, k): (i64, i64) {
+    var p: i64 = list;
+    while (k > 0 && load8(p) != 0) {
+        if (load8(p) == 44) { k = k - 1; }
+        p = p + 1;
+    }
+    while (load8(p) == 32) { p = p + 1; }
+    var n = 0;
+    while (load8(p + n) != 0 && load8(p + n) != 44) { n = n + 1; }
+    if (n == 0) { p = 0; }
+    return (p, n);
+}
+
+# Which word of such a list the `n` bytes at `p` are, or -1.
+#must_use
+fn _joshua_word_of(list: cstring, p, n): i64 {
+    var k = 0;
+    while (1 == 1) {
+        var word, len = _joshua_word_at(list, k);
+        if (word == 0) { return -1; }
+        if (len == n && memeq(word, p, n) == 1) { return k; }
+        k = k + 1;
+    }
+    return -1;
+}
+
+# ── values ────────────────────
+
+# Takes `true`, `false` or `null`, whose `n` bytes are at `word`: 1, or 0 when something else comes.
+fn _joshua_json_is(j: *JoshuaJsonIn, word: cstring, n): i64 {
+    if (_joshua_json_peek(j) != load8(word) || n > j.len - j.at) { return 0; }
+    if (memeq(j.text + j.at, word, n) == 0) { return 0; }
+    j.at = j.at + n;
+    return 1;
+}
+
+# Takes `null`, for a value that may be missing: 1, or 0 when something else comes.
+fn _joshua_json_null(j: *JoshuaJsonIn): i64 { return _joshua_json_is(j, "null", 4); }
+
+# `Ok(1)` for `true`, and `Ok(0)` for `false`.
+#must_use
+fn _joshua_json_need_bool(j: *JoshuaJsonIn): Result {
+    if (_joshua_json_is(j, "true", 4) == 1) { return Ok(1); }
+    if (_joshua_json_is(j, "false", 5) == 1) { return Ok(0); }
+    return _joshua_json_wrong(j, j.at, "has to be true or false");
+}
+
+# Goes past a number, which has to come next. `Ok` with where it ends, and `whole` is 1 if it has neither a point nor
+# an exponent.
+#must_use
+fn _joshua_json_number(j: *JoshuaJsonIn, whole: *i64): Result {
+    var at = 0;
+    if (_joshua_json_peek(j) == 45) { at = 1; }            # a minus
+    at = at + j.at;
+    whole[0] = 1;
+    var zero = at < j.len && load8(j.text + at) == 48;
+    var end = _joshua_json_digits(j, at);
+    if (end == at) { return _joshua_json_wrong(j, j.at, "has to be a number"); }
+    if (zero == 1 && end > at + 1) { return _joshua_json_fail(j, at, "a number can't begin with a 0"); }
+    at = end;
+    if (at < j.len && load8(j.text + at) == 46) {
+        whole[0] = 0;
+        end = _joshua_json_digits(j, at + 1);
+        if (end == at + 1) { return _joshua_json_fail(j, end, "there has to be a digit"); }
+        at = end;
+    }
+    if (at < j.len && (load8(j.text + at) | 32) == 101) {
+        whole[0] = 0;
+        at = at + 1;
+        if (at < j.len && (load8(j.text + at) == 43 || load8(j.text + at) == 45)) { at = at + 1; }
+        end = _joshua_json_digits(j, at);
+        if (end == at) { return _joshua_json_fail(j, end, "there has to be a digit"); }
+        at = end;
+    }
+    return Ok(at);
+}
+
+# Where the digits end that begin at byte `at`.
+#must_use
+fn _joshua_json_digits(j: *JoshuaJsonIn, at): i64 {
+    while (at < j.len) {
+        var c = load8(j.text + at);
+        if (c < 48 || c > 57) { break; }
+        at = at + 1;
+    }
+    return at;
+}
+
+# A whole number from 0 to `most`, which goes up to 2^64 - 1, or -1. One with a point is none, as for serde: 7.0.
+#must_use
+fn _joshua_json_need_whole(j: *JoshuaJsonIn, most): Result {
+    var whole = 0;
+    var end = _joshua_json_number(j, &whole)?;
+    var p = j.text + j.at;
+    if (whole == 0 || load8(p) == 45) {
+        return _joshua_json_wrong(j, j.at, "has to be a whole number, and not below 0");
+    }
+    # Without a sign: with the highest bit the other way round they have the order of numbers with one.
+    var x = 0;
+    if (_joshua_json_u64(p, end - j.at, &x) == 0 || (x ^ 0x8000000000000000) > (most ^ 0x8000000000000000)) {
+        return _joshua_json_wrong(j, j.at, "is too large");
+    }
+    j.at = end;
+    return Ok(x);
+}
+
+# The whole number that the `n` digits at `p` say: 1, or 0 when it is above 2^64 - 1.
+#must_use
+fn _joshua_json_u64(p, n, out: *i64): i64 {
+    var x = 0;
+    if (n > 20) { return 0; }
+    for (var i = 0; i < n; i += 1) {
+        var d = load8(p + i) - 48;
+        # The 20th digit: 2^64 - 1 is 1844674407370955161 and a 5.
+        if (i == 19 && (x < 0 || x > 1844674407370955161 || (x == 1844674407370955161 && d > 5))) { return 0; }
+        x = x * 10 + d;
+    }
+    out[0] = x;
+    return 1;
+}
+
+# The f64 that is nearest to a number, into `out`. One past the largest f64 is refused.
+#must_use
+fn _joshua_json_need_f64(j: *JoshuaJsonIn, out: *f64): Result {
+    var whole = 0;
+    var end = _joshua_json_number(j, &whole)?;
+    var x: f64 = f64_parse_n(j.text + j.at, end - j.at);
+    if (f64_is_finite(x) == 0) { return _joshua_json_wrong(j, j.at, "is too large"); }
+    out[0] = x;
+    j.at = end;
+    return Ok(0);
+}
+
+# A text: copies as many of its bytes to `to` as there is `room` for, and returns how many it has.
+#must_use
+fn _joshua_json_need_text(j: *JoshuaJsonIn, to, room): Result {
+    if (_joshua_json_peek(j) != 34) { return _joshua_json_wrong(j, j.at, "has to be a text"); }
+    return _joshua_json_take(j, to, room);
+}
+
+# The same as a new Str, in one block from `al` with a NUL behind it.
+#must_use
+fn _joshua_json_need_str(j: *JoshuaJsonIn, al): Result {
+    var from = j.at;
+    var n = _joshua_json_need_text(j, 0, 0)?;
+    var block = alloc_via(al, _JOSHUA_STR + n + 1);
+    if (block == 0) { return joshua_fail(j.err, JOSHUA_ERR_OUT_OF_MEMORY, "a text is too long"); }
+    j.at = from;
+    n = _joshua_json_need_text(j, block + _JOSHUA_STR, n)?;
+    store8(block + _JOSHUA_STR + n, 0);
+    store64(block, block + _JOSHUA_STR);
+    store64(block + 8, n);
+    return Ok(block);
+}
+
+# See _joshua_json_need_text. Its quote comes next.
+#must_use
+fn _joshua_json_take(j: *JoshuaJsonIn, to, room): Result {
+    var piece: i64[2];
+    var all = 0;
+    j.at = j.at + 1;
+    while (1 == 1) {
+        var n = _joshua_json_piece(j, &piece)?;
+        if (n == 0) { return Ok(all); }
+        var some = room - all;
+        if (some > n) { some = n; }
+        if (some > 0) { memcpy(to + all, piece[0], some); }
+        all = all + n;
+    }
+    return Ok(all);
+}
+
+# The next piece of a text that is being read: `Ok` with how many bytes it has, and where they are in piece[0]. They are
+# in the text itself, or piece[1] has what an escape stands for. `Ok(0)` at the end, and its quote is then behind.
+#must_use
+fn _joshua_json_piece(j: *JoshuaJsonIn, piece: *i64): Result {
+    var from = j.at;
+    var at = from;
+    var c = 0;
+    while (at < j.len) {
+        c = load8(j.text + at);
+        if (c < 32 || c == 34 || c == 92) { break; }
+        if (c < 128) {
+            at = at + 1;
+            continue;
+        }
+        var n = _joshua_utf8(j.text + at, j.text + j.len);
+        if (n == 0) { return _joshua_json_fail(j, at, "this is no UTF-8"); }
+        at = at + n;
+    }
+    if (at == j.len) { return _joshua_json_fail(j, at, "the text ends too early"); }
+    if (at > from) {
+        j.at = at;
+        piece[0] = j.text + from;
+        return Ok(at - from);
+    }
+    if (c == 34) {
+        j.at = at + 1;
+        return Ok(0);
+    }
+    if (c < 32) { return _joshua_json_fail(j, at, "this has to be written as an escape"); }
+    piece[0] = piece;
+    piece[0] = piece[0] + 8;
+    return _joshua_json_unescape(j, piece[0]);
+}
+
+# Takes an escape, and writes what it stands for to `to`, 1 to 4 bytes. `Ok` with how many.
+#must_use
+fn _joshua_json_unescape(j: *JoshuaJsonIn, to): Result {
+    var from = j.at;
+    var c = -1;
+    if (from + 1 < j.len) { c = load8(j.text + from + 1); }
+    j.at = from + 2;
+    match c {
+        34 => {}
+        47 => {}
+        92 => {}
+        98 => { c = 8; }                                   # \b
+        102 => { c = 12; }                                 # \f
+        110 => { c = 10; }                                 # \n
+        114 => { c = 13; }                                 # \r
+        116 => { c = 9; }                                  # \t
+        117 => {                                           # \u
+            c = _joshua_json_hex(j);
+            if (c >= 0xD800 && c < 0xDC00 && j.at + 1 < j.len && load8(j.text + j.at) == 92
+              && load8(j.text + j.at + 1) == 117) {
+                # Half of a pair, and another one: together they are one character.
+                j.at = j.at + 2;
+                var low = _joshua_json_hex(j);
+                if (low < 0xDC00 || low > 0xDFFF) { return _joshua_json_fail(j, from, "this is half a character"); }
+                c = 0x10000 + ((c - 0xD800) << 10) + low - 0xDC00;
+            }
+            if (c >= 0xD800 && c < 0xE000) { return _joshua_json_fail(j, from, "this is half a character"); }
+        }
+        _ => { c = -1; }
+    }
+    if (c < 0) { return _joshua_json_fail(j, from, "there is no such escape"); }
+    return Ok(_joshua_json_character(c, to));
+}
+
+# Takes four hexadecimal digits: the number that they are, or -1.
+fn _joshua_json_hex(j: *JoshuaJsonIn): i64 {
+    var x = 0;
+    if (j.len - j.at < 4) { return -1; }
+    for (var i = 0; i < 4; i += 1) {
+        var digit = _joshua_hex(load8(j.text + j.at + i));
+        if (digit < 0) { return -1; }
+        x = (x << 4) | digit;
+    }
+    j.at = j.at + 4;
+    return x;
+}
+
+# Writes character `c` in UTF-8 to `to`, and returns how many bytes it has.
+fn _joshua_json_character(c, to): i64 {
+    if (c < 0x80) {
+        store8(to, c);
+        return 1;
+    }
+    var n = 2;
+    var first = 0xC0;
+    if (c >= 0x800) {
+        n = 3;
+        first = 0xE0;
+    }
+    if (c >= 0x10000) {
+        n = 4;
+        first = 0xF0;
+    }
+    for (var k = n - 1; k > 0; k = k - 1) {
+        store8(to + k, 0x80 | (c & 0x3F));
+        c = c >> 6;
+    }
+    store8(to, first | c);
+    return n;
+}
+
+# Goes past a value of any kind, as strictly as if somebody wanted it.
+#must_use
+fn _joshua_json_skip(j: *JoshuaJsonIn): Result {
+    var c = _joshua_json_peek(j);
+    if (c == 123) {
+        var seen = 0;
+        _joshua_json_enter(j, c)?;
+        return _joshua_json_field(j, "", 0, &seen);
+    }
+    if (c == 91) {
+        _joshua_json_enter(j, c)?;
+        while (_joshua_json_more(j, 93)? == 1) { _joshua_json_skip(j)?; }
+        return Ok(0);
+    }
+    return _joshua_json_plain(j);
+}
+
+# Goes past a value that is neither an object nor a list.
+#must_use
+fn _joshua_json_plain(j: *JoshuaJsonIn): Result {
+    var c = _joshua_json_peek(j);
+    if (c == 34) { return _joshua_json_take(j, 0, 0); }
+    if (c == 45 || (c >= 48 && c <= 57)) {
+        var x: f64[1];
+        var whole = 0;
+        var end = _joshua_json_number(j, &whole)?;
+        if (whole == 0 || end - j.at > 300) { return _joshua_json_need_f64(j, &x); }
+        j.at = end;                                        # it can't be too large
+        return Ok(0);
+    }
+    if (_joshua_json_is(j, "true", 4) == 1 || _joshua_json_is(j, "false", 5) == 1 || _joshua_json_null(j) == 1) {
+        return Ok(0);
+    }
+    if (c < 0) { return _joshua_json_fail(j, j.at, "the text ends too early"); }
+    return _joshua_json_fail(j, j.at, "there has to be a value");
+}

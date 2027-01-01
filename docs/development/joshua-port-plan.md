@@ -97,7 +97,7 @@ uuid, serde, toml, tracing, chrono and tokio go away. What takes their place is 
 | Feature flags, and fields of `Npc` that exist only with one | Bundles (§4). The core calls feelings, creatures and the guard through handlers that they register, so that it needs none of them |
 | `EngineBridge`, `PhysicsBridge`, `kiran::System` | `dyn` traits; `kiran_scheduler_add` |
 | `Result<T, JoshuaError>` with 10 variants | `Result` with a joshua error code, and a text that names what is wrong |
-| serde derives on 86 types | a writer and a strict reader of our own, on bayan's tree. What the compiler generates can't write IDs and free JSON in serde's shape, and reads a missing action as a walk to (0, 0, 0) ([P5](probes.md#p5--json)) |
+| serde derives on 86 types | a writer and a strict reader of our own, without a tree ([0005](../adr/0005-json-straight-from-its-text.md)). What the compiler generates can't write IDs and free JSON in serde's shape, and reads a missing action as a walk to (0, 0, 0) ([P5](probes.md#p5--json)) |
 | `toml` | bayan reads TOML and CYML. It doesn't write them, so `to_toml` is ours |
 | `Uuid::new_v4`, seeded UUIDs | ours: 16 bytes, their text, and the same seeded ones |
 | tokio, for scripts, models and the network | threads; the clients of hoosh, majra and kavach block |
@@ -133,7 +133,7 @@ platform only. With ganita's correctly rounded functions it does on all three.
 
 ### 3.1 Conflicts known so far
 
-They are in the [register](conflicts.md), C1 to C20, with both values for each. Phase 0.5 has looked for them with the oracle, by 0.2.0's own formulas and by reading. The Rust code was not run.
+They are in the [register](conflicts.md), C1 to C22, with both values for each. Phase 0.5 has looked for them with the oracle, by 0.2.0's own formulas and by reading. The Rust code was not run.
 
 ---
 
@@ -187,7 +187,8 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 
 - [x] **1.1 Errors, IDs, random numbers, logging, settings** (2027-01-01). The first code of joshua, in `src/`, and the first bundle, `dist/joshua.cyr`, which a program in a
       project of its own uses on every target. `tests/answers.cyr` puts the port before the oracle from here on. *C3, C4, C6, C13*
-- [ ] **1.2** JSON: a writer, and a strict reader that says where a text is wrong ([P5](probes.md#p5--json)).
+- [x] **1.2 JSON** (2027-01-01): a writer, and a strict reader that says in which line and column a text is wrong ([P5](probes.md#p5--json)). It builds no tree, other than planned
+      ([0005](../adr/0005-json-straight-from-its-text.md)). JSON of a game's own is kept as a text in one form. IDs and random numbers are saved and loaded. *C21 and C22 were found, and are open.*
 
 ### M2 — World (360 lines, 28 tests)
 

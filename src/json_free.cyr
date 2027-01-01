@@ -1,0 +1,231 @@
+# json_free.cyr — JSON whose shape is a game's own: the properties of an entity, what an event carries, what a player
+# sends. joshua keeps it as a text in one form, so that two values are the same when their texts are:
+#
+#     {"b": 1.50, "a": [true, "\u00e4"]}    is    {"a":[true,"ä"],"b":1.5}
+#
+# - no blanks, and texts and numbers as joshua writes them (src/json_write.cyr);
+# - a number is whole if it has neither a point nor an exponent, and lies from -2^63 to 2^64 - 1. Any other one is an
+#   f64, as for serde_json: 1 and 1.0 are two values;
+# - the names of an object in the order of their texts. The last one counts of those that are there twice.
+
+# A new Str from `al` with the one form of the `n` bytes at `p`, which are any JSON. What is wrong with them is an error
+# with `code`.
+#must_use
+fn _joshua_json_free(p, n, al, code, err: *JoshuaError): Result {
+    var j: JoshuaJsonIn;
+    var w: JoshuaJsonOut;
+    _joshua_json_read(&j, p, n, code, err);
+    _joshua_json_begin(&w, al);
+    var t, v = _joshua_json_copy(&j, &w);
+    if (t == Ok) { t, v = _joshua_json_end(&j); }
+    if (t == Err) {
+        if (w.block != 0) { free_via(al, w.block); }
+        return Err(v);
+    }
+    return _joshua_json_done(&w, err);
+}
+
+# Reads the next value, whatever it is, and writes it in its one form. Memory that is refused is for who asks `w`.
+#must_use
+fn _joshua_json_copy(j: *JoshuaJsonIn, w: *JoshuaJsonOut): Result {
+    var c = _joshua_json_peek(j);
+    if (c == 123) { return _joshua_json_copy_object(j, w); }
+    if (c == 91) {
+        _joshua_json_enter(j, c)?;
+        _joshua_json_open(w, c);
+        while (_joshua_json_more(j, 93)? == 1) { _joshua_json_copy(j, w)?; }
+        _joshua_json_close(w, 93);
+        return Ok(0);
+    }
+    if (c == 34) {
+        _joshua_json_next(w);
+        return _joshua_json_copy_text(j, w);
+    }
+    var from = j.at;
+    if (c != 45 && (c < 48 || c > 57)) {
+        _joshua_json_plain(j)?;
+        _joshua_json_word(w, j.text + from, j.at - from);
+        return Ok(0);
+    }
+    var whole = 0;
+    var end = _joshua_json_number(j, &whole)?;
+    if (whole == 1 && _joshua_json_is_whole(j.text + from, end - from) == 1) {
+        _joshua_json_word(w, j.text + from, end - from);
+        j.at = end;
+        return Ok(0);
+    }
+    var x: f64[1];
+    _joshua_json_need_f64(j, &x)?;
+    _joshua_json_f64(w, x[0]);
+    return Ok(0);
+}
+
+# Whether the digits at `p`, with or without a minus, are a whole number for serde_json: from -2^63 to 2^64 - 1, and not
+# -0, which is an f64.
+#must_use
+fn _joshua_json_is_whole(p, n): i64 {
+    var x = 0;
+    if (load8(p) != 45) { return _joshua_json_u64(p, n, &x); }
+    if (_joshua_json_u64(p + 1, n - 1, &x) == 0) { return 0; }
+    return x > 0 || x == 0x8000000000000000;
+}
+
+# Reads a text, whose quote comes next, and writes it with its quotes.
+#must_use
+fn _joshua_json_copy_text(j: *JoshuaJsonIn, w: *JoshuaJsonOut): Result {
+    var piece: i64[2];
+    j.at = j.at + 1;
+    _joshua_json_byte(w, 34);
+    while (1 == 1) {
+        var n = _joshua_json_piece(j, &piece)?;
+        if (n == 0) { break; }
+        _joshua_json_escaped(w, piece[0], n);
+    }
+    _joshua_json_byte(w, 34);
+    return Ok(0);
+}
+
+# ── objects, in order ────────────────────
+
+# Reads an object and writes it with its names in order.
+#must_use
+fn _joshua_json_copy_object(j: *JoshuaJsonIn, w: *JoshuaJsonOut): Result {
+    _joshua_json_enter(j, 123)?;
+    _joshua_json_open(w, 123);
+    var from = w.len;
+    var last = -1;                                         # where the name before this one begins
+    var many = 0;
+    var mixed = 0;
+    while (_joshua_json_more(j, 125)? == 1) {
+        _joshua_json_next(w);
+        var at = w.len;
+        _joshua_json_copy_text(j, w)?;
+        _joshua_json_colon(j)?;
+        _joshua_json_byte(w, 58);
+        w.comma = 0;
+        if (w.bad == JOSHUA_ERR_NONE && last >= 0) {
+            mixed = mixed | (_joshua_json_order(_joshua_json_spot(w, last), _joshua_json_spot(w, at)) >= 0);
+        }
+        last = at;
+        many = many + 1;
+        _joshua_json_copy(j, w)?;
+    }
+    if (mixed == 1) { _joshua_json_sort(w, from, many); }
+    _joshua_json_close(w, 125);
+    return Ok(0);
+}
+
+# -1, 0 or 1: which of two names comes first. Both are at their quote, as they are written, and go by their bytes.
+#must_use
+fn _joshua_json_order(a, b): i64 {
+    var n = _joshua_json_past_text(a) - a - 1;             # without the quote at the end
+    var m = _joshua_json_past_text(b) - b - 1;
+    for (var i = 1; i < n && i < m; i += 1) {
+        var x = load8(a + i);
+        var y = load8(b + i);
+        if (x != y) { return 1 - 2 * (x < y); }
+    }
+    return (n > m) - (n < m);
+}
+
+# Where the text ends that begins with the quote at `p`: behind its last quote. joshua has written it.
+#must_use
+fn _joshua_json_past_text(p): i64 {
+    p = p + 1;
+    while (load8(p) != 34) { p = p + 1 + (load8(p) == 92); }
+    return p + 1;
+}
+
+# Where a name and its value end that begin at `p`: at the `,` behind them, or at `end`. joshua has written them.
+#must_use
+fn _joshua_json_past_member(p, end): i64 {
+    var deep = 0;
+    while (p < end) {
+        var c = load8(p);
+        if (c == 34) {
+            p = _joshua_json_past_text(p);
+            continue;
+        }
+        if (c == 44 && deep == 0) { break; }
+        if (c == 123 || c == 91) { deep = deep + 1; }
+        if (c == 125 || c == 93) { deep = deep - 1; }
+        p = p + 1;
+    }
+    return p;
+}
+
+# A name with its value: where it begins, and how long it is.
+struct JoshuaJsonMember { at; len; }
+
+# The i-th of some of them.
+#must_use
+#inline
+fn _joshua_json_member(list, i): *JoshuaJsonMember { return list + i * sizeof(JoshuaJsonMember); }
+
+# Puts the `many` names of the object whose inside begins at byte `from` in order, each with its value, and leaves out
+# all but the last one of those that are the same.
+fn _joshua_json_sort(w: *JoshuaJsonOut, from, many): i64 {
+    if (w.bad != JOSHUA_ERR_NONE) { return 0; }
+    var size = w.len - from;
+    var lists = many * sizeof(JoshuaJsonMember);
+    var block = alloc_via(w.al, 2 * lists + size);
+    if (block == 0) {
+        w.bad = JOSHUA_ERR_OUT_OF_MEMORY;
+        return 0;
+    }
+    var was = block + 2 * lists;
+    memcpy(was, _joshua_json_spot(w, from), size);
+    var p = was;
+    for (var i = 0; i < many; i += 1) {
+        var m: *JoshuaJsonMember = _joshua_json_member(block, i);
+        m.at = p;
+        p = _joshua_json_past_member(p, was + size);
+        m.len = p - m.at;
+        p = p + 1;
+    }
+    var list = _joshua_json_merge(block, block + lists, many);
+    w.len = from;
+    w.comma = 0;
+    for (var i = 0; i < many; i += 1) {
+        var m: *JoshuaJsonMember = _joshua_json_member(list, i);
+        if (i + 1 < many) {
+            var next: *JoshuaJsonMember = _joshua_json_member(list, i + 1);
+            if (_joshua_json_order(m.at, next.at) == 0) { continue; }
+        }
+        _joshua_json_word(w, m.at, m.len);
+    }
+    free_via(w.al, block);
+    return 0;
+}
+
+# Sorts the `many` members of `list` by their names, with room for as many at `other`, and returns which of both has
+# them in the end. Those with the same name stay as they were, one behind the other.
+fn _joshua_json_merge(list, other, many): i64 {
+    for (var run = 1; run < many; run = run * 2) {
+        for (var from = 0; from < many; from = from + 2 * run) {
+            var a = from;
+            var middle = from + run;
+            if (middle > many) { middle = many; }
+            var b = middle;
+            var end = middle + run;
+            if (end > many) { end = many; }
+            for (var to = from; to < end; to += 1) {
+                var first = b == end;                      # whether it is the one from the first run
+                if (a < middle && b < end) {
+                    var x: *JoshuaJsonMember = _joshua_json_member(list, a);
+                    var y: *JoshuaJsonMember = _joshua_json_member(list, b);
+                    first = _joshua_json_order(x.at, y.at) <= 0;
+                }
+                var take = b;
+                if (first == 1) { take = a; }
+                memcpy(_joshua_json_member(other, to), _joshua_json_member(list, take), sizeof(JoshuaJsonMember));
+                a = a + first;
+                b = b + 1 - first;
+            }
+        }
+        var t = list;
+        list = other;
+        other = t;
+    }
+    return list;
+}

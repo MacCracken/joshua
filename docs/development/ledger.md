@@ -7,7 +7,7 @@
 | Phase | Tests | Public items | Benches |
 |---|---:|---:|---:|
 | 1.1, done | 11 of 11 | 20 of 20 |  |
-| 1.2 | 0 of 4 | 0 of 3 |  |
+| 1.2, done | 4 of 4 | 3 of 3 |  |
 | 2.1 | 0 of 32 | 0 of 34 | 0 of 8 |
 | 3.1 | 0 of 37 | 0 of 54 | 0 of 2 |
 | 3.2 | 0 of 20 | 0 of 38 | 0 of 1 |
@@ -26,7 +26,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 11 of 347 | 20 of 542 | 0 of 18 |
+| **All** | 15 of 347 | 23 of 542 | 0 of 18 |
 
 ## Not carried
 
@@ -132,7 +132,7 @@
 | `src/navigation.rs` | `navigator_rejects_unusable_arguments` | 6.3 |  |
 | `src/navigation.rs` | `navigator_serde_roundtrip` | 6.3 |  |
 | `src/npc.rs` | `npc_id_display` | 1.1 | `tests/ids.tcyr:8` |
-| `src/npc.rs` | `npc_id_serde_roundtrip` | 1.2 |  |
+| `src/npc.rs` | `npc_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:123` |
 | `src/npc.rs` | `npc_config_serde_roundtrip` | 4.1 |  |
 | `src/npc.rs` | `npc_action_serde_roundtrip` | 3.1 |  |
 | `src/npc.rs` | `npc_action_move_to` | 3.1 |  |
@@ -213,8 +213,8 @@
 | `src/replay.rs` | `broken_recordings_are_not_loaded` | 3.2 |  |
 | `src/replay.rs` | `frame_from_a_tick_result` | 3.2 |  |
 | `src/rng.rs` | `same_numbers_as_hisab` | 1.1 | `tests/rng.tcyr:40` |
-| `src/rng.rs` | `next_f32_stays_below_one` | 1.1 | `tests/rng.tcyr:58` |
-| `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 |  |
+| `src/rng.rs` | `next_f32_stays_below_one` | 1.1 | `tests/rng.tcyr:83` |
+| `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 | `tests/rng.tcyr:59` |
 | `src/scene.rs` | `scene_entity_serde_roundtrip` | 4.2 |  |
 | `src/scene.rs` | `entity_template_serde_roundtrip` | 4.2 |  |
 | `src/scene.rs` | `scene_definition_from_toml` | 4.2 |  |
@@ -286,7 +286,7 @@
 | `src/simulation.rs` | `simulation_reads_the_format_of_0_1_0` | 3.1 | not carried |
 | `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 |  |
 | `src/world.rs` | `entity_id_display` | 1.1 | `tests/ids.tcyr:7` |
-| `src/world.rs` | `entity_id_serde_roundtrip` | 1.2 |  |
+| `src/world.rs` | `entity_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:84` |
 | `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 |  |
 | `src/world.rs` | `entity_new_defaults` | 2.1 |  |
 | `src/world.rs` | `entity_serde_roundtrip` | 2.1 |  |
@@ -331,7 +331,7 @@
 | `tests/everything.rs` | `everything_works_together_and_is_reproducible` | 10.1 |  |
 | `tests/integration.rs` | `error_types_accessible` | 1.1 | `tests/errors.tcyr:12` |
 | `tests/integration.rs` | `simulation_config_defaults` | 3.1 |  |
-| `tests/integration.rs` | `npc_id_roundtrip` | 1.2 |  |
+| `tests/integration.rs` | `npc_id_roundtrip` | 1.2 | `tests/ids.tcyr:124` |
 | `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 |  |
 | `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 |  |
 | `tests/integration.rs` | `replay_record_and_playback` | 3.2 |  |
@@ -605,7 +605,7 @@
 | `src/navigation.rs` | `Navigator::next_move` | 6.3 |  |  |
 | `src/navigation.rs` | `Navigator::step_path` | 6.3 | `nav.reached` |  |
 | `src/npc.rs` | `NpcId` | 1.1 |  | `src/ids.cyr:19` |
-| `src/npc.rs` | `NpcId::json` | 1.2 |  |  |
+| `src/npc.rs` | `NpcId::json` | 1.2 |  | `src/ids.cyr:80` |
 | `src/npc.rs` | `NpcId::new` | 1.1 |  | `src/ids.cyr:28` |
 | `src/npc.rs` | `NpcId::from_seed` | 1.1 | `ids.npc` | `src/ids.cyr:38` |
 | `src/npc.rs` | `NpcId::default` | 1.1 |  | `src/ids.cyr:28` |
@@ -760,7 +760,7 @@
 | `src/replay.rs` | `ReplayPlayer::rewind` | 3.2 |  |  |
 | `src/replay.rs` | `ReplayPlayer::verify_seed` | 3.2 |  |  |
 | `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` | `src/rng.cyr:13` |
-| `src/rng.rs` | `SimRng::json` | 1.2 |  |  |
+| `src/rng.rs` | `SimRng::json` | 1.2 |  | `src/rng.cyr:62` |
 | `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` | `src/rng.cyr:18` |
 | `src/rng.rs` | `SimRng::next_u32` | 1.1 | `rng.draw` | `src/rng.cyr:26` |
 | `src/rng.rs` | `SimRng::next_f64` | 1.1 | `rng.f64` | `src/rng.cyr:36` |
@@ -898,7 +898,7 @@
 | `src/simulation.rs` | `Simulation::run_to_completion` | 3.1 |  |  |
 | `src/simulation.rs` | `Simulation::metrics` | 3.1 |  |  |
 | `src/world.rs` | `EntityId` | 1.1 |  | `src/ids.cyr:15` |
-| `src/world.rs` | `EntityId::json` | 1.2 |  |  |
+| `src/world.rs` | `EntityId::json` | 1.2 |  | `src/ids.cyr:73` |
 | `src/world.rs` | `EntityId::new` | 1.1 |  | `src/ids.cyr:23` |
 | `src/world.rs` | `EntityId::from_seed` | 1.1 | `ids.entity` | `src/ids.cyr:34` |
 | `src/world.rs` | `EntityId::default` | 1.1 |  | `src/ids.cyr:23` |

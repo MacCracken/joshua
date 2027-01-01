@@ -1,0 +1,214 @@
+# json_write.cyr — writes JSON (RFC 8259), in the shape that 0.2.0 has from serde_json: no blanks, and each number with
+# the fewest digits that read back as the same one.
+#
+#     var w: JoshuaJsonOut;
+#     _joshua_json_begin(&w, al);
+#     _joshua_json_open(&w, 123);                          # {
+#     _joshua_json_key(&w, "tick");
+#     _joshua_json_whole(&w, 7);
+#     _joshua_json_close(&w, 125);                         # }
+#     var t, text = _joshua_json_done(&w, err);            # {"tick":7}
+#
+# It sets the commas itself. What goes wrong is kept until the end, and nothing is written after it, so only
+# _joshua_json_done has to be asked.
+
+# A text that is being written: its block, which begins with the 16 bytes of a Str, how long the text is, how much it
+# can be with a NUL behind it, whether a comma is due, and the code of what has gone wrong, or 0.
+struct JoshuaJsonOut { al; block; len; room; comma; bad; }
+
+# The bytes of a Str itself.
+const _JOSHUA_STR = 16;
+
+# Begins an empty text with memory from `al`.
+fn _joshua_json_begin(w: *JoshuaJsonOut, al): i64 {
+    w.al = al;
+    w.block = 0;
+    w.len = 0;
+    w.room = 0;
+    w.comma = 0;
+    w.bad = JOSHUA_ERR_NONE;
+    return 0;
+}
+
+# Ends the text: `Ok` with it, a Str in one block with a NUL behind it, which whoever has it gives back with one
+# `free_via(al, text)`. `Err` when there was no memory for it, or when something in it was no UTF-8.
+#must_use
+fn _joshua_json_done(w: *JoshuaJsonOut, err: *JoshuaError): Result {
+    if (_joshua_json_room(w, 0) == 0) { return _joshua_json_drop(w, err); }
+    store8(w.block + _JOSHUA_STR + w.len, 0);
+    store64(w.block, w.block + _JOSHUA_STR);
+    store64(w.block + 8, w.len);
+    return Ok(w.block);
+}
+
+# Gives back what there is, and fails with what has gone wrong.
+#must_use
+fn _joshua_json_drop(w: *JoshuaJsonOut, err: *JoshuaError): Result {
+    if (w.block != 0) { free_via(w.al, w.block); }
+    w.block = 0;
+    if (w.bad == JOSHUA_ERR_OUT_OF_MEMORY) { return joshua_fail(err, w.bad, "a text is too long"); }
+    return joshua_fail(err, w.bad, "a text that is no UTF-8 can't be saved");
+}
+
+# Whether there is room for `n` more bytes. It makes some.
+fn _joshua_json_room(w: *JoshuaJsonOut, n): i64 {
+    if (w.bad != JOSHUA_ERR_NONE) { return 0; }
+    if (n < w.room - w.len) { return 1; }
+    var room = 2 * w.room + 240;
+    if (room <= w.len + n) { room = w.len + n + 240; }
+    var block = alloc_via(w.al, _JOSHUA_STR + room);
+    if (block == 0) {
+        w.bad = JOSHUA_ERR_OUT_OF_MEMORY;
+        return 0;
+    }
+    if (w.block != 0) {
+        memcpy(block + _JOSHUA_STR, w.block + _JOSHUA_STR, w.len);
+        free_via(w.al, w.block);
+    }
+    w.block = block;
+    w.room = room;
+    return 1;
+}
+
+# Where byte `at` of the text is. That changes with the next one that is written.
+#must_use
+#inline
+fn _joshua_json_spot(w: *JoshuaJsonOut, at): i64 { return w.block + _JOSHUA_STR + at; }
+
+# Adds the `n` bytes at `p` as they are.
+fn _joshua_json_bytes(w: *JoshuaJsonOut, p, n): i64 {
+    if (_joshua_json_room(w, n) == 0) { return 0; }
+    memcpy(_joshua_json_spot(w, w.len), p, n);
+    w.len = w.len + n;
+    return 0;
+}
+
+# Adds one byte.
+fn _joshua_json_byte(w: *JoshuaJsonOut, c): i64 {
+    if (_joshua_json_room(w, 1) == 0) { return 0; }
+    store8(_joshua_json_spot(w, w.len), c);
+    w.len = w.len + 1;
+    return 0;
+}
+
+# What stands in front of each value and each name: a comma, but not for the first one.
+fn _joshua_json_next(w: *JoshuaJsonOut): i64 {
+    if (w.comma == 1) { _joshua_json_byte(w, 44); }
+    w.comma = 1;
+    return 0;
+}
+
+# ── values ────────────────────
+
+# Begins an object with `{`, 123, or a list with `[`, 91.
+fn _joshua_json_open(w: *JoshuaJsonOut, c): i64 {
+    _joshua_json_next(w);
+    w.comma = 0;
+    return _joshua_json_byte(w, c);
+}
+
+# Ends it with `}`, 125, or `]`, 93.
+fn _joshua_json_close(w: *JoshuaJsonOut, c): i64 {
+    w.comma = 1;
+    return _joshua_json_byte(w, c);
+}
+
+# The name of what comes next in an object. It is joshua's own, so nothing in it has to be escaped.
+fn _joshua_json_key(w: *JoshuaJsonOut, name: cstring): i64 {
+    _joshua_json_next(w);
+    w.comma = 0;
+    _joshua_json_byte(w, 34);
+    _joshua_json_bytes(w, name, strlen(name));
+    return _joshua_json_bytes(w, "\":", 2);
+}
+
+# `true`, `false` or `null`, or a value that is JSON already.
+fn _joshua_json_word(w: *JoshuaJsonOut, p, n): i64 {
+    _joshua_json_next(w);
+    return _joshua_json_bytes(w, p, n);
+}
+
+# `true` or `false`.
+fn _joshua_json_bool(w: *JoshuaJsonOut, yes): i64 {
+    if (yes) { return _joshua_json_word(w, "true", 4); }
+    return _joshua_json_word(w, "false", 5);
+}
+
+# A whole number from 0 to 2^64 - 1.
+fn _joshua_json_whole(w: *JoshuaJsonOut, x): i64 {
+    var b: u8[24];
+    var n = 0;
+    if (x < 0) {
+        # From 2^63 on: all digits but the last, without a sign, and the last one.
+        var most = (x >> 1) / 5;
+        n = fmt_int_buf(most, &b);
+        b[n] = 48 + x - most * 10;
+        return _joshua_json_word(w, &b, n + 1);
+    }
+    n = fmt_int_buf(x, &b);
+    return _joshua_json_word(w, &b, n);
+}
+
+# An f64. What is infinite or no number is `null`, as in 0.2.0, and can't be read back (C21).
+fn _joshua_json_f64(w: *JoshuaJsonOut, x: f64): i64 {
+    var b: u8[24];
+    return _joshua_json_word(w, &b, fmt_float_serde_buf(x, &b));
+}
+
+# A text.
+fn _joshua_json_text(w: *JoshuaJsonOut, p, n): i64 {
+    _joshua_json_next(w);
+    _joshua_json_byte(w, 34);
+    _joshua_json_escaped(w, p, n);
+    return _joshua_json_byte(w, 34);
+}
+
+# The inside of a text: a quote, a backslash and what is below the blank are escaped, as serde_json does it, and the
+# rest stays. Nobody could read the file again with something in it that is no UTF-8, so that is an error.
+fn _joshua_json_escaped(w: *JoshuaJsonOut, p, n): i64 {
+    var end = p + n;
+    while (p < end) {
+        var q = p;
+        var c = 32;
+        while (q < end) {
+            c = load8(q);
+            if (c < 32 || c == 34 || c == 92) { break; }
+            if (c < 128) {
+                q = q + 1;
+                continue;
+            }
+            var size = _joshua_utf8(q, end);
+            if (size == 0) {
+                if (w.bad == JOSHUA_ERR_NONE) { w.bad = JOSHUA_ERR_INVALID_PARAMETER; }
+                return 0;
+            }
+            q = q + size;
+        }
+        _joshua_json_bytes(w, p, q - p);
+        if (q < end) { _joshua_json_escape(w, c); }
+        p = q + 1;
+    }
+    return 0;
+}
+
+# The escape for a byte that needs one.
+fn _joshua_json_escape(w: *JoshuaJsonOut, c): i64 {
+    var short = 0;
+    match c {
+        8 => { short = 98; }                               # b
+        9 => { short = 116; }                              # t
+        10 => { short = 110; }                             # n
+        12 => { short = 102; }                             # f
+        13 => { short = 114; }                             # r
+        34 => { short = 34; }
+        92 => { short = 92; }
+        _ => {}
+    }
+    if (short != 0) {
+        _joshua_json_byte(w, 92);
+        return _joshua_json_byte(w, short);
+    }
+    _joshua_json_bytes(w, "\\u00", 4);
+    _joshua_json_byte(w, 48 + (c >> 4));
+    return _joshua_json_byte(w, load8("0123456789abcdef" + (c & 15)));
+}

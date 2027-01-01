@@ -1,10 +1,13 @@
-# foundation.bcyr — what random numbers, IDs, settings and errors cost. 0.2.0 has no benchmarks for them.
+# foundation.bcyr — what random numbers, IDs, settings, errors and JSON cost. 0.2.0 has no benchmarks for them.
 
 var r = 0;
 var id = 0;
 var text = 0;
 var err = 0;
 var index = 0;
+var arena = 0;
+var rng_text = 0;
+var id_text = 0;
 
 # See the name of the measurement.
 fn draw() { return joshua_rng_u32(r); }
@@ -56,6 +59,35 @@ fn fail_silently() {
     return v;
 }
 
+# See draw.
+fn saved() {
+    var t, v = joshua_rng_to_json(r, fresh(), 0);
+    return v;
+}
+# See draw.
+fn loaded() {
+    var g: JoshuaRng;
+    var t, v = joshua_rng_from_json(&g, rng_text, 0);
+    return t;
+}
+# See draw.
+fn id_loaded() {
+    var i: JoshuaEntityId;
+    var t, v = joshua_entity_id_from_json(&i, id_text, 0);
+    return t;
+}
+# See draw.
+fn payload() {
+    var said = "{\"z\": -1, \"x\": 1.5, \"jump\": true}";
+    var t, v = _joshua_json_free(said, strlen(said), fresh(), JOSHUA_ERR_REPLAY, 0);
+    return v;
+}
+# Memory that is used again for each text, which takes one block or two.
+fn fresh() {
+    reset_via(arena);
+    return arena;
+}
+
 # Runs one and says what it took.
 fn measure(name: cstring, what, times) {
     var b = bench_new(name);
@@ -82,6 +114,13 @@ fn main() {
     measure("settings/a 60th", &sixtieth, 1000);
     measure("errors/with a text", &fail, 1000);
     measure("errors/without", &fail_silently, 10000);
+    arena = arena_allocator(65536);
+    rng_text = str_from("{\"state\":14044296223396623496,\"inc\":7}");
+    id_text = str_from("\"a1865103-f158-4212-974a-59cd15caa5f8\"");
+    measure("json/a generator is saved", &saved, 1000);
+    measure("json/a generator is loaded", &loaded, 1000);
+    measure("json/an ID is loaded", &id_loaded, 1000);
+    measure("json/a payload", &payload, 1000);
     return 0;
 }
 

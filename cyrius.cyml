@@ -17,6 +17,9 @@ modules = [
     "src/text.cyr",
     "src/error.cyr",
     "src/setting.cyr",
+    "src/json_write.cyr",
+    "src/json_read.cyr",
+    "src/json_free.cyr",
     "src/rng.cyr",
     "src/ids.cyr",
     "src/log.cyr",
@@ -25,7 +28,7 @@ modules = [
 # The stdlib modules, vendored into lib/ by `cyrius deps` and put in front of every compile. A module joins with its first
 # caller, so the list never names one that nothing uses. Besides what every program needs:
 #   ganita      src/rng.cyr: normal numbers
-#   float_text  src/setting.cyr: the digits of an f64
+#   float_text  src/setting.cyr, src/json_write.cyr: the digits of an f64
 #   random      src/ids.cyr: IDs that differ in every run
 # Planned (docs/development/joshua-port-plan.md, §2.1 and §5):
 #   freelist, hashmap   blocks that are freed one by one, and tables (M1, M2)
@@ -44,6 +47,9 @@ modules = [
     "src/text.cyr",
     "src/error.cyr",
     "src/setting.cyr",
+    "src/json_write.cyr",
+    "src/json_read.cyr",
+    "src/json_free.cyr",
     "src/rng.cyr",
     "src/ids.cyr",
     "src/log.cyr",

@@ -1,12 +1,15 @@
 # answers.cyr — what the port answers to the oracle: the program that scripts/oracle/sweep.py asks (the gate `truth`).
 # It reads the calls from the standard input, a line for each: a reference's name and its arguments as kind:bits, in
 # hexadecimal. It prints the results in the same way, or - for a function that joshua doesn't have yet. Each number is
-# taken exactly as its bits say, and a decimal (s) as its text.
+# taken exactly as its bits say, and a decimal (s) as its text. scripts/oracle/texts.py asks it as well, with the bytes
+# of a text (x).
 
 const ARGS = 1000;
 
 var word: i64[ARGS];                                       # the whole number, or the bits of an f32, f64 or setting
 var args = 0;
+var bytes = 0;                                             # x: where the bytes of a text are, and how many
+var bytes_len = 0;
 var name = 0;
 var name_len = 0;
 var said = 0;                                              # a str_builder with all answers, written at the end
@@ -99,9 +102,34 @@ fn foundation(): i64 {
     return 0;
 }
 
+# The one form of a JSON text, or `no`. What it gives has to have the same form again.
+fn json(): i64 {
+    var t, s = _joshua_json_free(bytes, bytes_len, default_alloc(), JOSHUA_ERR_INVALID_PARAMETER, 0);
+    if (t == Err) { return str_builder_add_cstr(said, "no"); }
+    var text: Str = s;
+    var again: Str = s;
+    t, again = _joshua_json_free(str_data(text), str_len(text), default_alloc(), JOSHUA_ERR_INVALID_PARAMETER, 0);
+    if (t == Err || str_eq(text, again) == 0) { return str_builder_add_cstr(said, "another one the second time"); }
+    str_builder_add_cstr(said, "x:");
+    for (var i = 0; i < str_len(text); i += 1) {
+        var c = load8(str_data(text) + i);
+        str_builder_putc(said, load8("0123456789abcdef" + (c >> 4)));
+        str_builder_putc(said, load8("0123456789abcdef" + (c & 15)));
+    }
+    return 0;
+}
+
 # Reads one argument, the bytes from p to before e. The text of a decimal is not kept: nothing takes one yet.
 fn read(p, e): i64 {
     var v = 0;
+    if (load8(p) == 120) {                                 # x
+        bytes_len = (e - p - 2) / 2;
+        bytes = alloc(bytes_len + 1);
+        for (var i = 0; i < bytes_len; i += 1) {
+            store8(bytes + i, (_joshua_hex(load8(p + 2 + 2 * i)) << 4) | _joshua_hex(load8(p + 3 + 2 * i)));
+        }
+        return 0;
+    }
     for (var q = p + 2; q < e; q += 1) {
         var c = load8(q);
         v = (v << 4) + c - 48 - 39 * (c > 57);
@@ -140,7 +168,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        if (foundation() == 0) { str_builder_putc(said, 45); }
+        if (asked("json") == 1) { json(); } elif (foundation() == 0) { str_builder_putc(said, 45); }
         str_builder_putc(said, 10);
         p = e + 1;
     }

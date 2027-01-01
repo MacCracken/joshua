@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **rng** — `JoshuaRng`, with the same draws as `SimRng`. What is made of them is now the same on every platform, and within 1 ulp of the exact result. A range never returns its upper end, and a normal number is at most 6.76 away from 0.
 - **settings** — a setting such as a cell of 0.1 is read as the decimal that is written.
 - **logging** — `joshua_log_init` and `JOSHUA_LOG`, in programs that are compiled with `-D JOSHUA_LOGGING`.
+- **json** — IDs and generators are saved and loaded in the shape of 0.2.0: `joshua_rng_to_json`, `joshua_rng_from_json`, and the same for `joshua_entity_id_` and `joshua_npc_id_`. A text that is wrong is refused with its line and column.
 
 ### Changed
 

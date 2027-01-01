@@ -67,6 +67,32 @@ fn joshua_entity_id_text(id: *JoshuaEntityId, out): cstring { return _joshua_uui
 # rust src/npc.rs: NpcId::display
 fn joshua_npc_id_text(id: *JoshuaNpcId, out): cstring { return _joshua_uuid_text(id.high, id.low, out); }
 
+# ── JSON ────────────────────
+
+# An ID as JSON, a new Str from `al`: its text in quotes. Whoever has it gives it back with `free_via(al, text)`.
+# rust src/world.rs: EntityId::json
+#must_use
+fn joshua_entity_id_to_json(id: *JoshuaEntityId, al, err: *JoshuaError): Result {
+    return _joshua_uuid_to_json(id, al, err);
+}
+
+# The same for an NPC.
+# rust src/npc.rs: NpcId::json
+#must_use
+fn joshua_npc_id_to_json(id: *JoshuaNpcId, al, err: *JoshuaError): Result { return _joshua_uuid_to_json(id, al, err); }
+
+# Takes an ID from such a text. What is wrong with it is an error, and `id` then stays as it is.
+#must_use
+fn joshua_entity_id_from_json(id: *JoshuaEntityId, text: Str, err: *JoshuaError): Result {
+    return _joshua_uuid_from_json(id, text, err);
+}
+
+# The same for an NPC.
+#must_use
+fn joshua_npc_id_from_json(id: *JoshuaNpcId, text: Str, err: *JoshuaError): Result {
+    return _joshua_uuid_from_json(id, text, err);
+}
+
 # ── UUIDs ────────────────────
 
 # Both kinds of ID are two words at `to`. This stores them, with the version 4 and the variant of RFC 9562 in their
@@ -135,4 +161,76 @@ fn _joshua_uuid_text(high, low, out): cstring {
     }
     store8(at, 0);
     return out;
+}
+
+# See joshua_entity_id_to_json.
+#must_use
+fn _joshua_uuid_to_json(id, al, err: *JoshuaError): Result {
+    var w: JoshuaJsonOut;
+    _joshua_json_begin(&w, al);
+    _joshua_uuid_write(&w, id);
+    return _joshua_json_done(&w, err);
+}
+
+# See joshua_entity_id_from_json.
+#must_use
+fn _joshua_uuid_from_json(id, text: Str, err: *JoshuaError): Result {
+    var j: JoshuaJsonIn;
+    var was: i64[2];
+    _joshua_json_read(&j, str_data(text), str_len(text), JOSHUA_ERR_INVALID_PARAMETER, err);
+    _joshua_uuid_read(&j, &was)?;
+    _joshua_json_end(&j)?;
+    memcpy(id, &was, 16);
+    return Ok(0);
+}
+
+# Writes the two words at `id` as a value: the text of the UUID.
+fn _joshua_uuid_write(w: *JoshuaJsonOut, id): i64 {
+    var b: u8[JOSHUA_ID_TEXT];
+    _joshua_uuid_text(load64(id), load64(id + 8), &b);
+    return _joshua_json_text(w, &b, JOSHUA_ID_TEXT - 1);
+}
+
+# Reads one into the two words at `id`.
+#must_use
+fn _joshua_uuid_read(j: *JoshuaJsonIn, id): Result {
+    var b: u8[48];
+    _joshua_json_peek(j);
+    var from = j.at;
+    var n = _joshua_json_need_text(j, &b, 48)?;
+    if (_joshua_uuid_parse(&b, n, id) == 0) { return _joshua_json_wrong(j, from, "has to be a UUID"); }
+    return Ok(0);
+}
+
+# The UUID that the `n` bytes at `p` say, into the two words at `id`: 1, or 0 when they say none. It takes what the
+# uuid crate does, with digits of any size: 8-4-4-4-12, this in braces or behind `urn:uuid:`, and all 32 in a row. Any
+# version is fine.
+#must_use
+fn _joshua_uuid_parse(p, n, id): i64 {
+    if (n == 38 && load8(p) == 123 && load8(p + 37) == 125) {
+        p = p + 1;
+        n = 36;
+    }
+    if (n == 45 && memeq(p, "urn:uuid:", 9) == 1) {
+        p = p + 9;
+        n = 36;
+    }
+    if (n != 36 && n != 32) { return 0; }
+    var half: i64[2];
+    half[0] = 0;
+    half[1] = 0;
+    var digits = 0;
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(p + i);
+        if (n == 36 && (i == 8 || i == 13 || i == 18 || i == 23)) {
+            if (c != 45) { return 0; }
+            continue;
+        }
+        var digit = _joshua_hex(c);
+        if (digit < 0) { return 0; }
+        half[digits >> 4] = (half[digits >> 4] << 4) | digit;
+        digits = digits + 1;
+    }
+    memcpy(id, &half, 16);
+    return 1;
 }

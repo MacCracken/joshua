@@ -49,3 +49,40 @@ fn _joshua_text_int(t: *JoshuaText, n): i64 {
     var b: u8[24];
     return _joshua_text_bytes(t, &b, fmt_int_buf(n, &b));
 }
+
+# How many bytes the character has that begins at `p`, 1 to 4, in a text that goes to before `end`. 0 where there is no
+# UTF-8 (RFC 3629): half a character, one that is longer than it has to be, half of a surrogate pair, or one past
+# U+10FFFF.
+#must_use
+fn _joshua_utf8(p, end): i64 {
+    var c = load8(p);
+    if (c < 0x80) { return 1; }
+    var n = 2;
+    var least = 0x80;                                      # what the second byte can be
+    var most = 0xBF;
+    if (c >= 0xE0) { n = 3; }
+    if (c >= 0xF0) { n = 4; }
+    if (c < 0xC2 || c > 0xF4 || n > end - p) { return 0; }
+    match c {
+        0xE0 => { least = 0xA0; }
+        0xED => { most = 0x9F; }
+        0xF0 => { least = 0x90; }
+        0xF4 => { most = 0x8F; }
+        _ => {}
+    }
+    c = load8(p + 1);
+    if (c < least || c > most) { return 0; }
+    for (var k = 2; k < n; k += 1) {
+        if ((load8(p + k) & 0xC0) != 0x80) { return 0; }
+    }
+    return n;
+}
+
+# What the hexadecimal digit `c` stands for, in any case, or -1.
+#must_use
+fn _joshua_hex(c): i64 {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    c = (c | 32) - 87;
+    if (c < 10 || c > 15) { return -1; }
+    return c;
+}

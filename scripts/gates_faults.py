@@ -16,7 +16,7 @@ MAIN = "    test_ganita();\n"
 CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "the square root of 2 = 1.414213562373095048...");\n'
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
 ASKED = '    if (asked("rng.f64") == 1) {\n        put_f64(_joshua_draw_f64(word[0]));\n'      # where tests/answers.cyr answers one
-LOOP = "        if (foundation() == 0) { str_builder_putc(said, 45); }\n"
+LOOP = "elif (foundation() == 0) { str_builder_putc(said, 45); }\n"
 PLAN, LEDGER, REFS = "docs/development/joshua-port-plan.md", "docs/development/ledger.md", "scripts/oracle/refs.py"
 
 MARKED = '''# marked.tcyr — ports a test in a function that nothing calls.
@@ -118,6 +118,10 @@ FAULTS = [
     ("truth", "an answer that is wrong", [("tests/answers.cyr", ASKED, ASKED.replace("word[0]", "word[0] ^ 1"))], "an answer past 1 ulp"),
     ("truth", "a π whose last digits are wrong", [("src/rng.cyr", "0x400921FB54442D18", "0x400921FB54442D1A")], "an answer past 1 ulp"),
     ("truth", "a range that reaches its end", [("src/rng.cyr", "if (x >= high && low < high)", "if (x > high && low < high)")], "an answer past 1 ulp"),
+    ("truth", "a number past 2^64 - 1 that is taken as whole", [("src/json_read.cyr", "x > 1844674407370955161 ||", "x > 1844674407370955162 ||")], "than Python does it"),
+    ("truth", "two names that are the same, in the other order", [("src/json_free.cyr", "_joshua_json_order(x.at, y.at) <= 0", "_joshua_json_order(x.at, y.at) < 0")], "than Python does it"),
+    ("truth", "a text that is refused one level too late", [("src/json_read.cyr", "_JOSHUA_JSON_DEEP = 127", "_JOSHUA_JSON_DEEP = 128")], "than Python does it"),
+    ("oracle", "a judge of texts that lets all pass", [("scripts/oracle/texts.py", "if line.strip() != want:", "if False:")], "the judge of texts"),
     ("truth", "a function that is ported and not answered for", [("tests/answers.cyr", 'asked("rng.f64")', 'asked("rng.f63")')], "or none"),
     ("truth", "a function of the port's own that is not answered for", [("tests/answers.cyr", 'asked("setting.written")', 'asked("setting.read")')], "or none"),
     ("truth", "a program that answers too much", [("tests/answers.cyr", LOOP, LOOP + "        if (word[0] == 7) { str_builder_putc(said, 10); }\n")], "or none"),
@@ -132,6 +136,8 @@ FAULTS = [
     ("elf aarch64", "an answer that is another one on aarch64", [("tests/answers.cyr", ASKED, ASKED + "#ifdef CYRIUS_ARCH_AARCH64\n        put_int(1);\n#endif\n")], "=== same on aarch64: FAILED"),
     ("bench", "a benchmark that ends with an error", [("tests/idle.bcyr", None, BENCH % "3")], "the benchmarks in"),
     ("fuzz", "a text that is a byte longer than its room", [("src/text.cyr", "    if (n < t.room - t.len) {", "    if (n <= t.room - t.len) {")], "fuzzing, tests/errors.fcyr"),
+    ("fuzz", "a character that is looked for past the end", [("src/text.cyr", "c > 0xF4 || n > end - p)", "c > 0xF4)")], "fuzzing, tests/json.fcyr"),
+    ("fuzz", "memory that nobody gives back", [("src/json_free.cyr", "    free_via(w.al, block);\n", "")], "fuzzing, tests/json.fcyr"),
     ("fuzz", "a write past the end, in a folder", [("tests/logging/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a read past the end", [("tests/reach.fcyr", None, FUZZER % ("fmt_int(load64(p + 16));\n    println(\"\");\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a harness that does not look at its last block", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);", "0"))], "ends without assert_summary()"),

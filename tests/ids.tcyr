@@ -80,6 +80,62 @@ fn test_npcs() {
     return 0;
 }
 
+# The JSON of an entity's ID, and what comes back.
+# rust src/world.rs: entity_id_serde_roundtrip
+fn test_json() {
+    test_group("JSON");
+    var err: JoshuaError;
+    var id: JoshuaEntityId;
+    var back: JoshuaEntityId;
+    joshua_entity_id_from_seed(&id, 1983, 0);
+    var t, v = joshua_entity_id_to_json(&id, default_alloc(), &err);
+    assert_eq(t, Ok, "it is saved");
+    var text: Str = v;
+    assert_streq(str_data(text), "\"a1865103-f158-4212-974a-59cd15caa5f8\"", "its text in quotes");
+    t, v = joshua_entity_id_from_json(&back, text, &err);
+    assert(t == Ok && joshua_entity_id_same(&id, &back) == 1, "it is loaded");
+    reads("\"A1865103-F158-4212-974A-59CD15CAA5F8\"", &id, 1, "in capitals");
+    reads("\"{a1865103-f158-4212-974a-59cd15caa5f8}\"", &id, 1, "in braces");
+    reads("\"urn:uuid:a1865103-f158-4212-974a-59cd15caa5f8\"", &id, 1, "as a URN");
+    reads("\"a1865103f1584212974a59cd15caa5f8\"", &id, 1, "without lines");
+    reads("\"a1865103-f158-4212-974a-59cd15caa5f\"", &id, 0, "a digit too few");
+    reads("\"a1865103-f158-4212-974a-59cd15caa5f80\"", &id, 0, "a digit too many");
+    reads("\"a1865103-f158-4212-974a-59cd15caa5fg\"", &id, 0, "a letter that is no digit");
+    reads("\"a186510-3f158-4212-974a-59cd15caa5f8\"", &id, 0, "a line in another place");
+    reads("\"{a1865103-f158-4212-974a-59cd15caa5f8)\"", &id, 0, "half of the braces");
+    reads("\"\"", &id, 0, "nothing");
+    t, v = joshua_entity_id_from_json(&back, str_from(" \"Joshua\""), &err);
+    assert_streq(joshua_error_text(&err), "invalid parameter: line 1, column 2: this has to be a UUID", "it says so");
+    assert_eq(joshua_entity_id_same(&id, &back), 1, "and the ID stays as it is");
+    t, v = joshua_entity_id_from_json(&back, str_from("7"), &err);
+    assert_streq(joshua_error_text(&err), "invalid parameter: line 1, column 1: this has to be a text", "a number");
+    return 0;
+}
+
+# Whether `text` is read as `id`, or with yes = 0 refused.
+fn reads(text: cstring, id: *JoshuaEntityId, yes, what: cstring): i64 {
+    var back = JoshuaEntityId { 0, 0 };
+    var t, v = joshua_entity_id_from_json(&back, str_from(text), 0);
+    if (yes == 0) { return assert(t == Err && back.high == 0 && back.low == 0, what); }
+    return assert(t == Ok && joshua_entity_id_same(id, &back) == 1, what);
+}
+
+# rust src/npc.rs: npc_id_serde_roundtrip
+# rust tests/integration.rs: npc_id_roundtrip
+fn test_npc_json() {
+    test_group("JSON of an NPC's ID");
+    var err: JoshuaError;
+    var id: JoshuaNpcId;
+    var back: JoshuaNpcId;
+    var t, v = joshua_npc_id_new(&id, &err);
+    assert_eq(t, Ok, "a new one");
+    t, v = joshua_npc_id_to_json(&id, default_alloc(), &err);
+    assert_eq(t, Ok, "is saved");
+    t, v = joshua_npc_id_from_json(&back, v, &err);
+    assert(t == Ok && joshua_npc_id_same(&id, &back) == 1, "and loaded");
+    return 0;
+}
+
 # IDs are in the order of their texts, which is that of numbers without a sign.
 fn test_order() {
     test_group("order");
@@ -120,6 +176,8 @@ fn main() {
     test_text();
     test_seeds();
     test_npcs();
+    test_json();
+    test_npc_json();
     test_order();
     test_new();
     return assert_summary();

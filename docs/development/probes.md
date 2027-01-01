@@ -77,7 +77,7 @@ Of the 85 types that 0.2.0 saves or sends, 53 have one of these, a value that ma
 | anything after the end | nothing: it is passed over |
 | an unknown action, or a key that stands twice | refused |
 
-So M1 gets a writer and a strict reader of joshua's own, on bayan's tree: every field is there, once, of its kind and in its range, or the text is refused with the place where it is wrong.
+So M1 gets a writer and a strict reader of joshua's own, on bayan's tree (phase 1.2 built it without the tree: [0005](../adr/0005-json-straight-from-its-text.md)): every field is there, once, of its kind and in its range, or the text is refused with the place where it is wrong.
 
 ## P6 — Feelings
 
