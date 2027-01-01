@@ -44,6 +44,11 @@ impl Fixture {
         self.add(&file, code, ScriptLanguage::Custom(SH.into()))
     }
 
+    /// Let a script start programs. In some systems, even small ones need more than 16 MiB.
+    fn allow_programs(&mut self, id: ScriptId) {
+        self.registry.get_mut(id).unwrap().config.memory_limit = 256 * 1024 * 1024;
+    }
+
     fn call(&mut self, id: ScriptId, payload: Value) -> Result<Vec<ScriptEvent>> {
         let call = ScriptCall::new("tick", payload);
         self.runner.call(&mut self.registry, id, &call)
@@ -80,7 +85,7 @@ fn script_gets_the_call_and_answers() {
     let mut f = fixture!("answers");
     let id = f.add_sh(
         r#"
-        echo "$JOSHUA_EVENT"
+        printf '%s\n' "$JOSHUA_EVENT" # the echo of some shells changes backslashes
         echo '{"kind": "action", "payload": {"Speak": {"message": "Halt!"}}}'
         echo just text
         "#,
@@ -143,6 +148,7 @@ fn script_does_not_see_the_environment_of_the_game() {
     let mut f = fixture!("env");
     assert!(std::env::var_os("HOME").is_some());
     let id = f.add_sh("/usr/bin/env");
+    f.allow_programs(id);
     let mut names: Vec<_> = f
         .output(id)
         .lines()
@@ -192,6 +198,7 @@ fn nothing_outlives_a_script() {
     let mut f = fixture!("orphans");
     // Would answer after the script has ended.
     let id = f.add_sh("(sleep 0.7; echo late) & echo early");
+    f.allow_programs(id);
     let start = std::time::Instant::now();
     assert_eq!(f.output(id), "early");
     assert!(start.elapsed() < Duration::from_millis(600));
@@ -253,6 +260,17 @@ fn large_calls_are_refused() {
     let id = f.add_sh("exit 0");
     assert!(f.call(id, json!("x".repeat(90_000))).is_ok());
     assert!(f.call(id, json!("x".repeat(110_000))).is_err());
+}
+
+#[test]
+fn memory_limit_is_exact() {
+    let mut f = fixture!("limit");
+    let id = f.add_sh("ulimit -v; ulimit -H -v");
+    assert_eq!(f.output(id), "16384\n16384");
+    f.registry.get_mut(id).unwrap().config.memory_limit = 20_000_000; // not a multiple of 1 MiB
+    assert_eq!(f.output(id), "19532\n19532");
+    f.registry.get_mut(id).unwrap().config.memory_limit = 0;
+    assert_eq!(f.output(id), "unlimited\nunlimited");
 }
 
 #[test]

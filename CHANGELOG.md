@@ -76,7 +76,7 @@ These parts used to be types without behavior.
 - **Tracing** — instrumented simulation start/stop/step, world spawn/despawn, NPC tick/action selection, scene spawn_into, replay finish/seek.
 - **Builder APIs** — `SimulationConfig::with_*`, `NpcConfig::with_*`, `SceneEntity::with_*`, `SceneDefinition::new`, `PlayerInfo::new`/`with_host` for ergonomic construction of `#[non_exhaustive]` types.
 - **Benchmark suite** — 19 criterion benchmarks, among them `world_spawn_100`, `world_query_radius_1000`, `simulation_step`, `simulation_100_ticks`, `npc_tick`, `world_snapshot_500`, `replay_record_100_frames`, `scene_spawn_100`.
-- 360 tests (unit, integration and documentation), one of which is only run by hand: it writes a video to look at. `tests/everything.rs` uses scripts, physics, replay, audit and video in one simulation, twice, with the same result.
+- 361 tests (unit, integration and documentation), one of which is only run by hand: it writes a video to look at. `tests/everything.rs` uses scripts, physics, replay, audit and video in one simulation, twice, with the same result.
 
 ### Changed
 
@@ -121,6 +121,7 @@ These parts used to be types without behavior.
 - **navigation** — positions up to one cell outside of the lower edges, and NaN, counted as inside the grid.
 
 #### Integration
+- **sandbox** — the memory limit of a script counts for the script alone. It also counted for `env` and `timeout`, which joshua starts before it. In Ubuntu 26.04 these are parts of one program of 12 MB that needs more than the default limit of 16 MiB, so no script ran there. The limit is now exact to 1 KiB, not to 1 MiB.
 - **engine** — `from_kiran_scene` lost positions, tags, prefabs and child entities. `to_kiran_scene` lost the entity kind.
 - **engine** — syncing positions back from kiran rounded those that kiran had not changed.
 - **engine** — mapping an entity again left the old mapping behind.

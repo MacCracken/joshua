@@ -316,7 +316,9 @@ impl ScriptRunner {
             .policy(SandboxPolicy {
                 landlock_rules,
                 network: NetworkPolicy::default(),
-                memory_limit_mb: memory_limit.map(|bytes| bytes.div_ceil(1024 * 1024)),
+                // Not the memory limit: it would count for `env` and `timeout`, too. Where
+                // those are parts of one large program, as in Ubuntu 26.04, they need more
+                // than most scripts.
                 max_pids: Some(MAX_PROCESSES),
                 ..SandboxPolicy::basic()
             })
@@ -340,6 +342,13 @@ impl ScriptRunner {
         words.push(format!("{EVENT_VARIABLE}={event}"));
         let seconds = format!("{}.{:03}", timeout_ms / 1000, timeout_ms % 1000);
         words.extend(["/usr/bin/timeout", "-k", "0.5", &seconds].map(String::from));
+        if let Some(bytes) = memory_limit {
+            // If the limit cannot be set, the script is not run. The shell would also leave
+            // variables behind.
+            let limit = r#"unset PWD OLDPWD SHLVL; ulimit -v "$0" && exec "$@""#;
+            words.extend(["/bin/sh", "-c", limit].map(String::from));
+            words.push(bytes.div_ceil(1024).to_string());
+        }
         words.extend(command.iter().cloned());
         let line = words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ");
 

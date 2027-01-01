@@ -12,9 +12,9 @@
 
 | Thing | Value | Source |
 |---|---|---|
-| Rust source | joshua **0.2.0**, prepared on 2027-01-01 for the maintainer to tag (D8). Its `src/` is that of `3d7880a`. **8,110** lines of library code without tests, comments and blanks; 7,112 without video | counted 2027-01-01 |
+| Rust source | joshua **0.2.0**, prepared on 2027-01-01 for the maintainer to tag (D8). Its `src/` is that of `3d7880a`, but for the memory limit of scripts. **8,114** lines of library code without tests, comments and blanks; 7,116 without video | counted 2027-01-01 |
 | Public surface | 348 functions and methods, 74 structs, 23 enums, 2 traits (`EngineBridge`, `PhysicsBridge`); 86 types with serde derives | pattern counts, same day |
-| Rust tests | 360: 276 unit, 76 integration, 8 doc tests. 13 of them need video, and one of these is only run by hand | `cargo test --all-features`, 2027-01-01: 359 passed, 1 ignored |
+| Rust tests | 361: 277 unit, 76 integration, 8 doc tests. 13 of them need video, and one of these is only run by hand | `cargo test --all-features`, 2027-01-01: 360 passed, 1 ignored |
 | Benchmarks | 19 criterion benches in 2 files | `benches/` |
 | Number formats | f64 in world, simulation, NPCs, navigation and physics; f32 for feelings and drives | `src/` |
 | Dependencies | hisab, and 11 optional AGNOS crates. All are in Cyrius but tarang (§1) | `Cargo.toml`, `~/Repos` |
@@ -192,7 +192,7 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 - [ ] **0.2 Scaffold.** `cyrius.cyml`, CI for three targets, `state.md`, `CLAUDE.md` rewritten for Cyrius. ADRs: the port; its API divergences; the limit of
       accuracy; joshua beside kiran (D7).
 - [ ] **0.3 Probes** (§6).
-- [ ] **0.4 Oracle and ledger.** MPFR and exact fractions, sharing no code with the port. Each of the 360 tests and of the public items gets a counterpart or a
+- [ ] **0.4 Oracle and ledger.** MPFR and exact fractions, sharing no code with the port. Each of the 361 tests and of the public items gets a counterpart or a
       written reason.
 - [ ] **0.5 Sweep for conflicts.** All rows that change behaviour go to the maintainer together.
 
@@ -236,7 +236,7 @@ joshua can be used without a window.
 - [ ] **7.1** Physics in 3D. *C9*
 - [ ] **7.2** The bridge to kiran 2, `JoshuaSystem`, scenes both ways. *C10*
 
-### M8 — Scripts, models, guard (1,157 lines, 34 tests)
+### M8 — Scripts, models, guard (1,161 lines, 35 tests)
 
 - [ ] **8.1** Scripts as WASM modules.
 - [ ] **8.2** Scripts in Lua and others, when K1 is there. Does not hold up 8.3 and 8.4.
