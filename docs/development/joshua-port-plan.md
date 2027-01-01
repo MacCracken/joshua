@@ -44,6 +44,7 @@
 | **D1** | **Video comes after v1.** tarang is ported once drishti has reached its own v1. The `media` feature (998 lines, 11 unit tests) waits for that and holds up nothing else. | 2027-01-01 |
 | **D2** | **A limit of cyrius 6.7.24 is not a limit of joshua.** It may be gone in a later version. Limits are written down with the version they were measured on and measured again when the pin moves. None removes a feature or decides how bundles are split. The limit on source size is known and will be repaired. | 2027-01-01 |
 | **D15** | **Random numbers come from tyche.** joshua's own generator in `src/rng.cyr` goes as soon as tyche has a stream for each simulation (K14), best before simulations are saved (3.1). tyche's normal numbers take the place of joshua's. The same seed then gives another run than in 0.2.0, which no promise stands against (D12). | 2027-01-01 |
+| **D16** | **joshua's core stands on abaco as well as on hisab.** Where somebody stands exactly at the edge of a radius, which counts as the decimal that is written, no f64 tells whether they are within it. abaco's exact evaluator does, by its public call. Walking, cells and the clock can use it, too. | 2027-01-01 |
 
 ### 0.3 Accepted by the maintainer, 2027-01-01 ("Accept all")
 
@@ -142,7 +143,7 @@ They are in the [register](conflicts.md), C1 to C22, with both values for each. 
 
 | Bundle | From | Needs |
 |---|---|---|
-| `joshua` (core) | `error`, `rng`, `world`, `simulation`, `replay`, `npc`, `scene`, `editor`; the plain types of `script`, `multiplayer`, `physics`, `engine` | hisab |
+| `joshua` (core) | `error`, `rng`, `world`, `simulation`, `replay`, `npc`, `scene`, `editor`; the plain types of `script`, `multiplayer`, `physics`, `engine` | hisab, abaco |
 | `joshua-feelings` | the bhava part of `npc` | core, bhava-f64 |
 | `joshua-creatures` | `creature` | core, jantu. Rivals count as threats when `joshua-feelings` is there |
 | `joshua-navigation` | `navigation` | core, raasta |
@@ -193,7 +194,7 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 
 ### M2 — World (360 lines, 28 tests)
 
-- [ ] **2.1** Entities in the order of spawning, queries with and without the index, snapshots. *C5, C19, C20, C21*
+- [x] **2.1 The world** (2027-01-01): entities in the order of spawning, who is where with and without hisab's k-d tree, snapshots, and all of it as JSON. hisab and abaco joined (D16). *C5, C19, C20, C21*
 
 ### M3 — Simulation and replay (779 lines, 47 tests)
 
@@ -286,10 +287,11 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K13 | cyrius | A strict form of the JSON readers that `#derive` generates. Filed: `2027-01-01-generated-json-readers-have-no-strict-form.md` | nothing: joshua checks the fields of its types on bayan's tree |
 | K14 | tyche | A stream of the caller's own: eight bytes of state, a seed and the number of a stream. It is on tyche's roadmap. Filed: `2027-01-01-joshua-needs-a-stream-of-its-own.md` | D15. Until then joshua's own generator stays |
 | K15 | garjan | Another name for `rng_seed`, which is tyche's as well: a program with both doesn't compile. Filed: `2027-01-01-rng-seed-is-also-tyches-name.md` | D15 for games with kiran's sound |
+| K16 | cyrius | A call that gives a hash table back. Filed: `2027-01-01-a-hash-table-cant-be-given-back.md` | nothing: the table of a world lies in an arena |
 
 **K6 and K8 need a conversation with the maintainer**: in both joshua goes around a library, or plans to ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
 
-K1 to K3 and K6 to K15 were filed in their repositories' `docs/development/issues/` on 2027-01-01, after a look at the newest version of each. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
+K1 to K3 and K6 to K16 were filed in their repositories' `docs/development/issues/` on 2027-01-01, after a look at the newest version of each. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
 there, so neither needs an issue.
 
 ---

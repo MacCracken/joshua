@@ -72,16 +72,19 @@ answers() { # answers <program> [flags...]: builds tests/answers.cyr
     ! grep 'warning:' "$out.log" || bad "warnings in the answers"
 }
 modules() { sed -n "/^\[$1\]/,/^]/p" cyrius.cyml | grep '^    "src/'; }
+STANDS_ON="lib/hisab.cyr lib/abaco.cyr" # what a game lists itself, beside dist/
 consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: tests/consumer.cyr in a project of its own
     local d="$OUT/consumer-$1" how=$2 leaves="\"syscalls\", \"alloc\"$3" log="$OUT/consumer-$1.log" leaf
-    for leaf in $(grep -v '^#' dist/joshua.deps); do leaves="$leaves, \"$leaf\""; done
+    # shellcheck disable=SC2013,SC2086 # names without blanks
+    for leaf in $(grep -hv '^#' dist/joshua.deps) $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' $STANDS_ON | sort -u); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
     cp tests/consumer.cyr "$d/main.cyr"
     (cd "$d" && cyrius deps) > "$log" 2>&1 || { tail -3 "$log"; bad "the consumer's dependencies"; }
-    cp dist/*.cyr "$d/lib/"
+    # shellcheck disable=SC2086 # files without blanks
+    cp $STANDS_ON dist/*.cyr "$d/lib/"
     ! (cd "$d" && cyrius lint main.cyr 2>&1) | grep 'warn line\|^error' || bad "lint of tests/consumer.cyr"
     shift 3
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$log" 2>&1 || { tail -5 "$log"; bad "the consumer does not build with dist/ $*"; }
@@ -178,12 +181,22 @@ part_bench() {
 }
 part_fuzz() {
     local f log
+    rm -f "$OUT"/fuzz-*.failed
+    # All of them before the first one starts: `bad` ends this part, and nothing may be running then.
     for f in $(every fcyr); do
-        log="$OUT/fuzz-$(name_of "$f").log"
         # Without one of the two nobody looks at the last block, and a write past its end gets through.
         grep -qE '^[^#]*(assert_summary|poison_sweep)\(\)' "$f" || bad "$f ends without assert_summary() or poison_sweep()"
-        cyrius fuzz --poison=ab "$f" > "$log" 2>&1 || { tail -5 "$log"; bad "fuzzing, $f"; }
-        ! grep 'warning:' "$log" || bad "warnings in $f"
+    done
+    for f in $(every fcyr); do
+        log="$OUT/fuzz-$(name_of "$f")"
+        room
+        { cyrius fuzz --poison=ab "$f" > "$log.log" 2>&1 || touch "$log.failed"; } &
+    done
+    wait
+    for f in $(every fcyr); do
+        log="$OUT/fuzz-$(name_of "$f")"
+        [ ! -e "$log.failed" ] || { tail -5 "$log.log"; bad "fuzzing, $f"; }
+        ! grep 'warning:' "$log.log" || bad "warnings in $f"
     done
     echo "$(every fcyr | wc -l) fuzzers"
 }

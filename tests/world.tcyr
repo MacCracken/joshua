@@ -1,0 +1,533 @@
+# world.tcyr — the world: the order of spawning, who is where, with and without the index, snapshots and JSON.
+
+var err = 0;                                               # a JoshuaError
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# An empty world.
+fn empty(): *JoshuaWorld {
+    var t, w = joshua_world_new(err);
+    return must(t, w);
+}
+
+# A new entity at x on the X axis.
+fn made(name: Str, kind, x: f64): *JoshuaEntity {
+    var t, v = joshua_entity_new(name, kind, err);
+    var e: *JoshuaEntity = joshua_entity_of(must(t, v));
+    hvec3d_set(joshua_entity_position(e), x, 0.0, 0.0);
+    return e;
+}
+
+# The same in a world. Returns where its ID is.
+fn put(w: *JoshuaWorld, name: Str, kind, x: f64): *JoshuaEntityId {
+    var t, v = joshua_world_spawn(w, made(name, kind, x), err);
+    return joshua_entity_id(joshua_entity_of(must(t, v)));
+}
+
+# A world with e0, e1 and so on, each a step further out.
+fn world_of(count): *JoshuaWorld {
+    var w: *JoshuaWorld = empty();
+    for (var i = 0; i < count; i += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "e");
+        str_builder_add_int(sb, i);
+        put(w, str_builder_build(sb), JOSHUA_ENTITY_PROP, f64_from(i));
+    }
+    return w;
+}
+
+# The names in a list of entities, with a blank between them.
+fn names(list): cstring {
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(list, i));
+        if (i > 0) { str_builder_add_cstr(sb, " "); }
+        str_builder_add(sb, e.name);
+    }
+    return str_cstr(str_builder_build(sb));
+}
+
+# The names of all entities.
+fn everybody(w: *JoshuaWorld): cstring {
+    var list = vec_new();
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next(w, &at);
+    while (e != 0) {
+        vec_push(list, e);
+        e = joshua_world_next(w, &at);
+    }
+    return names(list);
+}
+
+# Who is within a radius of x on the X axis, by a scan or by the index.
+fn near(w: *JoshuaWorld, x: f64, radius: f64, indexed): i64 {
+    var p: HVec3d;
+    hvec3d_set(&p, x, 0.0, 0.0);
+    var t = 0;
+    var v = 0;
+    if (indexed == 1) { t, v = joshua_world_query_radius_indexed(w, &p, radius, default_alloc(), err); } else {
+        t, v = joshua_world_query_radius(w, &p, radius, default_alloc(), err);
+    }
+    return must(t, v);
+}
+
+# Builds the index.
+fn index(w: *JoshuaWorld): i64 {
+    var t, v = joshua_world_build_index(w, err);
+    return must(t, v);
+}
+
+# rust src/world.rs: world_spawn_and_get, world_despawn, world_default
+fn test_spawn() {
+    test_group("coming and going");
+    var w: *JoshuaWorld = empty();
+    assert_eq(joshua_world_count(w), 0, "a new world is empty");
+    var id: JoshuaEntityId = *put(w, "npc1", JOSHUA_ENTITY_NPC, 0.0);
+    assert_eq(joshua_world_count(w), 1, "one has come");
+    var e: *JoshuaEntity = joshua_world_get(w, &id);
+    assert_streq(str_data(e.name), "npc1", "it is found by its ID");
+    e = joshua_world_despawn(w, &id);
+    assert(e != 0 && joshua_world_count(w) == 0, "it has gone");
+    assert(joshua_world_get(w, &id) == 0 && joshua_world_despawn(w, &id) == 0, "and isn't found any more");
+    joshua_entity_free(e);
+    joshua_world_free(w);
+    joshua_world_free(0);
+    return 0;
+}
+
+# rust src/world.rs: despawning_keeps_order_and_lookups
+# rust tests/regressions.rs: world_order_is_spawn_order
+fn test_order() {
+    test_group("the order of spawning");
+    var w: *JoshuaWorld = world_of(50);
+    var all = everybody(w);
+    var t, v = joshua_world_query_kind(w, JOSHUA_ENTITY_PROP, 0, default_alloc(), err);
+    assert_streq(names(must(t, v)), all, "those of a kind");
+    assert_streq(names(near(w, 0.0, 1000.0, 0)), all, "those within a radius");
+    index(w);
+    assert_streq(names(near(w, 0.0, 1000.0, 1)), all, "the same by the index");
+    t, v = joshua_world_snapshot(w, 0, err);
+    var s: *JoshuaSnapshot = joshua_snapshot_of(must(t, v));
+    assert_streq(names(s.entities), all, "those in a snapshot");
+    joshua_snapshot_free(s);
+    joshua_world_free(w);
+
+    w = world_of(200);
+    var ids = alloc(200 * sizeof(JoshuaEntityId));
+    var at = 0;
+    for (var i = 0; i < 200; i += 1) { memcpy(ids + i * 16, joshua_world_next(w, &at), 16); }
+    var right = 1;
+    for (var i = 0; i < 200; i += 1) {
+        if (i % 10 == 0) { continue; }
+        var e: *JoshuaEntity = joshua_world_despawn(w, ids + i * 16);
+        right = right && e != 0 && joshua_world_despawn(w, ids + i * 16) == 0;
+        joshua_entity_free(e);
+    }
+    assert_eq(right, 1, "each goes once");
+    assert(vec_len(w.slots) < 100 && joshua_world_count(w) == 20, "the gaps were closed at some point");
+    assert_streq(everybody(w),
+      "e0 e10 e20 e30 e40 e50 e60 e70 e80 e90 e100 e110 e120 e130 e140 e150 e160 e170 e180 e190",
+      "the others are in their order");
+    for (var i = 0; i < 200; i += 10) { right = right && joshua_world_get(w, ids + i * 16) != 0; }
+    assert_eq(right, 1, "and each is found by its ID");
+    joshua_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: spawning_an_id_again_replaces_the_entity
+fn test_again() {
+    test_group("an ID that is there already");
+    var w: *JoshuaWorld = empty();
+    var old: *JoshuaEntity = made("old", JOSHUA_ENTITY_PROP, 0.0);
+    var t, copy = joshua_entity_copy(old, err);
+    must(t, copy);
+    var v = 0;
+    t, v = joshua_world_spawn(w, old, err);
+    put(w, "other", JOSHUA_ENTITY_PROP, 0.0);
+    t, v = joshua_entity_rename(copy, "new", err);
+    t, v = joshua_world_spawn(w, copy, err);
+    assert_eq(joshua_world_count(w), 2, "there are still two");
+    assert_streq(everybody(w), "new other", "the new one stands where the old one stood");
+    t, v = joshua_world_spawn(w, copy, err);
+    assert_streq(everybody(w), "new other", "one that is there itself stays");
+    joshua_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: world_query_radius, world_query_radius_indexed, world_spatial_index_invalidated_on_spawn
+# rust tests/integration.rs: world_spawn_query_snapshot
+# rust tests/regressions.rs: negative_radius_finds_nothing, indexed_query_sees_moves_through_get_mut
+# rust tests/regressions.rs: indexed_query_is_exact_far_from_the_origin
+fn test_radius() {
+    test_group("within a radius");
+    var w: *JoshuaWorld = empty();
+    put(w, "close", JOSHUA_ENTITY_NPC, 1.0);
+    put(w, "far", JOSHUA_ENTITY_PROP, 100.0);
+    assert_streq(names(near(w, 0.0, 5.0, 0)), "close", "the one that is near");
+    assert_streq(names(near(w, 0.0, 5.0, 1)), "close", "without an index it searches all");
+    index(w);
+    assert_streq(names(near(w, 0.0, 5.0, 1)), "close", "and with one the same");
+    assert(vec_len(near(w, 0.0, -5.0, 0)) == 0 && vec_len(near(w, 0.0, -5.0, 1)) == 0,
+      "a negative radius finds nobody");
+    put(w, "third", JOSHUA_ENTITY_NPC, 0.0);
+    assert_streq(names(near(w, 0.0, 200.0, 1)), "close far third", "who comes after the index is found");
+    var t, v = joshua_world_snapshot(w, 1, err);
+    var s: *JoshuaSnapshot = joshua_snapshot_of(must(t, v));
+    assert_eq(vec_len(s.entities), 3, "all are in a snapshot");
+    joshua_snapshot_free(s);
+    joshua_world_free(w);
+
+    w = world_of(3);
+    var at = 0;
+    var id: JoshuaEntityId = *joshua_entity_id(joshua_world_next(w, &at));
+    index(w);
+    hvec3d_set(joshua_entity_position(joshua_world_get_mut(w, &id)), 500.0, 0.0, 0.0);
+    assert_streq(names(near(w, 500.0, 1.0, 1)), "e0", "who is moved after the index is found at the new place");
+    index(w);
+    at = 0;
+    hvec3d_set(joshua_entity_position(joshua_world_next_mut(w, &at)), 700.0, 0.0, 0.0);
+    assert_streq(names(near(w, 700.0, 1.0, 1)), "e0", "also when all were gone through");
+    joshua_world_free(w);
+
+    # An f32 can't tell these apart.
+    w = empty();
+    put(w, "near", JOSHUA_ENTITY_PROP, 1000000001.0);
+    put(w, "far", JOSHUA_ENTITY_PROP, 1000000020.0);
+    index(w);
+    assert_streq(names(near(w, 1000000000.0, 5.0, 1)), "near", "far from the origin");
+    joshua_world_free(w);
+    return 0;
+}
+
+# C5 and C19 of docs/development/conflicts.md.
+fn test_edge() {
+    test_group("at the edge");
+    var w: *JoshuaWorld = empty();
+    var e: *JoshuaEntity = made("edge", JOSHUA_ENTITY_NPC, 0.0);
+    hvec3d_set(joshua_entity_position(e), 4.8, 1.6, -2.4);
+    var t, v = joshua_world_spawn(w, e, err);
+    put(w, "five", JOSHUA_ENTITY_NPC, 5.0);
+    var huge: f64 = 0x6974E718D7D7625A;                     # 1e200
+    var wide: f64 = 0x6126C2D4256FFCC3;                     # 1e160
+    put(w, "huge", JOSHUA_ENTITY_NPC, huge);
+    index(w);
+    for (var i = 0; i < 2; i += 1) {
+        assert_streq(names(near(w, 0.0, 5.6, i)), "edge five", "5.6 is 56 tenths, and the first one is that far away");
+        assert_streq(names(near(w, 0.0, 5.0, i)), "five", "5 away is within 5");
+        var less: f64 = 0x4013FFFFFFFFFFFF;
+        assert_streq(names(near(w, 0.0, less, i)), "", "and not within a hair less");
+        assert_streq(names(near(w, 0.0, wide, i)), "edge five", "1e200 is further away than 1e160");
+    }
+    joshua_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: world_query_radius_indexed_with_inactive_entities, world_query_kind, world_query_tag
+fn test_queries() {
+    test_group("who is active, of a kind, or has a tag");
+    var w: *JoshuaWorld = empty();
+    put(w, "a", JOSHUA_ENTITY_NPC, 1.0);
+    var id: JoshuaEntityId = *put(w, "b", JOSHUA_ENTITY_PROP, 2.0);
+    put(w, "c", JOSHUA_ENTITY_NPC, 3.0);
+    var e: *JoshuaEntity = joshua_world_get_mut(w, &id);
+    e.active = 0;
+    var t, v = joshua_entity_tag(e, "interactive", err);
+    index(w);
+    assert_streq(names(near(w, 0.0, 100.0, 1)), "a c", "who isn't active isn't found");
+    assert_streq(names(near(w, 0.0, 100.0, 0)), "a c", "by a scan neither");
+    t, v = joshua_world_query_kind(w, JOSHUA_ENTITY_NPC, 0, default_alloc(), err);
+    assert_streq(names(must(t, v)), "a c", "NPCs");
+    t, v = joshua_world_query_kind(w, JOSHUA_ENTITY_PROP, 0, default_alloc(), err);
+    assert_streq(names(must(t, v)), "b", "props, active or not");
+    t, v = joshua_entity_new_custom("d", "boss", err);
+    t, v = joshua_world_spawn(w, must(t, v), err);
+    t, v = joshua_world_query_kind(w, JOSHUA_ENTITY_CUSTOM, "boss", default_alloc(), err);
+    assert_streq(names(must(t, v)), "d", "a kind of the game's own");
+    t, v = joshua_world_query_kind(w, JOSHUA_ENTITY_CUSTOM, "pet", default_alloc(), err);
+    assert_eq(vec_len(must(t, v)), 0, "and another one");
+    t, v = joshua_world_query_tag(w, "interactive", default_alloc(), err);
+    assert_streq(names(must(t, v)), "b", "a tag");
+    joshua_world_free(w);
+    return 0;
+}
+
+# Whether the scan and the index find the same around a place.
+fn agree(w: *JoshuaWorld, p: *HVec3d, radius: f64): i64 {
+    var t, a = joshua_world_query_radius(w, p, radius, default_alloc(), err);
+    must(t, a);
+    var b = 0;
+    t, b = joshua_world_query_radius_indexed(w, p, radius, default_alloc(), err);
+    must(t, b);
+    if (vec_len(a) != vec_len(b)) { return 0; }
+    for (var i = 0; i < vec_len(a); i += 1) {
+        if (vec_get(a, i) != vec_get(b, i)) { return 0; }
+    }
+    return 1;
+}
+
+# rust src/world.rs: indexed_query_equals_the_scan
+fn test_index() {
+    test_group("the index finds what a scan does");
+    var r: JoshuaRng;
+    joshua_rng_init(&r, 1, 0);
+    var scales: f64[5];
+    scales[0] = 0.00000000000000000001;
+    scales[1] = 1.0;
+    scales[2] = 1000.0;
+    scales[3] = 100000000.0;
+    scales[4] = 100000000000000.0;
+    for (var s = 0; s < 5; s += 1) {
+        var scale: f64 = scales[s];
+        var w: *JoshuaWorld = world_of(300);
+        var at = 0;
+        for (var i = 0; i < 300; i += 1) {
+            # On a grid, so that many are exactly at the radius.
+            var e: *JoshuaEntity = joshua_world_next_mut(w, &at);
+            e.position.x = f64_floor(joshua_rng_range(&r, -5.0, 6.0)) * scale;
+            e.position.y = f64_floor(joshua_rng_range(&r, -5.0, 6.0)) * scale;
+            e.position.z = f64_floor(joshua_rng_range(&r, -5.0, 6.0)) * scale;
+            e.active = i % 7 != 0;
+        }
+        index(w);
+        var same = 0;
+        for (var i = 0; i < 200; i += 1) {
+            var p: HVec3d;
+            p.x = f64_floor(joshua_rng_range(&r, -5.0, 6.0)) * scale;
+            p.y = f64_floor(joshua_rng_range(&r, -5.0, 6.0)) * scale;
+            p.z = f64_floor(joshua_rng_range(&r, -5.0, 6.0)) * scale;
+            same = same + agree(w, &p, f64_floor(joshua_rng_range(&r, 0.0, 6.0)) * scale);
+        }
+        assert_eq(same, 200, "the same, in the same order");
+        joshua_world_free(w);
+    }
+    return 0;
+}
+
+# rust src/world.rs: indexed_query_with_extreme_values, moving_to_nan_is_an_error, world_move_entity
+# rust src/world.rs: world_move_missing_entity
+fn test_extremes() {
+    test_group("places that are none, and moving");
+    var far: f64[4];
+    far[0] = 0.0;
+    far[1] = 0x6974E718D7D7625A;
+    far[2] = F64_INFINITY;
+    far[3] = F64_NAN;
+    var w: *JoshuaWorld = empty();
+    for (var i = 0; i < 4; i += 1) { put(w, "e", JOSHUA_ENTITY_PROP, far[i]); }
+    index(w);
+    var radii: f64[6];
+    radii[0] = 0.0;
+    radii[1] = 1.0;
+    radii[2] = 1000000000000000000000000000000.0;
+    radii[3] = F64_INFINITY;
+    radii[4] = F64_NAN;
+    radii[5] = -1.0;
+    var same = 0;
+    for (var i = 0; i < 4; i += 1) {
+        var p: HVec3d;
+        hvec3d_set(&p, far[i], 0.0, 0.0);
+        for (var k = 0; k < 6; k += 1) { same = same + agree(w, &p, radii[k]); }
+    }
+    assert_eq(same, 24, "the index and the scan agree on them");
+    assert_eq(vec_len(near(w, 0.0, F64_INFINITY, 0)), 3, "an infinite radius reaches all but the one that is nowhere");
+    joshua_world_free(w);
+
+    w = empty();
+    var id: JoshuaEntityId = *put(w, "mover", JOSHUA_ENTITY_NPC, 0.0);
+    var to: HVec3d;
+    hvec3d_set(&to, 5.0, 10.0, 15.0);
+    var t, v = joshua_world_move(w, &id, &to, err);
+    var p: *HVec3d = joshua_entity_position(joshua_world_get(w, &id));
+    assert(t == Ok && p.x == 5.0 && p.y == 10.0 && p.z == 15.0, "it has moved");
+    hvec3d_set(&to, 1.0, F64_NAN, 1.0);
+    t, v = joshua_world_move(w, &id, &to, err);
+    assert(t == Err && v == JOSHUA_ERR_INVALID_PARAMETER && p.x == 5.0, "nobody is moved to nowhere");
+    joshua_entity_id_from_seed(&id, 1983, 0);
+    hvec3d_set(&to, 0.0, 0.0, 0.0);
+    t, v = joshua_world_move(w, &id, &to, err);
+    assert_streq(joshua_error_text(err), "simulation error: there is no entity a1865103-f158-4212-974a-59cd15caa5f8",
+      "nor somebody who isn't there");
+    joshua_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: world_snapshot_restore
+fn test_snapshot() {
+    test_group("snapshots");
+    var w: *JoshuaWorld = world_of(3);
+    var t, v = joshua_world_snapshot(w, 42, err);
+    var s: *JoshuaSnapshot = joshua_snapshot_of(must(t, v));
+    assert(s.tick == 42 && vec_len(s.entities) == 3, "everybody, at tick 42");
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next_mut(w, &at);
+    e.position.x = 9.0;
+    joshua_world_clear(w);
+    assert(joshua_world_count(w) == 0 && joshua_world_get(w, joshua_entity_id(vec_get(s.entities, 0))) == 0,
+      "a world without anybody");
+    put(w, "new", JOSHUA_ENTITY_NPC, 0.0);
+    t, v = joshua_world_restore(w, s, err);
+    assert_eq(t, Ok, "it is restored");
+    assert_streq(everybody(w), "e0 e1 e2", "all are there again, and nobody else");
+    e = joshua_world_get(w, joshua_entity_id(vec_get(s.entities, 0)));
+    assert(e.position.x == 0.0, "where they were");
+    joshua_snapshot_free(s);
+    assert_streq(everybody(w), "e0 e1 e2", "the world doesn't need the snapshot any more");
+    joshua_world_free(w);
+    return 0;
+}
+
+# The JSON of a world.
+fn json(w: *JoshuaWorld): Str {
+    var t, v = joshua_world_to_json(w, default_alloc(), err);
+    return must(t, v);
+}
+
+# rust src/world.rs: world_serde_roundtrip, world_snapshot_serde_roundtrip
+# rust tests/regressions.rs: world_order_survives_saving, properties_are_saved_in_order
+fn test_json() {
+    test_group("JSON");
+    var w: *JoshuaWorld = world_of(50);
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next_mut(w, &at);
+    var t = 0;
+    var v = 0;
+    for (var i = 39; i >= 10; i = i - 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "k");
+        str_builder_add_int(sb, i);
+        t, v = joshua_entity_set(e, str_builder_build(sb), bayan_json_v_int_new(i), err);
+    }
+    var text: Str = json(w);
+    var last = 0;
+    var right = 0;
+    for (var i = 10; i < 40; i += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "\"k");
+        str_builder_add_int(sb, i);
+        var found = strstr(str_cstr(text), str_cstr(str_builder_build(sb)));
+        right = right + (found > last);
+        last = found;
+    }
+    assert_eq(right, 30, "properties are saved in the order of their names");
+    var back: *JoshuaWorld = empty();
+    put(back, "old", JOSHUA_ENTITY_NPC, 0.0);
+    t, v = joshua_world_from_json(back, text, err);
+    must(t, v);
+    assert_eq(joshua_world_count(back), 50, "all are loaded");
+    assert_streq(everybody(back), everybody(w), "in their order, in the place of those that were there");
+    assert_eq(str_eq(json(back), text), 1, "and saved as the same text again");
+    t, v = joshua_world_snapshot(w, 10, err);
+    var s: *JoshuaSnapshot = joshua_snapshot_of(must(t, v));
+    t, v = joshua_snapshot_to_json(s, default_alloc(), err);
+    var shot = must(t, v);
+    joshua_snapshot_free(s);
+    t, v = joshua_snapshot_from_json(shot, err);
+    s = joshua_snapshot_of(must(t, v));
+    assert(s.tick == 10 && vec_len(s.entities) == 50, "a snapshot, too");
+    joshua_snapshot_free(s);
+
+    hvec3d_set(joshua_entity_position(joshua_world_next_mut(w, &at)), 0.0, F64_NAN, 0.0);
+    t, v = joshua_world_to_json(w, default_alloc(), err);
+    assert_streq(joshua_error_text(err),
+      "invalid parameter: entities[1]: `position` has a number that is infinite or none, and can't be saved", "C21");
+    t, v = joshua_world_from_json(back, str_from("{\"entities\":[{\"id\":7}]}"), err);
+    assert_streq(joshua_error_text(err), "invalid parameter: entities[0]: `id` has to be a text",
+      "what is wrong, and where");
+    t, v = joshua_world_from_json(back, str_from("{\"entities\":{}}"), err);
+    assert_streq(joshua_error_text(err), "invalid parameter: `entities` has to be a list", "no list");
+    assert_eq(joshua_world_count(back), 50, "and the world stays as it was");
+    joshua_world_free(back);
+    joshua_world_free(w);
+    return 0;
+}
+
+# A world of a list, and one in which somebody stands twice.
+fn test_from() {
+    test_group("a world of a list");
+    var list = vec_new();
+    vec_push(list, made("a", JOSHUA_ENTITY_NPC, 0.0));
+    vec_push(list, made("b", JOSHUA_ENTITY_NPC, 0.0));
+    var t, v = joshua_entity_copy(vec_get(list, 0), err);
+    vec_push(list, must(t, v));
+    t, v = joshua_entity_rename(vec_get(list, 2), "a2", err);
+    t, v = joshua_world_from(list, err);
+    var w: *JoshuaWorld = joshua_world_of(must(t, v));
+    assert_eq(joshua_world_count(w), 2, "two IDs are two entities");
+    assert_streq(everybody(w), "a2 b", "the last one counts, in the place of the first");
+    assert_eq(joshua_world_get(w, joshua_entity_id(vec_get(list, 2))) == vec_get(list, 2), 1, "and is found");
+    joshua_world_free(w);
+    w = empty();
+    t, v = joshua_world_reserve(w, 100, err);
+    assert(t == Ok && vec_cap(w.slots) >= 100, "room for a hundred");
+    t, v = joshua_world_reserve(w, -1, err);
+    assert(t == Err && v == JOSHUA_ERR_INVALID_PARAMETER, "but not for less than none");
+    index(w);
+    joshua_world_drop_index(w);
+    assert_eq(vec_len(near(w, 0.0, 1.0, 1)), 0, "an empty world has an index, too, and nobody in it");
+    joshua_world_free(w);
+    return 0;
+}
+
+# All that a world does, with each block refused once. What fails leaves everything as it was, and nothing is lost.
+fn test_no_memory() {
+    test_group("without memory");
+    var live = fl_live_count();
+    var failed = 0;
+    for (var n = 0; n < 150; n += 1) {
+        var w: *JoshuaWorld = world_of(3);
+        var t, v = joshua_world_snapshot(w, 1, err);
+        var s: *JoshuaSnapshot = joshua_snapshot_of(must(t, v));
+        var text: Str = json(w);
+        fl_fail_after(n);
+        var u, taken = joshua_world_restore(w, s, err);
+        var x, loaded = joshua_world_from_json(w, text, err);
+        var y, shot = joshua_world_snapshot(w, 2, err);
+        var z, one = joshua_entity_new("more", JOSHUA_ENTITY_NPC, err);
+        var a = Ok;
+        var b = 0;
+        if (z == Ok) { a, b = joshua_world_spawn(w, one, err); }
+        fl_fail_after(-1);
+        failed = failed + (u == Err) + (x == Err) + (y == Err) + (z == Err) + (a == Err);
+        var count = 3 + (z == Ok && a == Ok);
+        if (joshua_world_count(w) != count) { return assert_eq(joshua_world_count(w), count, "the world is whole"); }
+        if (z == Ok && a == Err) { joshua_entity_free(one); }
+        if (y == Ok) { joshua_snapshot_free(shot); }
+        joshua_snapshot_free(s);
+        joshua_world_free(w);
+        if (fl_live_count() != live) { return assert_eq(fl_live_count(), live, "nothing is lost"); }
+    }
+    assert(failed > 100, "much of it was refused");
+    return assert_eq(fl_live_count(), live, "nothing is lost, and the world is whole");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    test_spawn();
+    test_order();
+    test_again();
+    test_radius();
+    test_edge();
+    test_queries();
+    test_index();
+    test_extremes();
+    test_snapshot();
+    test_json();
+    test_from();
+    test_no_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

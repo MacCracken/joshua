@@ -1,6 +1,8 @@
-# consumer.cyr — a program that takes joshua as a game does: the bundle, and what dist/joshua.deps lists.
+# consumer.cyr — a program that takes joshua as a game does: hisab, abaco, the bundle, and what dist/joshua.deps lists.
 # scripts/gates.sh builds it in a project of its own, on each target, with logging and without, and runs it.
 
+include "lib/hisab.cyr"
+include "lib/abaco.cyr"
 include "lib/joshua.cyr"
 
 # Ends with 0 when what it asked of joshua came back right.
@@ -28,6 +30,21 @@ fn main(): i64 {
     var back: JoshuaRng;
     if (t == Ok) { t, v = joshua_rng_from_json(&back, v, &err); }
     if (t == Err || back.state != r.state || back.inc != r.inc) { return 8; }
+    # Somebody at a distance of 5.6, by the decimals, and a world that is saved and loaded.
+    t, v = joshua_world_new(&err);
+    var w: *JoshuaWorld = joshua_world_of(v);
+    t, v = joshua_entity_new("Falken", JOSHUA_ENTITY_NPC, &err);
+    if (t == Err) { return 9; }
+    hvec3d_set(joshua_entity_position(v), 4.8, 1.6, -2.4);
+    t, v = joshua_world_spawn(w, v, &err);
+    var here: HVec3d;
+    hvec3d_set(&here, 0.0, 0.0, 0.0);
+    t, v = joshua_world_query_radius(w, &here, 5.6, default_alloc(), &err);
+    if (t == Err || vec_len(v) != 1) { return 10; }
+    t, v = joshua_world_to_json(w, default_alloc(), &err);
+    if (t == Ok) { t, v = joshua_world_from_json(w, v, &err); }
+    if (t == Err || joshua_world_count(w) != 1) { return 11; }
+    joshua_world_free(w);
     # Nothing of this takes memory.
     var used = alloc_used();
     for (var i = 0; i < 1000; i += 1) {

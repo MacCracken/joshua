@@ -1,0 +1,479 @@
+# entity.cyr — somebody or something in the world: its ID, name, kind, place, tags and properties.
+#
+#     var t, guard = joshua_entity_new("Guard", JOSHUA_ENTITY_NPC, &err);
+#     if (t == Err) { println(joshua_error_text(&err)); }
+#     var e: *JoshuaEntity = joshua_entity_of(guard);
+#     hvec3d_set(joshua_entity_position(e), 4.0, 0.0, -2.5);
+#     t, guard = joshua_entity_tag(e, "gate", &err);
+#
+# A text in quotes is made a Str wherever one is wanted, which takes 16 bytes each time. For what a game asks in every
+# tick, such as a tag, it keeps a Str of its own.
+#
+# An entity has its own copies of all texts. It belongs to whoever has made it, who gives it back with
+# joshua_entity_free, until a world takes it (joshua_world_spawn).
+
+# The kinds of entities. They are never renumbered.
+# rust src/world.rs: EntityKind
+enum JoshuaEntityKind {
+    # An NPC, which decides by itself.
+    JOSHUA_ENTITY_NPC = 0;
+    # Scenery, furniture and the like.
+    JOSHUA_ENTITY_PROP = 1;
+    # An invisible zone that fires events.
+    JOSHUA_ENTITY_TRIGGER = 2;
+    # Whoever a player steers.
+    JOSHUA_ENTITY_PLAYER = 3;
+    # Something that flies, or is gone soon.
+    JOSHUA_ENTITY_PROJECTILE = 4;
+    # A kind of the game's own, whose name is in `custom`.
+    JOSHUA_ENTITY_CUSTOM = 5;
+}
+
+# An entity. `position`, `rotation` (pitch, yaw and roll in radians) and `active` are for everybody to change; the
+# texts, tags and properties have functions for it. Whoever changes an entity that is in a world takes it from
+# joshua_world_get_mut, or the world goes on finding it where it was.
+#
+# `key` and `key_len` are its ID as a Str, for the world's table.
+# rust src/world.rs: Entity
+struct JoshuaEntity {
+    id: JoshuaEntityId;
+    key;
+    key_len;
+    name: Str;
+    kind;
+    custom: Str;
+    position: HVec3d;
+    rotation: HVec3d;
+    active;
+    tags;
+    properties;
+}
+
+# What an address of an entity is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_entity_of(p): *JoshuaEntity { return p; }
+
+# A new entity of `kind` with an ID of its own, at the origin, active, without tags and properties. `Err` without
+# memory, for a name that is no UTF-8, and for JOSHUA_ENTITY_CUSTOM, which joshua_entity_new_custom makes.
+# rust src/world.rs: Entity::new
+#must_use
+fn joshua_entity_new(name: Str, kind, err: *JoshuaError): Result {
+    if (kind < JOSHUA_ENTITY_NPC || kind >= JOSHUA_ENTITY_CUSTOM) {
+        return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "there is no such kind of entity");
+    }
+    return _joshua_entity_make(name, kind, 0, err);
+}
+
+# The same of a kind of the game's own, such as "boss".
+#must_use
+fn joshua_entity_new_custom(name: Str, custom: Str, err: *JoshuaError): Result {
+    return _joshua_entity_make(name, JOSHUA_ENTITY_CUSTOM, custom, err);
+}
+
+# See joshua_entity_new. `custom` is 0 for joshua's own kinds.
+#must_use
+fn _joshua_entity_make(name: Str, kind, custom: Str, err: *JoshuaError): Result {
+    var id: JoshuaEntityId;
+    joshua_entity_id_new(&id, err)?;
+    return _joshua_entity_with(&id, name, kind, custom, err);
+}
+
+# The same with an ID that there is.
+#must_use
+fn _joshua_entity_with(id: *JoshuaEntityId, name: Str, kind, custom: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(name, err)?;
+    if (custom != 0) { _joshua_need_utf8(custom, err)?; }
+    var e: *JoshuaEntity = joshua_entity_of(alloc_via(fl_allocator(), sizeof(JoshuaEntity)));
+    if (e == 0) { return _joshua_entity_no_memory(err); }
+    memset(e, 0, sizeof(JoshuaEntity));
+    memcpy(joshua_entity_id(e), id, sizeof(JoshuaEntityId));
+    e.key = joshua_entity_id(e);
+    e.key_len = sizeof(JoshuaEntityId);
+    e.kind = kind;
+    e.active = 1;
+    e.name = _joshua_keep(name);
+    if (custom != 0) { e.custom = _joshua_keep(custom); }
+    e.tags = vec_with_capacity_a(fl_allocator(), 0);
+    e.properties = vec_with_capacity_a(fl_allocator(), 0);
+    if (e.name == 0 || (custom != 0 && e.custom == 0) || e.tags == 0 || e.properties == 0) {
+        joshua_entity_free(e);
+        return _joshua_entity_no_memory(err);
+    }
+    return Ok(e);
+}
+
+# Gives an entity back that is in no world, with all that belongs to it. 0 is fine.
+fn joshua_entity_free(e: *JoshuaEntity): i64 {
+    if (e == 0) { return 0; }
+    _joshua_give_back(e.name);
+    _joshua_give_back(e.custom);
+    _joshua_entity_drop_texts(e.tags);
+    _joshua_entity_drop_texts(e.properties);
+    return free_via(fl_allocator(), e);
+}
+
+# Gives back a list with the texts in it. 0 is fine.
+fn _joshua_entity_drop_texts(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { _joshua_give_back(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# A second entity like this one, with the same ID.
+#must_use
+fn joshua_entity_copy(e: *JoshuaEntity, err: *JoshuaError): Result {
+    var made = _joshua_entity_with(joshua_entity_id(e), e.name, e.kind, e.custom, err)?;
+    var c: *JoshuaEntity = joshua_entity_of(made);
+    c.position = e.position;
+    c.rotation = e.rotation;
+    c.active = e.active;
+    if (_joshua_entity_copy_texts(c.tags, e.tags) == 1 && _joshua_entity_copy_texts(c.properties, e.properties) == 1) {
+        return Ok(c);
+    }
+    joshua_entity_free(c);
+    return _joshua_entity_no_memory(err);
+}
+
+# Adds copies of the texts in `from` to `to`: 1, or 0 without memory.
+#must_use
+fn _joshua_entity_copy_texts(to, from): i64 {
+    if (vec_reserve_a(fl_allocator(), to, vec_len(from)) != 0) { return 0; }
+    for (var i = 0; i < vec_len(from); i += 1) {
+        if (_joshua_entity_push(to, vec_get(from, i)) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Adds a copy of a text to a list: 1, or 0 without memory.
+#must_use
+fn _joshua_entity_push(list, s: Str): i64 {
+    var own: Str = _joshua_keep(s);
+    if (own == 0) { return 0; }
+    if (vec_push_a(fl_allocator(), list, own) >= 0) { return 1; }
+    _joshua_give_back(own);
+    return 0;
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_entity_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for an entity");
+}
+
+# Fails for a text that is no UTF-8: nobody could save it. Rust's texts always are.
+#must_use
+fn _joshua_need_utf8(s: Str, err: *JoshuaError): Result {
+    if (unicode_utf8_valid(str_data(s), str_len(s)) == 1) { return Ok(0); }
+    return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a text has to be UTF-8");
+}
+
+# ── what it has ────────────────────
+
+# Its ID. It is not to be changed.
+#must_use
+#inline
+fn joshua_entity_id(e: *JoshuaEntity): *JoshuaEntityId { return e; }
+
+# Its place.
+# rust src/world.rs: Entity::position_vec
+#must_use
+fn joshua_entity_position(e: *JoshuaEntity): *HVec3d {
+    var p = e;                                             # without its type, or the sum would count whole entities
+    return p + offsetof(JoshuaEntity, position);
+}
+
+# Its rotation: pitch, yaw and roll, in radians.
+#must_use
+fn joshua_entity_rotation(e: *JoshuaEntity): *HVec3d {
+    var p = e;
+    return p + offsetof(JoshuaEntity, rotation);
+}
+
+# Moves it to `p`.
+# rust src/world.rs: Entity::set_position
+fn joshua_entity_set_position(e: *JoshuaEntity, p: *HVec3d): i64 {
+    e.position = *p;
+    return 0;
+}
+
+# The distance between two of them, the f64 nearest to the exact one.
+# rust src/world.rs: Entity::distance_to
+#must_use
+fn joshua_entity_distance(a: *JoshuaEntity, b: *JoshuaEntity): f64 {
+    return hvec3d_distance(joshua_entity_position(a), joshua_entity_position(b));
+}
+
+# Gives it another name.
+#must_use
+fn joshua_entity_rename(e: *JoshuaEntity, name: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(name, err)?;
+    var own: Str = _joshua_keep(name);
+    if (own == 0) { return _joshua_entity_no_memory(err); }
+    _joshua_give_back(e.name);
+    e.name = own;
+    return Ok(0);
+}
+
+# The name of its kind: `Npc`, `Prop`, `Trigger`, `Player`, `Projectile`, or its own.
+#must_use
+fn joshua_entity_kind_name(e: *JoshuaEntity): cstring {
+    if (e.kind == JOSHUA_ENTITY_CUSTOM) { return str_data(e.custom); }       # there is a NUL behind it
+    return _joshua_entity_kind(e.kind);
+}
+
+# The name of one of joshua's kinds.
+#must_use
+fn _joshua_entity_kind(kind): cstring {
+    match kind {
+        JOSHUA_ENTITY_NPC => { return "Npc"; }
+        JOSHUA_ENTITY_PROP => { return "Prop"; }
+        JOSHUA_ENTITY_TRIGGER => { return "Trigger"; }
+        JOSHUA_ENTITY_PLAYER => { return "Player"; }
+        _ => { return "Projectile"; }
+    }
+    return "Projectile";
+}
+
+# Whether it is of this kind; of JOSHUA_ENTITY_CUSTOM only with the same name.
+#must_use
+fn joshua_entity_is(e: *JoshuaEntity, kind, custom: Str): i64 {
+    if (e.kind != kind) { return 0; }
+    return kind != JOSHUA_ENTITY_CUSTOM || (custom != 0 && str_eq(e.custom, custom) == 1);
+}
+
+# ── tags ────────────────────
+
+# Gives it a tag. `Ok`, also when it has that already, and then it has it twice, as in 0.2.0.
+#must_use
+fn joshua_entity_tag(e: *JoshuaEntity, tag: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(tag, err)?;
+    if (_joshua_entity_push(e.tags, tag) == 0) { return _joshua_entity_no_memory(err); }
+    return Ok(0);
+}
+
+# Whether it has a tag.
+# rust src/world.rs: Entity::has_tag
+#must_use
+fn joshua_entity_has_tag(e: *JoshuaEntity, tag: Str): i64 {
+    for (var i = 0; i < vec_len(e.tags); i += 1) {
+        if (str_eq(vec_get(e.tags, i), tag) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Takes a tag away, as often as it is there. Returns how often that was.
+fn joshua_entity_untag(e: *JoshuaEntity, tag: Str): i64 {
+    var left = 0;
+    var n = vec_len(e.tags);
+    for (var i = 0; i < n; i += 1) {
+        var s: Str = vec_get(e.tags, i);
+        if (str_eq(s, tag) == 1) { _joshua_give_back(s); } else {
+            vec_set(e.tags, left, s);
+            left = left + 1;
+        }
+    }
+    vec_truncate(e.tags, left);
+    return n - left;
+}
+
+# ── properties ────────────────────
+# What a game wants to know of an entity: a name, and any JSON. They are kept in the order of their names, each with its
+# value as bayan has written it, one behind the other in `properties`.
+
+# Where a property is, or where it would go.
+#must_use
+fn _joshua_entity_find(e: *JoshuaEntity, name: Str): (i64, i64) {
+    var low = 0;
+    var high = vec_len(e.properties) / 2;
+    while (low < high) {
+        var middle = (low + high) / 2;
+        var order = _joshua_str_order(vec_get(e.properties, 2 * middle), name);
+        if (order == 0) { return (2 * middle, 1); }
+        if (order < 0) { low = middle + 1; } else { high = middle; }
+    }
+    return (2 * low, 0);
+}
+
+# Sets a property to a value of bayan's, such as `bayan_json_v_int_new(3)`, which it copies. `Err` without memory, for a
+# name that is no UTF-8, for 0, for a number in it that is infinite or none, and for more than 127 levels.
+#must_use
+fn joshua_entity_set(e: *JoshuaEntity, name: Str, value, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_need_utf8(name, err)?;
+    if (value == 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a property needs a value"); }
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_entity_set(&d, e, name, _joshua_json_sorted(&d, value, _JOSHUA_JSON_DEEP));
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# The same with a document that is there, and a value as _joshua_json_sorted gives it.
+#must_use
+fn _joshua_entity_set(d: *JoshuaJson, e: *JoshuaEntity, name: Str, value): Result {
+    var text = _joshua_json_build(d, value, fl_allocator())?;
+    var at, there = _joshua_entity_find(e, name);
+    if (there == 1) {
+        _joshua_give_back(vec_get(e.properties, at + 1));
+        vec_set(e.properties, at + 1, text);
+        return Ok(0);
+    }
+    var own: Str = _joshua_keep(name);
+    if (own == 0 || _joshua_room(e.properties, 2) != 0) {
+        _joshua_give_back(own);
+        _joshua_give_back(text);
+        return _joshua_entity_no_memory(d.err);
+    }
+    var n = vec_len(e.properties);
+    vec_push_a(fl_allocator(), e.properties, 0);
+    vec_push_a(fl_allocator(), e.properties, 0);
+    for (var i = n - 1; i >= at; i = i - 1) { vec_set(e.properties, i + 2, vec_get(e.properties, i)); }
+    vec_set(e.properties, at, own);
+    vec_set(e.properties, at + 1, text);
+    return Ok(0);
+}
+
+# A property as JSON, or 0 when there is none. It belongs to the entity. bayan reads it: `bayan_json_v_parse_a(al, s)`.
+#must_use
+fn joshua_entity_get(e: *JoshuaEntity, name: Str): Str {
+    var at, there = _joshua_entity_find(e, name);
+    if (there == 0) { return 0; }
+    return vec_get(e.properties, at + 1);
+}
+
+# Takes a property away: 1, or 0 when there was none.
+fn joshua_entity_unset(e: *JoshuaEntity, name: Str): i64 {
+    var at, there = _joshua_entity_find(e, name);
+    if (there == 0) { return 0; }
+    _joshua_give_back(vec_get(e.properties, at));
+    _joshua_give_back(vec_get(e.properties, at + 1));
+    for (var i = at + 2; i < vec_len(e.properties); i += 1) { vec_set(e.properties, i - 2, vec_get(e.properties, i)); }
+    vec_truncate(e.properties, vec_len(e.properties) - 2);
+    return 1;
+}
+
+# How many properties it has.
+#must_use
+fn joshua_entity_property_count(e: *JoshuaEntity): i64 { return vec_len(e.properties) / 2; }
+
+# The name of the i-th one, in the order of their names.
+#must_use
+fn joshua_entity_property_name(e: *JoshuaEntity, i): Str { return vec_get(e.properties, 2 * i); }
+
+# ── JSON ────────────────────
+
+# An entity as JSON, in the shape of 0.2.0. `Ok` with a Str in the memory of `al`. `Err` when its place or its rotation
+# has a number that is infinite or none (C21).
+# rust src/world.rs: Entity::json, EntityKind::json
+#must_use
+fn joshua_entity_to_json(e: *JoshuaEntity, al, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, text = _joshua_json_build(&d, _joshua_entity_value(&d, e), al);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(text); }
+    return Ok(text);
+}
+
+# A new entity from such a text.
+#must_use
+fn joshua_entity_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_entity_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# An entity as bayan's value. 0 without memory, and when a number of it can't be saved.
+fn _joshua_entity_value(d: *JoshuaJson, e: *JoshuaEntity): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "id", _joshua_uuid_value(d, joshua_entity_id(e)));
+    v = _joshua_json_put(d, v, "name", bayan_json_v_str_new_a(d.tree, e.name));
+    var kind = 0;
+    if (e.kind == JOSHUA_ENTITY_CUSTOM) {
+        kind = bayan_json_v_str_new_a(d.tree, e.custom);
+        kind = _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "Custom", kind);
+    } else { kind = bayan_json_v_str_new_a(d.tree, str_from_a(d.tree, _joshua_entity_kind(e.kind))); }
+    v = _joshua_json_put(d, v, "kind", kind);
+    v = _joshua_json_put(d, v, "position", _joshua_json_three(d, "position", joshua_entity_position(e)));
+    v = _joshua_json_put(d, v, "rotation", _joshua_json_three(d, "rotation", joshua_entity_rotation(e)));
+    v = _joshua_json_put(d, v, "active", bayan_json_v_bool_new_a(d.tree, e.active != 0));
+    var tags = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < vec_len(e.tags) && tags != 0; i += 1) {
+        var tag = bayan_json_v_str_new_a(d.tree, vec_get(e.tags, i));
+        if (tag == 0 || bayan_json_v_arr_push_a(d.tree, tags, tag) != 0) { tags = 0; }
+    }
+    v = _joshua_json_put(d, v, "tags", tags);
+    var properties = bayan_json_v_obj_new_a(d.tree);
+    for (var i = 0; i < vec_len(e.properties) && properties != 0; i += 2) {
+        var one = bayan_json_v_parse_a(d.tree, vec_get(e.properties, i + 1));
+        if (one == 0 || bayan_json_v_obj_set_a(d.tree, properties, vec_get(e.properties, i), one) != 0) {
+            properties = 0;
+        }
+    }
+    return _joshua_json_put(d, v, "properties", properties);
+}
+
+# Makes a new entity of bayan's value.
+#must_use
+fn _joshua_entity_read(d: *JoshuaJson, v): Result {
+    var id: JoshuaEntityId;
+    var three: f64[6];
+    _joshua_uuid_read(d, _joshua_json_need(d, v, "id")?, "id", &id)?;
+    var name: Str = _joshua_json_need_text(d, v, "name")?;
+    var said = _joshua_json_need(d, v, "kind")?;
+    var kind = _joshua_entity_read_kind(d, said)?;
+    if (kind == JOSHUA_ENTITY_CUSTOM) { said = bayan_json_v_obj_get_by_cstr(said, "Custom"); } else { said = 0; }
+    var custom: Str = bayan_json_v_str(said);              # 0 for joshua's own kinds
+    _joshua_json_need_three(d, v, "position", &three)?;
+    _joshua_json_need_three(d, v, "rotation", &three + 24)?;
+    var active = _joshua_json_need_bool(d, v, "active")?;
+    var tags = _joshua_json_need_list(d, v, "tags")?;
+    for (var i = 0; i < bayan_json_v_arr_len(tags); i += 1) {
+        if (bayan_json_v_is_str(bayan_json_v_arr_get(tags, i)) == false) {
+            return _joshua_json_wrong(d, "tags", "has to be a list of texts");
+        }
+    }
+    var properties = _joshua_json_need(d, v, "properties")?;
+    if (bayan_json_v_is_obj(properties) == false) { return _joshua_json_wrong(d, "properties", "has to be an object"); }
+    # In the order of their names each goes behind the others. In another order each would move all behind it, and a
+    # file of half a megabyte would take half a minute.
+    properties = _joshua_json_sorted(d, properties, _JOSHUA_JSON_DEEP);
+    if (properties == 0) { return _joshua_json_build(d, 0, d.tree); }
+    var made = _joshua_entity_with(&id, name, kind, custom, d.err)?;
+    var e: *JoshuaEntity = joshua_entity_of(made);
+    memcpy(joshua_entity_position(e), &three, 24);
+    memcpy(joshua_entity_rotation(e), &three + 24, 24);
+    e.active = active;
+    for (var i = 0; i < bayan_json_v_arr_len(tags); i += 1) {
+        if (_joshua_entity_push(e.tags, bayan_json_v_str(bayan_json_v_arr_get(tags, i))) == 0) {
+            joshua_entity_free(e);
+            return _joshua_entity_no_memory(d.err);
+        }
+    }
+    for (var i = 0; i < bayan_json_v_obj_len(properties); i += 1) {
+        var t, bad = _joshua_entity_set(d, e, bayan_json_v_obj_key(properties, i), bayan_json_v_obj_val(properties, i));
+        if (t == Err) {
+            joshua_entity_free(e);
+            return Err(bad);
+        }
+    }
+    return Ok(e);
+}
+
+# The kind that a value says: one of the names, or `{"Custom": "boss"}`.
+#must_use
+fn _joshua_entity_read_kind(d: *JoshuaJson, v): Result {
+    if (bayan_json_v_is_str(v) == true) {
+        for (var kind = JOSHUA_ENTITY_NPC; kind < JOSHUA_ENTITY_CUSTOM; kind += 1) {
+            if (str_eq_cstr(bayan_json_v_str(v), _joshua_entity_kind(kind)) == 1) { return Ok(kind); }
+        }
+    }
+    if (bayan_json_v_is_obj(v) == true && bayan_json_v_obj_len(v) == 1
+      && bayan_json_v_is_str(bayan_json_v_obj_get_by_cstr(v, "Custom")) == true) { return Ok(JOSHUA_ENTITY_CUSTOM); }
+    return _joshua_json_wrong(d, "kind", "has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
+}

@@ -5,7 +5,7 @@
 
 Numbers have to agree to 2^-400 of their size, and round to the same f32 or f64. Whole numbers and decisions have to be equal. CASES has the
 input that a game has, and EDGES where something changes: exactly at a radius, nothing to walk, straight up. sweep.py uses both for the port."""
-import random, sys
+import math, random, sys
 from fractions import Fraction as Q
 
 from exact import F32, F64, _real
@@ -55,6 +55,18 @@ def path(n):
     return out
 
 
+def at_an_edge():
+    """A place, a centre and a radius that is the distance between them, or the nearest decimal to it."""
+    if random.random() < 0.3:                                                            # the decimals meet exactly, and their f64s a hair beside
+        sides = random.choice(((1, 2, 2, 3), (2, 3, 6, 7), (1, 4, 8, 9), (4, 4, 7, 9), (2, 6, 9, 11), (3, 4, 12, 13), (2, 5, 14, 15), (0, 3, 4, 5)))
+        times = Q(random.randint(1, 999), random.choice((1, 10, 100, 1000))) * Q(10) ** random.choice((0, 0, 0, random.randint(-300, 290)))
+        *p, r = (F64.nearest(random.choice((-1, 1)) * s * times) for s in sides)
+        return p + [NONE] * 3 + [r & ~F64.sign]
+    p = some(6, random.choice((1, 100, 100000)))
+    far = math.sqrt(sum((float(F64.value(a)) - float(F64.value(b))) ** 2 for a, b in zip(p[:3], p[3:])))
+    return p + [D(f"{far:.{random.choice((3, 6, 15, 16, 17))}g}")]
+
+
 def quaternion():
     return [F64.nearest(Q(random.gauss(0, 1))) for _ in range(4)]
 
@@ -68,7 +80,7 @@ CASES = {
     "ids.npc": lambda: [random.getrandbits(64), random.randrange(10 ** random.randint(1, 18))],
     "setting.written": lambda: [random.choice((number(100), above(10), random.getrandbits(64) & ~(1 << 62)))],
     "sim.dt": lambda: [rate(), scale()], "sim.time": lambda: [random.randrange(10 ** random.randint(1, 9)), rate(), scale()],
-    "world.distance": lambda: some(6), "world.within": lambda: some(6) + [above(150)],
+    "world.distance": lambda: some(6), "world.within": lambda: at_an_edge() if random.random() < 0.6 else some(6) + [above(150)],
     "text.tenths": lambda: [number(1000)],
     "npc.walk": lambda: [random.randint(1, 120), rate(), scale(), random.choice((D("3"), above(10)))] + path(random.randint(2, 5)),
     "editor.snap": lambda: [number(100), random.choice((D("1"), D("0.5"), D("0.1"), above(3)))],

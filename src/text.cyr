@@ -49,3 +49,41 @@ fn _joshua_text_int(t: *JoshuaText, n): i64 {
     var b: u8[24];
     return _joshua_text_bytes(t, &b, fmt_int_buf(n, &b));
 }
+
+# Which of two texts comes first by their bytes: below 0, 0 or above 0.
+#must_use
+fn _joshua_str_order(a: Str, b: Str): i64 {
+    var n = str_len(a);
+    var m = str_len(b);
+    var p = str_data(a);
+    var q = str_data(b);
+    for (var i = 0; i < n && i < m; i += 1) {
+        var difference = load8(p + i) - load8(q + i);
+        if (difference != 0) { return difference; }
+    }
+    return n - m;
+}
+
+# ── what the world keeps ────────────────────
+# Entities come and go for hours, so what belongs to them comes from the stdlib's free list and goes back to it.
+
+# Makes room for `more` in a list that the world keeps: 0, or -1 without memory. When there is too little, it makes the
+# list twice as long at least. vec_reserve_a gives just what it is asked for, and many small steps would copy the list
+# as many times.
+#must_use
+fn _joshua_room(list, more): i64 {
+    var n = vec_len(list);
+    if (vec_cap(list) - n < more && more < n) { more = n; }
+    return vec_reserve_a(fl_allocator(), list, more);
+}
+
+# A copy of a text that the world keeps, or 0 without memory.
+#must_use
+fn _joshua_keep(s: Str): Str { return str_clone_a(fl_allocator(), s); }
+
+# Gives one back. 0 is fine.
+fn _joshua_give_back(s: Str): i64 {
+    if (s == 0) { return 0; }
+    free_via(fl_allocator(), str_data(s));
+    return free_via(fl_allocator(), s);
+}

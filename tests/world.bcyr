@@ -1,0 +1,135 @@
+# world.bcyr — what the world costs: the benchmarks of 0.2.0, with the same worlds.
+
+var al = 0;                                                # for answers
+var w = 0;                                                 # the world that is measured
+var center = 0;
+var ids = 0;
+
+# A world of `count` NPCs, 100 in a row.
+fn grid(count): *JoshuaWorld {
+    var t, v = joshua_world_new(0);
+    for (var i = 0; i < count; i += 1) {
+        var u, e = joshua_entity_new("e", JOSHUA_ENTITY_NPC, 0);
+        hvec3d_set(joshua_entity_position(e), f64_from(i % 100), f64_from(i / 100), 0.0);
+        u, e = joshua_world_spawn(v, e, 0);
+    }
+    return joshua_world_of(v);
+}
+
+# rust benches/benchmarks.rs: world_spawn_100
+fn spawn_100() {
+    joshua_world_free(grid(100));
+    return 0;
+}
+# rust benches/benchmarks.rs: world_query_radius_1000, world_query_radius_10000
+fn query() {
+    reset_via(al);
+    var t, v = joshua_world_query_radius(w, center, radius(), al, 0);
+    return v;
+}
+# rust benches/benchmarks.rs: world_query_radius_indexed_1000, world_query_radius_indexed_10000
+fn query_indexed() {
+    reset_via(al);
+    var t, v = joshua_world_query_radius_indexed(w, center, radius(), al, 0);
+    return v;
+}
+# 10 in the small world and 5 in the large one, as in 0.2.0.
+fn radius(): f64 {
+    if (joshua_world_count(w) > 1000) { return 5.0; }
+    return 10.0;
+}
+# rust benches/benchmarks.rs: world_rebuild_index_10000
+fn rebuild() {
+    var t, v = joshua_world_build_index(w, 0);
+    return t;
+}
+# rust benches/benchmarks.rs: world_snapshot_500
+fn snapshot() {
+    var t, v = joshua_world_snapshot(w, 1, 0);
+    joshua_snapshot_free(v);
+    return t;
+}
+# Saving and loading, which 0.2.0 has no benchmark for.
+fn save() {
+    reset_via(al);
+    var t, v = joshua_world_to_json(w, al, 0);
+    return t;
+}
+
+var file = 0;                                              # what `load` loads
+
+# Loading somebody with 5,000 properties in falling order, which is slow when each of them moves the others.
+fn load() {
+    var t, e = joshua_entity_from_json(file, 0);
+    joshua_entity_free(e);
+    return t;
+}
+# The text for it.
+fn properties(): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"id\":\"a1865103-f158-4212-974a-59cd15caa5f8\",\"name\":\"n\",\"kind\":\"Npc\",");
+    str_builder_add_cstr(sb, "\"position\":[0,0,0],\"rotation\":[0,0,0],\"active\":true,\"tags\":[],\"properties\":{");
+    for (var i = 5000; i > 0; i = i - 1) {
+        str_builder_add_cstr(sb, "\"");
+        str_builder_add_int(sb, 10000 + i);
+        str_builder_add_cstr(sb, "\":1,");
+    }
+    str_builder_add_cstr(sb, "\"0\":1}}");
+    return str_builder_build(sb);
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 20);
+    return bench_report(b);
+}
+
+# Taking 1,000 out, one after the other, without the time to put them there. 0.2.0 frees them as well.
+# rust benches/benchmarks.rs: world_despawn_1000
+fn despawn_1000() {
+    var b = bench_new("world_despawn_1000");
+    for (var k = 0; k < 20; k += 1) {
+        w = grid(1000);
+        var at = 0;
+        for (var i = 0; i < 1000; i += 1) { memcpy(ids + i * 16, joshua_world_next(w, &at), 16); }
+        bench_batch_start(b);
+        for (var i = 0; i < 1000; i += 1) { joshua_entity_free(joshua_world_despawn(w, ids + i * 16)); }
+        bench_batch_stop(b, 1);
+        joshua_world_free(w);
+    }
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    al = arena_allocator_growable(65536);
+    center = alloc(sizeof(HVec3d));
+    ids = alloc(16000);
+    measure("world_spawn_100", &spawn_100, 10);
+    despawn_1000();
+    w = grid(1000);
+    hvec3d_set(center, 50.0, 5.0, 0.0);
+    measure("world_query_radius_1000", &query, 50);
+    rebuild();
+    measure("world_query_radius_indexed_1000", &query_indexed, 50);
+    joshua_world_free(w);
+    w = grid(10000);
+    hvec3d_set(center, 50.0, 50.0, 0.0);
+    measure("world_query_radius_10000", &query, 10);
+    measure("world_rebuild_index_10000", &rebuild, 1);
+    measure("world_query_radius_indexed_10000", &query_indexed, 50);
+    joshua_world_free(w);
+    w = grid(500);
+    measure("world_snapshot_500", &snapshot, 5);
+    measure("world/saving 500", &save, 2);
+    joshua_world_free(w);
+    file = properties();
+    measure("entity/loading 5,000 properties", &load, 1);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

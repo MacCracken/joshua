@@ -42,6 +42,11 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 25 | An I/O error has the system's words: `No such file or directory (os error 2)` | What was being done, and the number: `… (errno 2)`. The number is in the record as well | The words differ between systems | phase 1.1 |
 | 26 | What is wrong with a JSON text is a `serde_json::Error`, in its words, with a line and a column | A `JoshuaError`. What is no JSON has bayan's words, a line and a column. A field that is missing or of another kind has its name: `` `inc` is missing `` | bayan reads it. The place of a field comes with K9 | phase 1.2 |
 | 27 | A number that is none, or infinite, is saved as `null`, and the file can't be loaded | Saving it is an error that says so | A game should hear of it while it still has the simulation | C21 |
+| 28 | Entities, worlds and snapshots give their memory back by themselves | `joshua_entity_free`, `joshua_world_free`, `joshua_snapshot_free`. A world owns the entities in it | Cyrius has no destructors | phase 2.1 |
+| 29 | A property is a `serde_json::Value` | It is set to a value of bayan's, and given back as its JSON text. The names in it are in the order of their bytes, as in 0.2.0 | bayan reads and writes the JSON ([0005](0005-bayan-reads-and-writes-json.md)) | phase 2.1 |
+| 30 | Several threads can ask a `World` at once | One thread at a time, for all worlds together | hisab has one memory for its answers, and joshua one evaluator of abaco's | phase 2.1 |
+| 31 | `query_radius` gives a `Vec` | A vec in memory that the caller names | A game can give back the answers of a tick all at once | phase 2.1 |
+| 32 | A property can be nested as deep as memory allows, and nobody can load it from 128 levels on | More than 127 levels are an error when it is set | joshua keeps a property as JSON, and has to read it again to save it | phase 2.1 |
 
 ## Consequences
 

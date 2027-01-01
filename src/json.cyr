@@ -8,8 +8,9 @@
 #     if (t == Ok) { t, v = _joshua_json_need_whole(&d, v, "tick"); }
 #     _joshua_json_end(&d);
 
-# A document: the allocator that its tree lives in, and how to fail.
-struct JoshuaJson { tree; code; err: *JoshuaError; }
+# A document: the allocator that its tree lives in, how to fail, and what is being read or built: the list and the place
+# in it, or 0. `odd` is a field that can't be saved, and `why` says why not.
+struct JoshuaJson { tree; code; err: *JoshuaError; list: cstring; at; odd: cstring; why: cstring; }
 
 # How many objects and lists can be in each other, as in serde_json.
 const _JOSHUA_JSON_DEEP = 127;
@@ -17,6 +18,7 @@ const _JOSHUA_JSON_DEEP = 127;
 # Begins a document that is read or built. What is wrong with it is an error with `code`.
 #must_use
 fn _joshua_json_begin(d: *JoshuaJson, code, err: *JoshuaError): Result {
+    memset(d, 0, sizeof(JoshuaJson));
     d.code = code;
     d.err = err;
     d.tree = arena_allocator_growable(4096);
@@ -68,12 +70,19 @@ fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
     return Err(d.code);
 }
 
-# Fails over the field `key`, or the value itself with 0: "`tick` is missing", "this has to be a text".
+# Fails over the field `key`, or the value itself with 0: "`tick` is missing", "this has to be a text", and in a list
+# "entities[3]: `name` is missing".
 #must_use
 fn _joshua_json_wrong(d: *JoshuaJson, key: cstring, what: cstring): Result {
     if (d.err != 0) {
         var t: JoshuaText;
         _joshua_error_begin(d.err, d.code, &t);
+        if (d.list != 0) {
+            _joshua_text_cstr(&t, d.list);
+            _joshua_text_cstr(&t, "[");
+            _joshua_text_int(&t, d.at);
+            _joshua_text_cstr(&t, "]: ");
+        }
         if (key == 0) { _joshua_text_cstr(&t, "this "); } else {
             _joshua_text_cstr(&t, "`");
             _joshua_text_cstr(&t, key);
@@ -104,6 +113,50 @@ fn _joshua_json_need_whole(d: *JoshuaJson, v, key: cstring): Result {
     return _joshua_json_wrong(d, key, "has to be a whole number from 0 to 18446744073709551615");
 }
 
+# The text of a field, a Str that lives as long as the tree.
+#must_use
+fn _joshua_json_need_text(d: *JoshuaJson, v, key: cstring): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_str(x) == false) { return _joshua_json_wrong(d, key, "has to be a text"); }
+    return Ok(bayan_json_v_str(x));
+}
+
+# `Ok(1)` for a field that is true, and `Ok(0)` for one that is false.
+#must_use
+fn _joshua_json_need_bool(d: *JoshuaJson, v, key: cstring): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_bool(x) == false) { return _joshua_json_wrong(d, key, "has to be true or false"); }
+    return Ok(bayan_json_v_bool(x));
+}
+
+# The list of a field.
+#must_use
+fn _joshua_json_need_list(d: *JoshuaJson, v, key: cstring): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_arr(x) == false) { return _joshua_json_wrong(d, key, "has to be a list"); }
+    return Ok(x);
+}
+
+# The three numbers of a field, such as a place, each the f64 nearest to what is written.
+#must_use
+fn _joshua_json_need_three(d: *JoshuaJson, v, key: cstring, out: *f64): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_arr(x) == false || bayan_json_v_arr_len(x) != 3) {
+        return _joshua_json_wrong(d, key, "has to be a list of 3 numbers");
+    }
+    for (var i = 0; i < 3; i += 1) {
+        var one = bayan_json_v_arr_get(x, i);
+        if (bayan_json_v_is_int(one) == false && bayan_json_v_is_uint(one) == false
+          && bayan_json_v_is_float(one) == false) {
+            return _joshua_json_wrong(d, key, "has to be a list of 3 numbers");
+        }
+        var n: f64 = bayan_json_v_float(one);
+        if (f64_is_finite(n) == 0) { return _joshua_json_wrong(d, key, "has a number that is too large"); }
+        out[i] = n;
+    }
+    return Ok(0);
+}
+
 # ── writing ────────────────────
 
 # Puts a value into an object, and returns the object. 0 when there was no memory for one of the two, or for this.
@@ -113,9 +166,73 @@ fn _joshua_json_put(d: *JoshuaJson, into, key: cstring, v): i64 {
     return into;
 }
 
-# Has bayan write a value: `Ok` with a Str in the memory of `al`. `Err` for 0.
+# Three numbers as bayan's value. One that is infinite or no number could be written only as `null`, and not read back,
+# so that is an error when the document is built (C21). 0 then, and without memory.
+fn _joshua_json_three(d: *JoshuaJson, key: cstring, x: *f64): i64 {
+    var v = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < 3 && v != 0; i += 1) {
+        if (f64_is_finite(x[i]) == 0) { return _joshua_json_no_number(d, key); }
+        var one = bayan_json_v_float_new_a(d.tree, x[i]);
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, v, one) != 0) { v = 0; }
+    }
+    return v;
+}
+
+# Notes that a field has a number that can't be saved. Always 0.
+fn _joshua_json_no_number(d: *JoshuaJson, key: cstring): i64 {
+    d.odd = key;
+    d.why = "has a number that is infinite or none, and can't be saved";
+    return 0;
+}
+
+# A value of a game's own as it is saved: the names of an object in the order of their bytes, and the last one of those
+# that are there twice, as in 0.2.0. Two that say the same are the same text then. 0 as for _joshua_json_three, and when
+# it has more than `deep` levels: nobody could load it.
+fn _joshua_json_sorted(d: *JoshuaJson, v, deep): i64 {
+    if (bayan_json_v_is_float(v) == true) {
+        var x: f64 = bayan_json_v_float(v);
+        if (f64_is_finite(x) == 1) { return v; }
+        return _joshua_json_no_number(d, "properties");
+    }
+    if (deep == 0 && (bayan_json_v_is_arr(v) == true || bayan_json_v_is_obj(v) == true)) {
+        d.odd = "properties";
+        d.why = "has a value that is nested too deep to be loaded again";
+        return 0;
+    }
+    if (bayan_json_v_is_arr(v) == true) {
+        var all = bayan_json_v_arr_new_a(d.tree);
+        for (var i = 0; i < bayan_json_v_arr_len(v) && all != 0; i += 1) {
+            var one = _joshua_json_sorted(d, bayan_json_v_arr_get(v, i), deep - 1);
+            if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { all = 0; }
+        }
+        return all;
+    }
+    if (bayan_json_v_is_obj(v) == false) { return v; }
+    var n = bayan_json_v_obj_len(v);
+    var into = bayan_json_v_obj_new_a(d.tree);
+    var order = alloc_via(d.tree, 2 * n * 8 + 8);          # the places of the names, and room to sort them
+    if (into == 0 || order == 0) { return 0; }
+    for (var i = 0; i < n; i += 1) { store64(order + i * 8, i); }
+    sort_stable_words(order, n, order + n * 8, &_joshua_json_name_order, v);
+    for (var i = 0; i < n; i += 1) {
+        var at = load64(order + i * 8);
+        if (i + 1 < n && _joshua_json_name_order(v, at, load64(order + i * 8 + 8)) == 0) { continue; }
+        var one = _joshua_json_sorted(d, bayan_json_v_obj_val(v, at), deep - 1);
+        if (one == 0 || bayan_json_v_obj_set_a(d.tree, into, bayan_json_v_obj_key(v, at), one) != 0) { return 0; }
+    }
+    return into;
+}
+
+# Which of two names of an object comes first, by their places in it.
+fn _joshua_json_name_order(v, a, b): i64 {
+    return _joshua_str_order(bayan_json_v_obj_key(v, a), bayan_json_v_obj_key(v, b));
+}
+
+# Has bayan write a value: `Ok` with a Str in the memory of `al`. `Err` for 0: there was no memory, or something can't
+# be saved.
 #must_use
 fn _joshua_json_build(d: *JoshuaJson, v, al): Result {
+    if (d.odd != 0) { return _joshua_json_wrong(d, d.odd, d.why); }
     var text = 0;
     if (v != 0) { text = bayan_json_v_build_a(al, v); }
     if (text == 0) { return _joshua_json_no_memory(d); }

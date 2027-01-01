@@ -1,0 +1,49 @@
+# world.tcyr — what is told when somebody comes into the world or leaves it, and when the index is built.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told * 10 + level;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what the world tells");
+    var err: JoshuaError;
+    var t, v = joshua_world_new(&err);
+    var w: *JoshuaWorld = joshua_world_of(v);
+    t, v = joshua_entity_from_json("{\"id\":\"a1865103-f158-4212-974a-59cd15caa5f8\",\"name\":\"Guard\","
+      + "\"kind\":\"Npc\","
+      + "\"position\":[0,0,0],\"rotation\":[0,0,0],\"active\":true,\"tags\":[],\"properties\":{}}", &err);
+    t, v = joshua_world_spawn(w, v, &err);
+    assert_eq(told, SK_TRACE, "who comes is told at trace");
+    assert_streq(&line,
+      "joshua::world: an entity is there id=a1865103-f158-4212-974a-59cd15caa5f8 name=Guard kind=Npc", "with a name");
+    t, v = joshua_world_build_index(w, &err);
+    assert_streq(&line, "joshua::world: the spatial index is built entities=1", "the index, with how many are in it");
+    var id: JoshuaEntityId;
+    joshua_entity_id_from_seed(&id, 1983, 0);
+    joshua_entity_free(joshua_world_despawn(w, &id));
+    assert_streq(&line, "joshua::world: an entity is gone id=a1865103-f158-4212-974a-59cd15caa5f8", "who leaves");
+    assert_eq(told, SK_TRACE * 110 + SK_DEBUG, "at debug");
+    assert_eq(joshua_world_despawn(w, &id) == 0, 1, "nobody leaves twice");
+    sakshi_set_level(SK_WARN);
+    t, v = joshua_world_build_index(w, &err);
+    assert_eq(told, SK_TRACE * 110 + SK_DEBUG, "and nothing of it at warn");
+    joshua_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,6 +1,6 @@
 # Getting started with joshua
 
-`main` is being ported from Rust to Cyrius, and has only its foundation yet: [state.md](../development/state.md) says how far it is. For a joshua that works,
+`main` is being ported from Rust to Cyrius, and has only its foundation and the world yet: [state.md](../development/state.md) says how far it is. For a joshua that works,
 take the Rust crate at the tag `0.2.0`, as the [README](../../README.md) shows.
 
 ## Build and test
@@ -24,5 +24,6 @@ bash scripts/gates.sh            # every check, on every target that this machin
 
 ## Use what is there
 
-A program lists the modules that `dist/joshua.deps` names in its `cyrius.cyml`, and includes the bundle. [tests/consumer.cyr](../../tests/consumer.cyr) is one. For logging it is
+A program lists hisab, abaco and the modules that `dist/joshua.deps` names in its `cyrius.cyml`, and includes the three bundles.
+[`src/world.cyr`](../../src/world.cyr) begins with how a world is used, and [tests/consumer.cyr](../../tests/consumer.cyr) is a whole program. For logging it is
 compiled with `-D JOSHUA_LOGGING`, lists `sakshi` and `io` as well, and calls `joshua_log_init()`. Then `JOSHUA_LOG=debug` says how much is told.

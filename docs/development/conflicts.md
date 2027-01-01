@@ -5,9 +5,9 @@ not only digits, needs the maintainer's word before it is built.
 
 "Exact" comes from the [oracle](../guides/oracle.md). The values of 0.2.0 are worked out from its formulas, in its order, in f64 and f32 (`scripts/oracle/old.py`). The Rust code was not run. What no formula shows was read in the code.
 
-**State, 2027-01-01**: the sweep of phase 0.5 is done. The maintainer has accepted section A as it was proposed ("Accept all"); the others follow from the rule that was accepted with the plan (D6). New rows are added in the phase that finds them. None waits for an answer.
+**State, 2027-01-01**: the sweep of phase 0.5 is done. The maintainer has accepted section A as it was proposed ("Accept all"); the others follow from the rule that was accepted with the plan (D6). New rows are added in the phase that finds them. Only C23 waits for an answer.
 
-**Built so far**: C3, C4 and C6, and how a setting is read (phase 1.1).
+**Built so far**: C3, C4 and C6, and how a setting is read (phase 1.1); C5, C19, C20 and C21 (phase 2.1).
 
 ## A. What a game does changes: decided by the maintainer, 2027-01-01
 
@@ -113,3 +113,4 @@ Without any difference: the random numbers themselves, `next_f64`, `next_f32`, t
 |---|---|---|---|
 | **C21** | Something whose place is no number, or infinite, is saved | It is saved as `null`, without a word. Loading it then fails: "invalid type: null, expected f64". bayan writes `null` as well, as serde_json does | **Decided by the maintainer, 2027-01-01**: saving it is an error that says so, before bayan gets to write it. A game hears of it at once, and gets no file. It is built with the first type that has a place (2.1), and holds for every f64 that is saved |
 | **C22** | A saved generator whose `inc` is even, which none that joshua has made can be. PCG needs an odd one: with an even one the draws repeat much sooner | It is loaded, and gives bad numbers | As in 0.2.0, until tyche's generator takes its place (D15), which has no `inc` |
+| **C23** | A property whose value is nested 124 to 127 levels deep is saved in a world, which puts four levels around it. A document may have 127, for serde_json and for joshua | It is saved, and the file can't be loaded: "recursion limit exceeded" | **Open.** As in 0.2.0 for now. Proposed: an error when the property is set, as in C21. More than 127 levels are an error already, because joshua couldn't even save them |

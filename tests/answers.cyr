@@ -99,6 +99,23 @@ fn foundation(): i64 {
     return 0;
 }
 
+# Who is how far away. Returns 1 when the call was for it.
+fn reach(): i64 {
+    var p: HVec3d;
+    var q: HVec3d;
+    hvec3d_set(&p, double(0), double(1), double(2));
+    hvec3d_set(&q, double(3), double(4), double(5));
+    if (asked("world.distance") == 1) {
+        put_f64(hvec3d_distance(&p, &q));
+        return 1;
+    }
+    if (asked("world.within") == 1) {
+        put_int(_joshua_within(&p, &q, double(6)));
+        return 1;
+    }
+    return 0;
+}
+
 # Reads one argument, the bytes from p to before e. The text of a decimal is not kept: nothing takes one yet.
 fn read(p, e): i64 {
     var v = 0;
@@ -140,7 +157,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        if (foundation() == 0) { str_builder_putc(said, 45); }
+        if (foundation() == 0 && reach() == 0) { str_builder_putc(said, 45); }
         str_builder_putc(said, 10);
         p = e + 1;
     }

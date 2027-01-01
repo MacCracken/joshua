@@ -1,0 +1,110 @@
+# reach.cyr — who is how far away, and who is within a radius: for seeing, for hearing and for moods alike (C19).
+#
+# A place is an HVec3d of hisab's, and the distance is hisab's, the f64 nearest to the exact one. A radius is a setting,
+# so 5.6 is 56 tenths (ADR 0003), which no f64 is. That matters only for who stands at the very edge, and there abaco
+# decides, which takes the decimal as it is written.
+
+# abaco's evaluator, made when somebody first stands at an edge. There is one for the program: worlds are asked by one
+# thread at a time.
+var _joshua_judge = 0;
+
+# A radius, ready for many questions: whoever's square distance, as f64s work it out, is below `inside` is within it,
+# and above `outside` is not. Between the two it takes a closer look.
+struct JoshuaReach { radius: f64; square: f64; inside: f64; outside: f64; }
+
+# Makes a radius ready.
+fn _joshua_reach(r: *JoshuaReach, radius: f64): i64 {
+    var square: f64 = radius * radius;
+    var huge: f64 = 0x7E00000000000000;                    # 2^993
+    var tiny: f64 = 0x0200000000000000;                    # 2^-991
+    r.radius = radius;
+    r.square = square;
+    r.inside = -1.0;                                       # nobody, and for `outside` nobody either
+    r.outside = F64_INFINITY;
+    # Both squares are off by less than 2^-48 of themselves, unless they are huge or tiny.
+    if (square > tiny && square < huge) {
+        r.inside = square - square * 0.00000000000001;
+        r.outside = square + square * 0.00000000000001;
+    }
+    return 0;
+}
+
+# The square of the distance as f64s work it out.
+#must_use
+fn _joshua_square(p: *HVec3d, q: *HVec3d): f64 {
+    var x: f64 = p.x - q.x;
+    var y: f64 = p.y - q.y;
+    var z: f64 = p.z - q.z;
+    return x * x + y * y + z * z;
+}
+
+# Whether `p` is within `radius` of `q`, exactly at the edge included: 1, or 0, or -1 without memory to find out. A
+# negative radius reaches nothing, and nothing reaches a place that is no number. An infinite radius reaches all others.
+#must_use
+fn _joshua_within(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
+    var r: JoshuaReach;
+    _joshua_reach(&r, radius);
+    var square: f64 = _joshua_square(p, q);
+    if (square < r.inside && radius > 0.0) { return 1; }
+    if (square > r.outside) { return 0; }
+    return _joshua_within_closely(p, q, square, &r);
+}
+
+# The same for whoever is between `inside` and `outside`, where f64s don't tell.
+#must_use
+fn _joshua_within_closely(p: *HVec3d, q: *HVec3d, square: f64, r: *JoshuaReach): i64 {
+    var radius: f64 = r.radius;
+    if (radius >= 0.0) {} else { return 0; }               # nor is a NaN
+    # Places in steps of 1/1024 up to 16,384, as on a grid: nothing in `square` was rounded.
+    if (r.inside > 0.0 && _joshua_is_short(p.x) && _joshua_is_short(p.y) && _joshua_is_short(p.z)
+      && _joshua_is_short(q.x) && _joshua_is_short(q.y) && _joshua_is_short(q.z) && _joshua_is_short(radius)) {
+        return square <= r.square;
+    }
+    var far: f64 = hvec3d_distance(p, q);
+    if (far != radius) { return far < radius; }
+    if (radius == 0.0 || f64_is_finite(radius) == 0) { return 1; }           # there are no decimals beside these
+    return _joshua_within_exactly(p, q, radius);
+}
+
+# Whether a number is a multiple of 1/1024 below 16,384. Its square is an f64, too, and so is the sum of three squares
+# of differences. It has at most 15 digits, so the decimal that it stands for as a setting is the number itself.
+#must_use
+fn _joshua_is_short(x: f64): i64 {
+    x = f64_abs(x) * 1024.0;
+    return x < 16777216.0 && f64_floor(x) == x;
+}
+
+# The same question for abaco, in which a variable is the f64 that it holds, and a number the decimal that is written.
+#must_use
+fn _joshua_within_exactly(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
+    if (_joshua_judge == 0) {
+        _joshua_judge = Evaluator_new();
+        if (_joshua_judge == 0) { return -1; }
+    }
+    Evaluator_set_variable(_joshua_judge, "x", p.x);
+    Evaluator_set_variable(_joshua_judge, "y", p.y);
+    Evaluator_set_variable(_joshua_judge, "z", p.z);
+    Evaluator_set_variable(_joshua_judge, "a", q.x);
+    Evaluator_set_variable(_joshua_judge, "b", q.y);
+    Evaluator_set_variable(_joshua_judge, "c", q.z);
+    var digits: u8[32];
+    var b: u8[96];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 96);
+    _joshua_text_cstr(&t, "(x-a)^2+(y-b)^2+(z-c)^2<=(");
+    _joshua_text_bytes(&t, &digits, fmt_float_serde_buf(radius, &digits));
+    _joshua_text_cstr(&t, ")^2");
+    var yes: f64 = Evaluator_eval_exact(_joshua_judge, &b);
+    if (eval_err(_joshua_judge) != ABACO_ERR_NONE) { return -1; }
+    return yes == 1.0;
+}
+
+# The smallest f64 above a finite x, which is not below 0.
+#must_use
+fn _joshua_above(x: f64): f64 {
+    var bits = load64(&x);
+    if (x == 0.0) { bits = 0; }                            # a 0 may have a sign
+    bits = bits + 1;
+    var out: f64 = bits;
+    return out;
+}

@@ -1,0 +1,651 @@
+# world.cyr — the world of a game: all of its entities, in the order in which they were spawned, and who is where.
+#
+#     var t, v = joshua_world_new(&err);
+#     var w: *JoshuaWorld = joshua_world_of(v);
+#     t, v = joshua_entity_new("Guard", JOSHUA_ENTITY_NPC, &err);
+#     t, v = joshua_world_spawn(w, v, &err);               # the world owns the entity now
+#     var at = 0;
+#     var e: *JoshuaEntity = joshua_world_next(w, &at);
+#     while (e != 0) {
+#         println(str_data(e.name));
+#         e = joshua_world_next(w, &at);
+#     }
+#     joshua_world_free(w);
+#
+# Entities are kept, gone through, found and saved in the order of spawning. The same calls give the same results in
+# every run. One thread at a time may use a world, or ask two of them who is near: hisab and abaco have one memory for
+# all.
+
+# Gaps are left alone until there are so many of them and they are more than the entities.
+const _JOSHUA_GAPS = 32;
+
+# A world. `slots` has the entities in their order, and 0 for one that is gone. `index` says for the ID of an entity
+# where it is there, counted from 1; it lives in an arena, `index_al`.
+#
+# `tree` is hisab's k-d tree of the active ones, when `indexed` is 1: `points` are their places, and `spots` where each
+# of them is in `slots`. All three live in the arena `tree_al`, and answers in `ask_al`.
+# rust src/world.rs: World
+struct JoshuaWorld { slots; index; index_al; indexed; tree; points; spots; count; tree_al; ask_al; }
+
+# What an address of a world is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_world_of(p): *JoshuaWorld { return p; }
+
+# An empty world.
+# rust src/world.rs: World::new, World::default
+#must_use
+fn joshua_world_new(err: *JoshuaError): Result {
+    var w: *JoshuaWorld = joshua_world_of(alloc_via(fl_allocator(), sizeof(JoshuaWorld)));
+    if (w == 0) { return _joshua_world_no_memory(err); }
+    memset(w, 0, sizeof(JoshuaWorld));
+    w.slots = vec_with_capacity_a(fl_allocator(), 0);
+    w.index_al = arena_allocator_growable(4096);
+    w.tree_al = arena_allocator_growable(4096);
+    w.ask_al = arena_allocator_growable(4096);
+    if (w.index_al != 0) { w.index = map_new_str_a(w.index_al); }
+    if (w.slots == 0 || w.index == 0 || w.tree_al == 0 || w.ask_al == 0) {
+        joshua_world_free(w);
+        return _joshua_world_no_memory(err);
+    }
+    return Ok(w);
+}
+
+# Gives a world back with all entities in it. 0 is fine.
+fn joshua_world_free(w: *JoshuaWorld): i64 {
+    if (w == 0) { return 0; }
+    _joshua_world_drop(w.slots);
+    _joshua_world_arena_free(w.index_al);
+    _joshua_world_arena_free(w.tree_al);
+    _joshua_world_arena_free(w.ask_al);
+    return free_via(fl_allocator(), w);
+}
+
+# Gives an arena back. 0 is fine.
+fn _joshua_world_arena_free(al): i64 {
+    if (al == 0) { return 0; }
+    return arena_free(allocator_state(al));
+}
+
+# Gives a list of entities back with the entities. 0 is fine.
+fn _joshua_world_drop(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_entity_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_world_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room in the world");
+}
+
+# ── who is there ────────────────────
+
+# An ID as the table has it.
+#must_use
+fn _joshua_world_key(e: *JoshuaEntity): Str {
+    var p = e;
+    return p + offsetof(JoshuaEntity, key);
+}
+
+# Where the entity with this ID is in `slots`, or -1.
+#must_use
+fn _joshua_world_slot(w: *JoshuaWorld, id: *JoshuaEntityId): i64 {
+    var key = Str { id, sizeof(JoshuaEntityId) };
+    return map_get(w.index, &key) - 1;
+}
+
+# Makes room for `more` entities. Spawning them is faster then.
+# rust src/world.rs: World::reserve
+#must_use
+fn joshua_world_reserve(w: *JoshuaWorld, more, err: *JoshuaError): Result {
+    if (more < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a count can't be below 0"); }
+    if (_joshua_room(w.slots, more) != 0) { return _joshua_world_no_memory(err); }
+    return Ok(0);
+}
+
+# Puts an entity into the world, which owns it from then on. `Ok` with the entity. One with the same ID that is there
+# already is given back, and the new one takes its place in the order. After an `Err` the entity still belongs to the
+# caller.
+# rust src/world.rs: World::spawn
+#must_use
+fn joshua_world_spawn(w: *JoshuaWorld, e: *JoshuaEntity, err: *JoshuaError): Result {
+    var slot = _joshua_world_slot(w, joshua_entity_id(e));
+    if (slot >= 0) {
+        var old: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, slot));
+        map_set_a(w.index_al, w.index, _joshua_world_key(e), slot + 1);      # the key of the new one; takes no memory
+        vec_set(w.slots, slot, e);
+        if (old != e) { joshua_entity_free(old); }
+    } else {
+        if (vec_push_a(fl_allocator(), w.slots, e) < 0) { return _joshua_world_no_memory(err); }
+        if (map_set_a(w.index_al, w.index, _joshua_world_key(e), vec_len(w.slots)) != 0) {
+            vec_pop(w.slots);
+            return _joshua_world_no_memory(err);
+        }
+    }
+    w.indexed = 0;
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_TRACE, "joshua::world", "an entity is there");
+    _joshua_event_id(&event, "id", e.id.high, e.id.low);
+    _joshua_event_str(&event, "name", e.name);
+    _joshua_event_cstr(&event, "kind", joshua_entity_kind_name(e));
+    _joshua_event_end(&event);
+    #endif
+    return Ok(e);
+}
+
+# Takes an entity out of the world. It belongs to the caller then, who gives it back with joshua_entity_free. 0 when
+# there is none with this ID.
+# rust src/world.rs: World::despawn
+#must_use
+fn joshua_world_despawn(w: *JoshuaWorld, id: *JoshuaEntityId): *JoshuaEntity {
+    var slot = _joshua_world_slot(w, id);
+    if (slot < 0) { return joshua_entity_of(0); }
+    var e: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, slot));
+    map_delete(w.index, _joshua_world_key(e));
+    vec_set(w.slots, slot, 0);
+    w.indexed = 0;
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::world", "an entity is gone");
+    _joshua_event_id(&event, "id", e.id.high, e.id.low);
+    _joshua_event_end(&event);
+    #endif
+    var gaps = vec_len(w.slots) - map_size(w.index);
+    if (gaps >= _JOSHUA_GAPS && gaps > map_size(w.index)) { _joshua_world_compact(w); }
+    return e;
+}
+
+# Closes the gaps. Every ID is in the table already, so this takes no memory.
+fn _joshua_world_compact(w: *JoshuaWorld): i64 {
+    var left = 0;
+    for (var i = 0; i < vec_len(w.slots); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, i));
+        if (e == 0) { continue; }
+        vec_set(w.slots, left, e);
+        left = left + 1;
+        map_set_a(w.index_al, w.index, _joshua_world_key(e), left);
+    }
+    return vec_truncate(w.slots, left);
+}
+
+# The entity with this ID, or 0. It is for looking at: whoever changes it takes joshua_world_get_mut.
+# rust src/world.rs: World::get
+#must_use
+fn joshua_world_get(w: *JoshuaWorld, id: *JoshuaEntityId): *JoshuaEntity {
+    var slot = _joshua_world_slot(w, id);
+    if (slot < 0) { return joshua_entity_of(0); }
+    return joshua_entity_of(vec_get(w.slots, slot));
+}
+
+# The same for changing it. The spatial index goes, because the entity may be moved. Its ID is not to be changed: the
+# world would still find it under the old one.
+# rust src/world.rs: World::get_mut
+#must_use
+fn joshua_world_get_mut(w: *JoshuaWorld, id: *JoshuaEntityId): *JoshuaEntity {
+    w.indexed = 0;
+    return joshua_world_get(w, id);
+}
+
+# How many entities there are.
+# rust src/world.rs: World::entity_count
+#must_use
+fn joshua_world_count(w: *JoshuaWorld): i64 { return map_size(w.index); }
+
+# The next entity in the order of spawning, and 0 after the last one. `at` begins with 0. They are for looking at.
+# Nobody may be spawned or despawned on the way.
+# rust src/world.rs: World::entities
+#must_use
+fn joshua_world_next(w: *JoshuaWorld, at: *i64): *JoshuaEntity {
+    while (at[0] < vec_len(w.slots)) {
+        var e = vec_get(w.slots, at[0]);
+        at[0] = at[0] + 1;
+        if (e != 0) { return joshua_entity_of(e); }
+    }
+    return joshua_entity_of(0);
+}
+
+# The same for changing them. See joshua_world_get_mut.
+# rust src/world.rs: World::entities_mut
+#must_use
+fn joshua_world_next_mut(w: *JoshuaWorld, at: *i64): *JoshuaEntity {
+    w.indexed = 0;
+    return joshua_world_next(w, at);
+}
+
+# Moves an entity to `p`. `Err` when there is none with this ID, and when a number of `p` is infinite or none. The
+# spatial index goes: after many moves, build it again.
+# rust src/world.rs: World::move_entity
+#must_use
+fn joshua_world_move(w: *JoshuaWorld, id: *JoshuaEntityId, p: *HVec3d, err: *JoshuaError): Result {
+    var b: u8[JOSHUA_ID_TEXT];
+    joshua_entity_id_text(id, &b);
+    if (hvec3d_is_finite(p) == 0) {
+        return _joshua_fail_about(err, JOSHUA_ERR_INVALID_PARAMETER, "a place has to be three numbers, for entity ",
+          &b, JOSHUA_ID_TEXT - 1);
+    }
+    var e: *JoshuaEntity = joshua_world_get_mut(w, id);
+    if (e == 0) {
+        return _joshua_fail_about(err, JOSHUA_ERR_SIMULATION, "there is no entity ", &b, JOSHUA_ID_TEXT - 1);
+    }
+    joshua_entity_set_position(e, p);
+    return Ok(0);
+}
+
+# Takes all entities out of the world and gives them back.
+# rust src/world.rs: World::clear
+fn joshua_world_clear(w: *JoshuaWorld): i64 {
+    for (var i = 0; i < vec_len(w.slots); i += 1) { joshua_entity_free(vec_get(w.slots, i)); }
+    vec_truncate(w.slots, 0);
+    map_clear(w.index);
+    w.indexed = 0;
+    return 0;
+}
+
+# ── who is where ────────────────────
+
+# Builds the spatial index, hisab's k-d tree, for joshua_world_query_radius_indexed. It holds until an entity is
+# spawned, despawned or taken for changing. Building it costs much more than one search without it, so it pays off for
+# many searches between two changes.
+# rust src/world.rs: World::rebuild_spatial_index
+#must_use
+fn joshua_world_build_index(w: *JoshuaWorld, err: *JoshuaError): Result {
+    w.indexed = 0;
+    reset_via(w.tree_al);
+    var n = joshua_world_count(w);
+    w.points = alloc_via(w.tree_al, n * 8 + 8);
+    w.spots = alloc_via(w.tree_al, n * 8 + 8);
+    if (w.points == 0 || w.spots == 0) { return _joshua_world_no_memory(err); }
+    w.count = 0;
+    for (var i = 0; i < vec_len(w.slots); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, i));
+        if (e == 0) { continue; }
+        # Nothing reaches a place that is no number.
+        var p: *HVec3d = joshua_entity_position(e);
+        if (e.active == 0 || p.x != p.x || p.y != p.y || p.z != p.z) { continue; }
+        store64(w.points + w.count * 8, joshua_entity_position(e));
+        store64(w.spots + w.count * 8, i);
+        w.count = w.count + 1;
+    }
+    var was = hisab_alloc_scope(w.tree_al);
+    w.tree = kdtree_build(w.points, w.count);
+    hisab_alloc_scope(was);
+    if (w.tree == 0 && w.count > 0) { return _joshua_world_no_memory(err); }
+    w.indexed = 1;
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_TRACE, "joshua::world", "the spatial index is built");
+    _joshua_event_int(&event, "entities", w.count);
+    _joshua_event_end(&event);
+    #endif
+    return Ok(0);
+}
+
+# Drops the spatial index. There is no need to call this: every change of the world does it.
+# rust src/world.rs: World::invalidate_spatial_index
+fn joshua_world_drop_index(w: *JoshuaWorld): i64 {
+    w.indexed = 0;
+    return 0;
+}
+
+# The active entities within `radius` of `center`, in the order of spawning. `Ok` with a vec of them in the memory of
+# `al`. The radius is the decimal that is written (ADR 0003), and somebody exactly at it is found. A negative one, or a
+# place or radius that is no number, finds nobody.
+# rust src/world.rs: World::query_radius
+#must_use
+fn joshua_world_query_radius(w: *JoshuaWorld, center: *HVec3d, radius: f64, al, err: *JoshuaError): Result {
+    var found = vec_with_capacity_a(al, 0);
+    if (found == 0) { return _joshua_world_no_memory(err); }
+    if (radius >= 0.0) {} else { return Ok(found); }
+    var r: JoshuaReach;
+    _joshua_reach(&r, radius);
+    var n = vec_len(w.slots);
+    for (var i = 0; i < n; i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, i));
+        if (e == 0) { continue; }
+        # As in _joshua_square, without a call: this is where a search spends its time.
+        var x: f64 = e.position.x - center.x;
+        var y: f64 = e.position.y - center.y;
+        var z: f64 = e.position.z - center.z;
+        var square: f64 = x * x + y * y + z * z;
+        if (square > r.outside || e.active == 0) { continue; }
+        if (_joshua_world_found(found, e, center, square, &r, al) == 0) {
+            return _joshua_world_give_up(al, found, err);
+        }
+    }
+    return Ok(found);
+}
+
+# Adds `e`, who isn't clearly outside, to those that were found if it is within the radius. 0 without memory.
+#must_use
+fn _joshua_world_found(found, e: *JoshuaEntity, center: *HVec3d, square: f64, r: *JoshuaReach, al): i64 {
+    var near = square < r.inside;
+    if (near == 0) { near = _joshua_within_closely(joshua_entity_position(e), center, square, r); }
+    if (near == 1 && vec_push_a(al, found, e) < 0) { return 0; }
+    return near >= 0;
+}
+
+# Gives back what was found, and fails.
+#must_use
+fn _joshua_world_give_up(al, found, err: *JoshuaError): Result {
+    vec_free_a(al, found);
+    return _joshua_world_no_memory(err);
+}
+
+# The same, by the spatial index: the same entities in the same order. Without an index that holds it searches as
+# joshua_world_query_radius.
+# rust src/world.rs: World::query_radius_indexed
+#must_use
+fn joshua_world_query_radius_indexed(w: *JoshuaWorld, center: *HVec3d, radius: f64, al, err: *JoshuaError): Result {
+    if (w.indexed == 0) { return joshua_world_query_radius(w, center, radius, al, err); }
+    var found = vec_with_capacity_a(al, 0);
+    if (found == 0) { return _joshua_world_no_memory(err); }
+    if (radius >= 0.0) {} else { return Ok(found); }
+    # hisab takes the radius as an f64, and the decimal can lie half a step above it. So it looks one step further, and
+    # each of those that it finds is looked at once more.
+    var further: f64 = radius;
+    if (f64_is_finite(radius) == 1) { further = _joshua_above(radius); }
+    reset_via(w.ask_al);
+    var was = hisab_alloc_scope(w.ask_al);
+    var near = kdtree_within_radius(w.tree, w.points, center, further);
+    hisab_alloc_scope(was);
+    if (near == 0) { return _joshua_world_give_up(al, found, err); }
+    var n = vec_len(near);
+    var order = alloc_via(w.ask_al, 2 * n * 8 + 8);
+    if (order == 0) { return _joshua_world_give_up(al, found, err); }
+    for (var i = 0; i < n; i += 1) { store64(order + i * 8, vec_get(near, i)); }
+    sort_stable_words(order, n, order + n * 8, 0, 0);
+    var r: JoshuaReach;
+    _joshua_reach(&r, radius);
+    for (var i = 0; i < n; i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, load64(w.spots + load64(order + i * 8) * 8)));
+        var square: f64 = _joshua_square(joshua_entity_position(e), center);
+        if (_joshua_world_found(found, e, center, square, &r, al) == 0) {
+            return _joshua_world_give_up(al, found, err);
+        }
+    }
+    return Ok(found);
+}
+
+# All entities of a kind, in the order of spawning, active or not; for JOSHUA_ENTITY_CUSTOM those whose own kind is
+# `custom`, which is 0 otherwise. `Ok` with a vec of them in the memory of `al`.
+# rust src/world.rs: World::query_kind
+#must_use
+fn joshua_world_query_kind(w: *JoshuaWorld, kind, custom: Str, al, err: *JoshuaError): Result {
+    var found = vec_with_capacity_a(al, 0);
+    if (found == 0) { return _joshua_world_no_memory(err); }
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next(w, &at);
+    while (e != 0) {
+        if (joshua_entity_is(e, kind, custom) == 1 && vec_push_a(al, found, e) < 0) {
+            return _joshua_world_give_up(al, found, err);
+        }
+        e = joshua_world_next(w, &at);
+    }
+    return Ok(found);
+}
+
+# All entities with a tag, in the order of spawning, active or not.
+# rust src/world.rs: World::query_tag
+#must_use
+fn joshua_world_query_tag(w: *JoshuaWorld, tag: Str, al, err: *JoshuaError): Result {
+    var found = vec_with_capacity_a(al, 0);
+    if (found == 0) { return _joshua_world_no_memory(err); }
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next(w, &at);
+    while (e != 0) {
+        if (joshua_entity_has_tag(e, tag) == 1 && vec_push_a(al, found, e) < 0) {
+            return _joshua_world_give_up(al, found, err);
+        }
+        e = joshua_world_next(w, &at);
+    }
+    return Ok(found);
+}
+
+# ── snapshots ────────────────────
+
+# All entities as they were at a tick, which are copies of its own.
+# rust src/world.rs: WorldSnapshot
+struct JoshuaSnapshot { tick; entities; }
+
+# What an address of a snapshot is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_snapshot_of(p): *JoshuaSnapshot { return p; }
+
+# Takes a snapshot of the world. Whoever has it gives it back with joshua_snapshot_free.
+# rust src/world.rs: World::snapshot
+#must_use
+fn joshua_world_snapshot(w: *JoshuaWorld, tick, err: *JoshuaError): Result {
+    var list = _joshua_world_copies(w.slots);
+    if (list == 0) { return _joshua_world_no_memory(err); }
+    return _joshua_snapshot_make(tick, list, err);
+}
+
+# A snapshot with a list that it owns from then on, also when this fails.
+#must_use
+fn _joshua_snapshot_make(tick, list, err: *JoshuaError): Result {
+    var s: *JoshuaSnapshot = joshua_snapshot_of(alloc_via(fl_allocator(), sizeof(JoshuaSnapshot)));
+    if (s == 0) {
+        _joshua_world_drop(list);
+        return _joshua_world_no_memory(err);
+    }
+    s.tick = tick;
+    s.entities = list;
+    return Ok(s);
+}
+
+# Gives a snapshot back. 0 is fine.
+fn joshua_snapshot_free(s: *JoshuaSnapshot): i64 {
+    if (s == 0) { return 0; }
+    _joshua_world_drop(s.entities);
+    return free_via(fl_allocator(), s);
+}
+
+# Copies of the entities in a list, without its gaps. 0 without memory.
+#must_use
+fn _joshua_world_copies(from): i64 {
+    var list = vec_with_capacity_a(fl_allocator(), vec_len(from));
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(from); i += 1) {
+        var e = vec_get(from, i);
+        if (e == 0) { continue; }
+        var t, copy = joshua_entity_copy(e, 0);
+        if (t == Err || vec_push_a(fl_allocator(), list, copy) < 0) {
+            _joshua_world_drop(list);
+            return 0;
+        }
+    }
+    return list;
+}
+
+# Makes the world what it was at the snapshot. All that is in it now is given back. After an `Err` it is as it was.
+# rust src/world.rs: World::restore
+#must_use
+fn joshua_world_restore(w: *JoshuaWorld, s: *JoshuaSnapshot, err: *JoshuaError): Result {
+    var list = _joshua_world_copies(s.entities);
+    if (list == 0) { return _joshua_world_no_memory(err); }
+    return _joshua_world_take(w, list, err);
+}
+
+# A world of the entities in a vec, which it owns from then on; the vec stays the caller's. The last one of those with
+# the same ID counts, in the place of the first. After an `Err` the entities still belong to the caller.
+# rust src/world.rs: World::from_iter
+#must_use
+fn joshua_world_from(entities, err: *JoshuaError): Result {
+    var w: *JoshuaWorld = joshua_world_of(joshua_world_new(err)?);
+    var list = vec_with_capacity_a(fl_allocator(), vec_len(entities));
+    if (list == 0) {
+        joshua_world_free(w);
+        return _joshua_world_no_memory(err);
+    }
+    for (var i = 0; i < vec_len(entities); i += 1) { vec_push_a(fl_allocator(), list, vec_get(entities, i)); }
+    var t, v = _joshua_world_fill(w, list, err);
+    if (t == Err) {
+        vec_free_a(fl_allocator(), list);
+        vec_truncate(w.slots, 0);
+        joshua_world_free(w);
+        return Err(v);
+    }
+    return Ok(w);
+}
+
+# Puts the entities of a list into the world in the place of those that are there. It owns the list from then on, also
+# when this fails, and then the world is as it was.
+#must_use
+fn _joshua_world_take(w: *JoshuaWorld, list, err: *JoshuaError): Result {
+    var t, v = joshua_world_new(err);
+    if (t == Ok) {
+        var made: *JoshuaWorld = joshua_world_of(v);
+        t, v = _joshua_world_fill(made, list, err);
+        if (t == Ok) {
+            # Both are whole worlds: they change places, and the old one goes.
+            var was: JoshuaWorld = *w;
+            *w = *made;
+            *made = was;
+            joshua_world_free(made);
+            return Ok(0);
+        }
+        vec_truncate(made.slots, 0);
+        joshua_world_free(made);
+    }
+    _joshua_world_drop(list);
+    return Err(v);
+}
+
+# Fills an empty world with the entities of a list, and gives the list back, but not them. After an `Err` the list is
+# as it was, and what the world has in its slots belongs to it.
+#must_use
+fn _joshua_world_fill(w: *JoshuaWorld, list, err: *JoshuaError): Result {
+    joshua_world_reserve(w, vec_len(list), err)?;
+    # First a place for everybody, which can fail, and then those that stand there twice go, which can't.
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(list, i));
+        var slot = _joshua_world_slot(w, joshua_entity_id(e));
+        if (slot < 0) {
+            slot = vec_len(w.slots);
+            vec_push_a(fl_allocator(), w.slots, 0);
+        }
+        if (map_set_a(w.index_al, w.index, _joshua_world_key(e), slot + 1) != 0) {
+            return _joshua_world_no_memory(err);
+        }
+    }
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(list, i));
+        var slot = _joshua_world_slot(w, joshua_entity_id(e));
+        var old: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, slot));
+        vec_set(w.slots, slot, e);
+        if (old != e) { joshua_entity_free(old); }
+    }
+    vec_free_a(fl_allocator(), list);
+    return Ok(0);
+}
+
+# ── JSON ────────────────────
+
+# A world as JSON, in the shape of 0.2.0: `{"entities":[…]}`. `Ok` with a Str in the memory of `al`. `Err` without
+# memory, and when a place or a rotation has a number that is infinite or none (C21).
+# rust src/world.rs: World::json
+#must_use
+fn joshua_world_to_json(w: *JoshuaWorld, al, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, text = _joshua_json_build(&d, _joshua_world_value(&d, w), al);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(text); }
+    return Ok(text);
+}
+
+# Makes the world what such a text says. All that is in it now is given back. After an `Err` it is as it was.
+#must_use
+fn joshua_world_from_json(w: *JoshuaWorld, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_world_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Ok) { t, v = _joshua_world_take(w, v, err); }
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# A snapshot as JSON: `{"tick":42,"entities":[…]}`. See joshua_world_to_json.
+# rust src/world.rs: WorldSnapshot::json
+#must_use
+fn joshua_snapshot_to_json(s: *JoshuaSnapshot, al, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, text = _joshua_json_build(&d, _joshua_snapshot_value(&d, s), al);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(text); }
+    return Ok(text);
+}
+
+# A new snapshot from such a text.
+#must_use
+fn joshua_snapshot_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_snapshot_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A world as bayan's value, here or in the simulation that has it. See _joshua_entity_value for 0.
+fn _joshua_world_value(d: *JoshuaJson, w: *JoshuaWorld): i64 {
+    return _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "entities", _joshua_entities_value(d, w.slots));
+}
+
+# The same for a snapshot.
+fn _joshua_snapshot_value(d: *JoshuaJson, s: *JoshuaSnapshot): i64 {
+    var v = _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "tick", bayan_json_v_uint_new_a(d.tree, s.tick));
+    return _joshua_json_put(d, v, "entities", _joshua_entities_value(d, s.entities));
+}
+
+# The entities of a list, without its gaps.
+fn _joshua_entities_value(d: *JoshuaJson, list): i64 {
+    var v = bayan_json_v_arr_new_a(d.tree);
+    var n = 0;
+    for (var i = 0; i < vec_len(list) && v != 0; i += 1) {
+        if (vec_get(list, i) == 0) { continue; }
+        d.list = "entities";
+        d.at = n;
+        n = n + 1;
+        var one = _joshua_entity_value(d, vec_get(list, i));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, v, one) != 0) { return 0; }
+    }
+    d.list = 0;
+    return v;
+}
+
+# The entities of bayan's value of a world: `Ok` with a list, which whoever has it gives back.
+#must_use
+fn _joshua_world_read(d: *JoshuaJson, v): Result {
+    var all = _joshua_json_need_list(d, v, "entities")?;
+    var n = bayan_json_v_arr_len(all);
+    var list = vec_with_capacity_a(fl_allocator(), n);
+    if (list == 0) { return _joshua_world_no_memory(d.err); }
+    for (var i = 0; i < n; i += 1) {
+        d.list = "entities";
+        d.at = i;
+        var t, e = _joshua_entity_read(d, bayan_json_v_arr_get(all, i));
+        if (t == Err) {
+            _joshua_world_drop(list);
+            return Err(e);
+        }
+        vec_push_a(fl_allocator(), list, e);
+    }
+    d.list = 0;
+    return Ok(list);
+}
+
+# Reads a snapshot from bayan's value.
+#must_use
+fn _joshua_snapshot_read(d: *JoshuaJson, v): Result {
+    var tick = _joshua_json_need_whole(d, v, "tick")?;
+    return _joshua_snapshot_make(tick, _joshua_world_read(d, v)?, d.err);
+}

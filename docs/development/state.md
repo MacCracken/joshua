@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 1.2: **the foundation (M1) is done**
+**Last updated**: 2027-01-01, after phase 2.1: **the world (M2) is done**
 
 ## Version
 
@@ -20,10 +20,11 @@
 | **0.5 Sweep for conflicts** | **done** 2027-01-01: C1 to C20 in the [register](conflicts.md). The maintainer has decided all that change what a game does |
 | **1.1** Errors, IDs, random numbers, logging, settings | **done** 2027-01-01 |
 | **1.2** JSON, on bayan | **done** 2027-01-01 |
-| **2.1** The world | next |
-| M3 to M10 | not started |
+| **2.1** The world | **done** 2027-01-01 |
+| **3.1** The tick loop | next |
+| The rest of M3, and M4 to M10 | not started |
 
-The [ledger](ledger.md) has 15 of 347 tests and 23 of 542 public items. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
+The [ledger](ledger.md) has 46 of 347 tests, 57 of 542 public items and 8 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
 
 | File in `src/` | What it is |
 |---|---|
@@ -33,19 +34,27 @@ The [ledger](ledger.md) has 15 of 347 tests and 23 of 542 public items. What is 
 | `json.cyr` | joshua's types as JSON, on bayan: each field is there, once, and of its kind ([0005](../adr/0005-bayan-reads-and-writes-json.md)) |
 | `rng.cyr` | `JoshuaRng`: PCG32, and what is made of its draws |
 | `ids.cyr` | `JoshuaEntityId` and `JoshuaNpcId` |
-| `log.cyr` | `JOSHUA_LOG`, only with `-D JOSHUA_LOGGING` |
+| `log.cyr` | `JOSHUA_LOG`, and what joshua tells, only with `-D JOSHUA_LOGGING` |
+| `reach.cyr` | who is within a radius, exactly: hisab's distance, and abaco at the edge |
+| `entity.cyr` | `JoshuaEntity`: its kind, place, tags and properties, and its JSON |
+| `world.cyr` | `JoshuaWorld` and `JoshuaSnapshot`: the order of spawning, searches, JSON |
 
-## Checks after phase 1.2
+## Checks after phase 2.1
 
-On cyrius 6.7.24:
+On cyrius 6.7.24, with hisab 3.6.2 and abaco 2.11.0:
 
 - `scripts/gates.sh` passes, and nothing is skipped.
-- Seven suites with 240 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to 247 calls of the oracle.
-- The oracle has 31 references, and the port answers 8 of them: 8,500 calls in the gate, none wrong.
-- A program in a project of its own uses `dist/joshua.cyr` on all three targets, and on x86_64 with logging.
-- Four fuzzers: ranges and settings of any f64, texts of any pieces, what `JOSHUA_LOG` can say, and generators and IDs as JSON that is nearly right.
-- `scripts/gates_faults.py` plants 45 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
-- CI passed on all three targets up to phase 1.1. Phases 0.5 and 1.1 are in one commit, `b234f4a`. `3ce8e41` has phase 1.2 with a JSON reader of joshua's own, which was taken out again.
+- Ten suites with 402 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
+- The oracle has 31 references, and the port answers 10 of them: 8,500 calls in the gate, none wrong. By hand 40,000 questions of who is within a radius, none wrong. About
+  12,000 of them are at the very edge or close to it, some at sizes down to 10⁻³⁰⁰ and up to 10²⁹⁰. Without abaco
+  291 of 3,000 such answers would be wrong.
+- A world is played against the simplest one there can be: 20,000 random moves in the gate, 60,000 by hand. Both stay the same, and all memory is given back, also when there is not enough of it.
+- An entity with 40,000 properties is loaded in 0.12 s. Before the review it took 37 s when their names came in falling order.
+- A program in a project of its own uses `dist/joshua.cyr` with hisab and abaco on all three targets, and on x86_64 with logging.
+- `scripts/gates_faults.py` plants 48 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
+- CI passed on all three targets up to `b7a5bfc`, which has all of phase 1.2. Phase 2.1 is not committed yet.
+
+Programs are built with their dead code until the pin reaches cyrius 6.8.1: 6.7.24 refuses to take it out of one with abaco (`[build] dce`).
 
 ## Speed
 
@@ -61,6 +70,19 @@ On cyrius 6.7.24:
 
 JSON, on bayan, measured while the machine was busy and all of the above took twice as long: a generator is saved in 2.5 µs and loaded in 3.5, and an ID is loaded in 2.5.
 
+The world against Rust 0.2.0, whose numbers are the last ones in `rust-old/bench-history.csv`, from the same machine. joshua's are the best of three runs while it was very busy (a load of 27 on 16 cores), so they are more on the high side:
+
+| Benchmark | joshua | Rust | |
+|---|---:|---:|---:|
+| `world_spawn_100` | 221 µs | 31 µs | × 7.1 |
+| `world_despawn_1000` | 636 µs | 139 µs | × 4.6 |
+| `world_query_radius_1000` | 22 µs | 4.4 µs | × 4.9 |
+| `world_query_radius_10000` | 169 µs | 38 µs | × 4.4 |
+| `world_query_radius_indexed_1000` | 48 µs | 7.8 µs | × 6.2 |
+| `world_query_radius_indexed_10000` | 39 µs | 6.5 µs | × 6.0 |
+| `world_rebuild_index_10000` | 7.1 ms | 3.2 ms | × 2.2 |
+| `world_snapshot_500` | 297 µs | 55 µs | × 5.4 |
+
 ## Waiting for others
 
-K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus. The maintainer says when they are repaired. None holds up M0 to M7. So are K8 in ganita, K9 and K12 in bayan, K10 in hisab, K11 in bhava and K13 in cyrius. K12 holds up saving scenes (4.2). **Random numbers will come from tyche** (D15): it waits for K14 in tyche and K15 in garjan, both filed. K6 and K8 need a conversation with them first.
+K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus. The maintainer says when they are repaired. None holds up M0 to M7. So are K8 in ganita, K9 and K12 in bayan, K10 in hisab, K11 in bhava and K13 and K16 in cyrius. K12 holds up saving scenes (4.2). **Random numbers will come from tyche** (D15): it waits for K14 in tyche and K15 in garjan, both filed. K6 and K8 need a conversation with them first.

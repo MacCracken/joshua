@@ -87,4 +87,90 @@ fn _joshua_log_word(p, n): i64 {
     return -1;
 }
 
+# ── events ────────────────────
+# An event is one line: where it comes from, what it says, and its values. Whoever has one to tell writes, between
+# `#ifdef JOSHUA_LOGGING` and `#endif`:
+#
+#     var e: JoshuaEvent;
+#     _joshua_event(&e, SK_DEBUG, "joshua::world", "an entity is gone");
+#     _joshua_event_id(&e, "id", id.high, id.low);
+#     _joshua_event_end(&e);
+#
+# The line is on the stack. sakshi escapes what would move a cursor, so a name can't begin a line of its own.
+
+# The bytes of a line, with its NUL.
+const _JOSHUA_EVENT_LINE = 512;
+
+# An event that is being put together. `on` is 0 when its level doesn't pass, and then nothing else is done.
+struct JoshuaEvent { level; on; text: JoshuaText; line: u8[_JOSHUA_EVENT_LINE]; }
+
+# The text of an event.
+#must_use
+fn _joshua_event_text(e: *JoshuaEvent): *JoshuaText {
+    var p = e;
+    return p + offsetof(JoshuaEvent, text);
+}
+
+# Begins an event of `level` from the module `target`.
+fn _joshua_event(e: *JoshuaEvent, level, target: cstring, message: cstring): i64 {
+    e.level = level;
+    e.on = level <= sakshi_get_level();
+    if (e.on == 0) { return 0; }
+    var p = e;
+    _joshua_text_begin(_joshua_event_text(e), p + offsetof(JoshuaEvent, line), _JOSHUA_EVENT_LINE);
+    _joshua_text_cstr(_joshua_event_text(e), target);
+    _joshua_text_cstr(_joshua_event_text(e), ": ");
+    return _joshua_text_cstr(_joshua_event_text(e), message);
+}
+
+# Adds ` name=`. Returns whether the event passes, and so whether the value is wanted.
+fn _joshua_event_name(e: *JoshuaEvent, name: cstring): i64 {
+    if (e.on == 0) { return 0; }
+    _joshua_text_cstr(_joshua_event_text(e), " ");
+    _joshua_text_cstr(_joshua_event_text(e), name);
+    _joshua_text_cstr(_joshua_event_text(e), "=");
+    return 1;
+}
+
+# Adds a whole number.
+fn _joshua_event_int(e: *JoshuaEvent, name: cstring, n): i64 {
+    if (_joshua_event_name(e, name) == 1) { _joshua_text_int(_joshua_event_text(e), n); }
+    return 0;
+}
+
+# Adds a text.
+fn _joshua_event_str(e: *JoshuaEvent, name: cstring, s: Str): i64 {
+    if (_joshua_event_name(e, name) == 1) { _joshua_text_bytes(_joshua_event_text(e), str_data(s), str_len(s)); }
+    return 0;
+}
+
+# Adds a C string.
+fn _joshua_event_cstr(e: *JoshuaEvent, name: cstring, s: cstring): i64 {
+    if (_joshua_event_name(e, name) == 1) { _joshua_text_cstr(_joshua_event_text(e), s); }
+    return 0;
+}
+
+# Adds an ID, by its two halves.
+fn _joshua_event_id(e: *JoshuaEvent, name: cstring, high, low): i64 {
+    var b: u8[JOSHUA_ID_TEXT];
+    if (_joshua_event_name(e, name) == 1) {
+        _joshua_text_cstr(_joshua_event_text(e), _joshua_uuid_text(high, low, &b));
+    }
+    return 0;
+}
+
+# Hands the line to sakshi.
+fn _joshua_event_end(e: *JoshuaEvent): i64 {
+    if (e.on == 0) { return 0; }
+    var t: *JoshuaText = _joshua_event_text(e);
+    match e.level {
+        SK_ERROR => { return sakshi_error(t.at, t.len); }
+        SK_WARN => { return sakshi_warn(t.at, t.len); }
+        SK_INFO => { return sakshi_info(t.at, t.len); }
+        SK_DEBUG => { return sakshi_debug(t.at, t.len); }
+        _ => { return sakshi_trace(t.at, t.len); }
+    }
+    return 0;
+}
+
 #endif

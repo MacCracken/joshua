@@ -1,0 +1,299 @@
+# entity.tcyr — entities: what they begin with, tags and properties, how far apart they are, and their JSON.
+
+# A new entity. No test goes on without one.
+fn made(name: Str, kind): *JoshuaEntity {
+    var err: JoshuaError;
+    var t, e = joshua_entity_new(name, kind, &err);
+    if (t == Err) { println(joshua_error_text(&err)); }
+    return joshua_entity_of(e);
+}
+
+# Puts it somewhere.
+fn at(e: *JoshuaEntity, x: f64, y: f64, z: f64): *JoshuaEntity {
+    hvec3d_set(joshua_entity_position(e), x, y, z);
+    return e;
+}
+
+# rust src/world.rs: entity_new_defaults
+fn test_new() {
+    test_group("new entities");
+    var e: *JoshuaEntity = made("test", JOSHUA_ENTITY_PROP);
+    assert_streq(str_data(e.name), "test", "its name");
+    assert_eq(e.kind, JOSHUA_ENTITY_PROP, "its kind");
+    assert(e.position.x == 0.0 && e.position.y == 0.0 && e.position.z == 0.0, "at the origin");
+    assert(e.rotation.x == 0.0 && e.rotation.y == 0.0 && e.rotation.z == 0.0, "not turned");
+    assert_eq(e.active, 1, "active");
+    assert(vec_len(e.tags) == 0 && joshua_entity_property_count(e) == 0, "without tags and properties");
+    var other: *JoshuaEntity = made("test", JOSHUA_ENTITY_PROP);
+    assert_eq(joshua_entity_id_same(joshua_entity_id(e), joshua_entity_id(other)), 0, "each has an ID of its own");
+    var err: JoshuaError;
+    var t, v = joshua_entity_rename(e, "chair", &err);
+    assert_streq(str_data(e.name), "chair", "another name");
+    t, v = joshua_entity_new("boss", JOSHUA_ENTITY_CUSTOM, &err);
+    assert_streq(joshua_error_text(&err), "invalid parameter: there is no such kind of entity",
+      "a kind without a name");
+    t, v = joshua_entity_new("a\xffb", JOSHUA_ENTITY_NPC, &err);
+    assert_streq(joshua_error_text(&err), "invalid parameter: a text has to be UTF-8", "a name that is no UTF-8");
+    joshua_entity_free(e);
+    joshua_entity_free(other);
+    joshua_entity_free(0);
+    return 0;
+}
+
+# rust src/world.rs: entity_position_vec, entity_distance
+fn test_places() {
+    test_group("places");
+    var a: *JoshuaEntity = at(made("a", JOSHUA_ENTITY_NPC), 1.0, 2.0, 3.0);
+    var p: *HVec3d = joshua_entity_position(a);
+    assert(p.x == 1.0 && p.y == 2.0 && p.z == 3.0, "where it is");
+    var to: HVec3d;
+    hvec3d_set(&to, 0.0, 0.0, 0.0);
+    joshua_entity_set_position(a, &to);
+    var b: *JoshuaEntity = at(made("b", JOSHUA_ENTITY_NPC), 3.0, 4.0, 0.0);
+    assert(joshua_entity_distance(a, b) == 5.0, "3, 4 and 5");
+    # C20: python3 scripts/oracle/refs.py world.distance 3e165 0 0 0 1e165 0
+    var three: f64 = 0x624A0C46B83800CB;                   # 3e165
+    var one: f64 = 0x62315D847AD00087;                     # 1e165
+    at(a, three, 0.0, 0.0);
+    at(b, 0.0, one, 0.0);
+    var far: f64 = joshua_entity_distance(a, b);
+    assert_eq(load64(&far), 0x624b74faf764fdd6, "a distance whose square is no f64 any more");
+    joshua_entity_free(a);
+    joshua_entity_free(b);
+    return 0;
+}
+
+# A text that bayan makes a value of, also when a name is there twice.
+fn json(text: Str): i64 {
+    var state: u8[64];
+    return bayan_json_v_parse_opts(&state, str_data(text), str_len(text), JSON_OPT_KEEP_DUPLICATES, 0);
+}
+
+# Arrays in arrays, `deep` levels of them.
+fn nested(deep) {
+    var v = bayan_json_v_arr_new();
+    for (var i = 1; i < deep; i += 1) {
+        var around = bayan_json_v_arr_new();
+        bayan_json_v_arr_push(around, v);
+        v = around;
+    }
+    return v;
+}
+
+# Many properties, whose names come in falling order, and values that are nested deep.
+fn test_many() {
+    test_group("many properties, and deep ones");
+    var err: JoshuaError;
+    var e: *JoshuaEntity = made("box", JOSHUA_ENTITY_PROP);
+    var t = 0;
+    var v = 0;
+    var copied = 0;
+    for (var i = 999; i >= 0; i = i - 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "k");
+        str_builder_add_int(sb, 1000 + i);
+        var room = vec_cap(e.properties);
+        t, v = joshua_entity_set(e, str_builder_build(sb), bayan_json_v_int_new(i), &err);
+        copied = copied + (vec_cap(e.properties) != room);
+    }
+    assert(copied < 12, "the list grows in few steps, not with each of them");
+    t, v = joshua_entity_to_json(e, default_alloc(), &err);
+    var text: Str = v;
+    t, v = joshua_entity_from_json(text, &err);
+    var back: *JoshuaEntity = joshua_entity_of(v);
+    assert(t == Ok && joshua_entity_property_count(back) == 1000, "a thousand are loaded");
+    assert_streq(str_data(joshua_entity_property_name(back, 999)), "k1999", "in the order of their names");
+    t, v = joshua_entity_set(e, "deep", nested(127), &err);
+    assert_eq(t, Ok, "127 levels are as many as can be loaded");
+    t, v = joshua_entity_set(e, "deep", nested(128), &err);
+    assert_streq(joshua_error_text(&err),
+      "invalid parameter: `properties` has a value that is nested too deep to be loaded again", "128 are too many");
+    t, v = joshua_entity_set(e, "deep", nested(200000), &err);
+    assert_eq(t, Err, "and 200,000 don't bring the program down");
+    joshua_entity_free(e);
+    joshua_entity_free(back);
+    return 0;
+}
+
+# Tags and properties.
+fn test_tags() {
+    test_group("tags and properties");
+    var err: JoshuaError;
+    var e: *JoshuaEntity = made("door", JOSHUA_ENTITY_PROP);
+    var t, v = joshua_entity_tag(e, "wood", &err);
+    t, v = joshua_entity_tag(e, "locked", &err);
+    t, v = joshua_entity_tag(e, "wood", &err);
+    assert(joshua_entity_has_tag(e, "wood") == 1 && joshua_entity_has_tag(e, "iron") == 0, "it has what it was given");
+    assert_eq(joshua_entity_untag(e, "wood"), 2, "a tag goes as often as it is there");
+    assert(joshua_entity_has_tag(e, "wood") == 0 && joshua_entity_has_tag(e, "locked") == 1, "and the others stay");
+    t, v = joshua_entity_set(e, "hinges", bayan_json_v_int_new(2), &err);
+    t, v = joshua_entity_set(e, "colour", bayan_json_v_str_new(str_from("r\"ed")), &err);
+    t, v = joshua_entity_set(e, "a", json("{\"z\": 1.50, \"b\": [true, {\"y\": 2, \"x\": null}], \"z\": 1}"), &err);
+    assert_eq(t, Ok, "any JSON is a property");
+    assert_eq(joshua_entity_property_count(e), 3, "three of them");
+    assert_streq(str_data(joshua_entity_property_name(e, 0)), "a", "in the order of their names");
+    assert_streq(str_data(joshua_entity_property_name(e, 2)), "hinges", "whenever they came");
+    assert_streq(str_data(joshua_entity_get(e, "a")), "{\"b\":[true,{\"x\":null,\"y\":2}],\"z\":1}",
+      "an object has its names in order, and the last one counts");
+    assert_streq(str_data(joshua_entity_get(e, "colour")), "\"r\\\"ed\"", "a text is in quotes");
+    t, v = joshua_entity_set(e, "hinges", bayan_json_v_float_new(3.0), &err);
+    assert_streq(str_data(joshua_entity_get(e, "hinges")), "3.0", "a new value takes the place of the old one");
+    assert_eq(joshua_entity_property_count(e), 3, "and there are still three");
+    t, v = joshua_entity_set(e, "hinges", bayan_json_v_float_new(F64_NAN), &err);
+    assert(t == Err && v == JOSHUA_ERR_INVALID_PARAMETER, "a number that is none can't be saved");
+    assert_streq(joshua_error_text(&err),
+      "invalid parameter: `properties` has a number that is infinite or none, and can't be saved", "it says so");
+    assert_streq(str_data(joshua_entity_get(e, "hinges")), "3.0", "and the property stays");
+    t, v = joshua_entity_set(e, "hinges", json("{"), &err);
+    assert_streq(joshua_error_text(&err), "invalid parameter: a property needs a value", "what bayan couldn't read");
+    assert(joshua_entity_unset(e, "a") == 1 && joshua_entity_unset(e, "a") == 0, "one goes, once");
+    assert(joshua_entity_get(e, "a") == 0 && joshua_entity_property_count(e) == 2, "and it is gone");
+    joshua_entity_free(e);
+    return 0;
+}
+
+# Whether an entity comes back from its JSON as it was, which is when its JSON is the same again.
+fn comes_back(e: *JoshuaEntity, what: cstring): i64 {
+    var err: JoshuaError;
+    var t, v = joshua_entity_to_json(e, default_alloc(), &err);
+    if (t == Err) { return assert(0, joshua_error_text(&err)); }
+    var text: Str = v;
+    t, v = joshua_entity_from_json(text, &err);
+    if (t == Err) { return assert(0, joshua_error_text(&err)); }
+    var back: *JoshuaEntity = joshua_entity_of(v);
+    var u, again = joshua_entity_to_json(back, default_alloc(), &err);
+    joshua_entity_free(back);
+    return assert(u == Ok && str_eq(text, again) == 1, what);
+}
+
+# rust src/world.rs: entity_kind_serde_roundtrip
+fn test_kinds() {
+    test_group("kinds as JSON");
+    for (var kind = JOSHUA_ENTITY_NPC; kind < JOSHUA_ENTITY_CUSTOM; kind += 1) {
+        var e: *JoshuaEntity = made("e", kind);
+        comes_back(e, joshua_entity_kind_name(e));
+        joshua_entity_free(e);
+    }
+    var err: JoshuaError;
+    var t, v = joshua_entity_new_custom("e", "boss", &err);
+    var boss: *JoshuaEntity = joshua_entity_of(v);
+    comes_back(boss, "a kind of the game's own");
+    assert(joshua_entity_is(boss, JOSHUA_ENTITY_CUSTOM, "boss") == 1, "it is one");
+    assert(joshua_entity_is(boss, JOSHUA_ENTITY_CUSTOM, "pet") == 0, "and no other one");
+    joshua_entity_free(boss);
+    return 0;
+}
+
+# rust src/world.rs: entity_serde_roundtrip
+fn test_json() {
+    test_group("JSON");
+    var err: JoshuaError;
+    var text: Str = str_from("{\"id\":\"a1865103-f158-4212-974a-59cd15caa5f8\",\"name\":\"chair\","
+      + "\"kind\":{\"Custom\":\"seat\"},\"position\":[1.0,2.5,-3.0],\"rotation\":[0.0,0.1,0.0],\"active\":false,"
+      + "\"tags\":[\"furniture\"],\"properties\":{\"legs\":4,\"owner\":{\"name\":\"ä\"}}}");
+    var t, v = joshua_entity_from_json(text, &err);
+    if (t == Err) { return assert(0, joshua_error_text(&err)); }
+    var e: *JoshuaEntity = joshua_entity_of(v);
+    assert_streq(str_data(e.name), "chair", "its name");
+    assert(e.position.x == 1.0 && e.position.y == 2.5 && e.position.z == -3.0, "its place");
+    assert(e.rotation.y == 0.1 && e.active == 0, "its rotation, and that it isn't active");
+    assert_eq(joshua_entity_has_tag(e, "furniture"), 1, "its tag");
+    assert_streq(str_data(joshua_entity_get(e, "legs")), "4", "a property");
+    t, v = joshua_entity_to_json(e, default_alloc(), &err);
+    assert(t == Ok && str_eq(text, v) == 1, "it is written as in 0.2.0");
+    hvec3d_set(joshua_entity_position(e), 1.0, F64_INFINITY, 0.0);
+    t, v = joshua_entity_to_json(e, default_alloc(), &err);
+    assert_streq(joshua_error_text(&err),
+      "invalid parameter: `position` has a number that is infinite or none, and can't be saved", "C21");
+    joshua_entity_free(e);
+    return 0;
+}
+
+# Whether an entity with one field changed is refused with these words.
+fn refused(was: cstring, is: cstring, why: cstring): i64 {
+    var good = "{\"id\":\"a1865103-f158-4212-974a-59cd15caa5f8\",\"name\":\"e\",\"kind\":\"Npc\",\"position\":[1,2,3],"
+        + "\"rotation\":[0,0,0],\"active\":true,\"tags\":[\"t\"],\"properties\":{}}";
+    var at = strstr(good, was);
+    if (at < 0) { return assert(0, was); }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_new(good, at));
+    str_builder_add_cstr(sb, is);
+    str_builder_add_cstr(sb, good + at + strlen(was));
+    var err: JoshuaError;
+    var t, v = joshua_entity_from_json(str_builder_build(sb), &err);
+    assert(t == Err, "it is refused");
+    return assert_streq(joshua_error_text(&err) + strlen("invalid parameter: "), why, why);
+}
+
+# What is no entity.
+fn test_refused() {
+    test_group("what is no entity");
+    refused("\"name\":\"e\",", "", "`name` is missing");
+    refused("\"e\"", "7", "`name` has to be a text");
+    refused("\"Npc\"", "\"Wizard\"", "`kind` has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
+    refused("\"Npc\"", "{\"Npc\":1}", "`kind` has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
+    refused("\"Npc\"", "{\"Custom\":1}", "`kind` has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
+    refused("[1,2,3]", "[1,2]", "`position` has to be a list of 3 numbers");
+    refused("[1,2,3]", "[1,null,3]", "`position` has to be a list of 3 numbers");
+    refused("[0,0,0]", "[0,1e999,0]", "`rotation` has a number that is too large");
+    refused("true", "1", "`active` has to be true or false");
+    refused("[\"t\"]", "[7]", "`tags` has to be a list of texts");
+    refused("[\"t\"]", "{}", "`tags` has to be a list");
+    refused("{}", "[]", "`properties` has to be an object");
+    refused("a1865103-", "", "`id` has to be a UUID");
+    return 0;
+}
+
+# A copy is another entity with the same ID, and nothing of the two is shared.
+fn test_copy() {
+    test_group("copies");
+    var err: JoshuaError;
+    var live = fl_live_count();
+    var e: *JoshuaEntity = at(made("a", JOSHUA_ENTITY_NPC), 1.0, 2.0, 3.0);
+    var t, v = joshua_entity_tag(e, "x", &err);
+    t, v = joshua_entity_set(e, "k", bayan_json_v_int_new(1), &err);
+    t, v = joshua_entity_copy(e, &err);
+    var c: *JoshuaEntity = joshua_entity_of(v);
+    assert_eq(joshua_entity_id_same(joshua_entity_id(e), joshua_entity_id(c)), 1, "the same ID");
+    t, v = joshua_entity_rename(e, "b", &err);
+    joshua_entity_untag(e, "x");
+    t, v = joshua_entity_set(e, "k", bayan_json_v_int_new(2), &err);
+    assert(str_eq_cstr(c.name, "a") == 1 && joshua_entity_has_tag(c, "x") == 1, "the copy stays what it was");
+    assert_streq(str_data(joshua_entity_get(c, "k")), "1", "its properties as well");
+    joshua_entity_free(e);
+    joshua_entity_free(c);
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    # Each block is refused once.
+    for (var n = 0; n < 40; n += 1) {
+        fl_fail_after(n);
+        var u, one = joshua_entity_new_custom("name", "kind", &err);
+        if (u == Ok) { u, v = joshua_entity_tag(one, "tag", &err); }
+        if (u == Ok) { u, v = joshua_entity_set(one, "key", bayan_json_v_int_new(7), &err); }
+        var w, two = joshua_entity_new("other", JOSHUA_ENTITY_NPC, &err);
+        fl_fail_after(-1);
+        if (w == Ok) { joshua_entity_free(two); }
+        if (one > 4096) { joshua_entity_free(one); }
+        if (fl_live_count() != live) { return assert_eq(fl_live_count(), live, "nothing is lost when memory ends"); }
+    }
+    return assert_eq(fl_live_count(), live, "nothing is lost when memory ends");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    test_new();
+    test_places();
+    test_tags();
+    test_many();
+    test_kinds();
+    test_json();
+    test_refused();
+    test_copy();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

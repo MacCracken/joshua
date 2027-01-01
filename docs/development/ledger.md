@@ -8,7 +8,7 @@
 |---|---:|---:|---:|
 | 1.1, done | 11 of 11 | 20 of 20 |  |
 | 1.2, done | 4 of 4 | 3 of 3 |  |
-| 2.1 | 0 of 32 | 0 of 34 | 0 of 8 |
+| 2.1, done | 31 of 31 | 34 of 34 | 8 of 8 |
 | 3.1 | 0 of 37 | 0 of 54 | 0 of 2 |
 | 3.2 | 0 of 20 | 0 of 38 | 0 of 1 |
 | 4.1 | 0 of 30 | 0 of 42 | 0 of 2 |
@@ -16,7 +16,7 @@
 | 5.1 | 0 of 22 | 0 of 46 | 0 of 1 |
 | 6.1 | 0 of 12 | 0 of 11 |  |
 | 6.2 | 0 of 20 | 0 of 12 |  |
-| 6.3 | 0 of 14 | 0 of 25 |  |
+| 6.3 | 0 of 15 | 0 of 25 |  |
 | 7.1 | 0 of 24 | 0 of 33 | 0 of 1 |
 | 7.2 | 0 of 24 | 0 of 40 |  |
 | 8.1 | 0 of 19 | 0 of 40 | 0 of 1 |
@@ -26,7 +26,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 15 of 347 | 23 of 542 | 0 of 18 |
+| **All** | 46 of 347 | 57 of 542 | 8 of 18 |
 
 ## Not carried
 
@@ -287,31 +287,31 @@
 | `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 |  |
 | `src/world.rs` | `entity_id_display` | 1.1 | `tests/ids.tcyr:7` |
 | `src/world.rs` | `entity_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:84` |
-| `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 |  |
-| `src/world.rs` | `entity_new_defaults` | 2.1 |  |
-| `src/world.rs` | `entity_serde_roundtrip` | 2.1 |  |
-| `src/world.rs` | `entity_position_vec` | 2.1 |  |
-| `src/world.rs` | `entity_distance` | 2.1 |  |
-| `src/world.rs` | `world_spawn_and_get` | 2.1 |  |
-| `src/world.rs` | `world_despawn` | 2.1 |  |
-| `src/world.rs` | `world_query_radius` | 2.1 |  |
-| `src/world.rs` | `world_query_radius_indexed` | 2.1 |  |
-| `src/world.rs` | `world_spatial_index_invalidated_on_spawn` | 2.1 |  |
-| `src/world.rs` | `world_query_radius_indexed_with_inactive_entities` | 2.1 |  |
-| `src/world.rs` | `world_query_kind` | 2.1 |  |
-| `src/world.rs` | `world_query_tag` | 2.1 |  |
-| `src/world.rs` | `world_snapshot_restore` | 2.1 |  |
-| `src/world.rs` | `world_snapshot_serde_roundtrip` | 2.1 |  |
-| `src/world.rs` | `world_move_entity` | 2.1 |  |
-| `src/world.rs` | `world_move_missing_entity` | 2.1 |  |
-| `src/world.rs` | `world_serde_roundtrip` | 2.1 |  |
-| `src/world.rs` | `world_default` | 2.1 |  |
+| `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 | `tests/entity.tcyr:169` |
+| `src/world.rs` | `entity_new_defaults` | 2.1 | `tests/entity.tcyr:17` |
+| `src/world.rs` | `entity_serde_roundtrip` | 2.1 | `tests/entity.tcyr:187` |
+| `src/world.rs` | `entity_position_vec` | 2.1 | `tests/entity.tcyr:43` |
+| `src/world.rs` | `entity_distance` | 2.1 | `tests/entity.tcyr:43` |
+| `src/world.rs` | `world_spawn_and_get` | 2.1 | `tests/world.tcyr:87` |
+| `src/world.rs` | `world_despawn` | 2.1 | `tests/world.tcyr:87` |
+| `src/world.rs` | `world_query_radius` | 2.1 | `tests/world.tcyr:164` |
+| `src/world.rs` | `world_query_radius_indexed` | 2.1 | `tests/world.tcyr:164` |
+| `src/world.rs` | `world_spatial_index_invalidated_on_spawn` | 2.1 | `tests/world.tcyr:164` |
+| `src/world.rs` | `world_query_radius_indexed_with_inactive_entities` | 2.1 | `tests/world.tcyr:232` |
+| `src/world.rs` | `world_query_kind` | 2.1 | `tests/world.tcyr:232` |
+| `src/world.rs` | `world_query_tag` | 2.1 | `tests/world.tcyr:232` |
+| `src/world.rs` | `world_snapshot_restore` | 2.1 | `tests/world.tcyr:361` |
+| `src/world.rs` | `world_snapshot_serde_roundtrip` | 2.1 | `tests/world.tcyr:392` |
+| `src/world.rs` | `world_move_entity` | 2.1 | `tests/world.tcyr:313` |
+| `src/world.rs` | `world_move_missing_entity` | 2.1 | `tests/world.tcyr:314` |
+| `src/world.rs` | `world_serde_roundtrip` | 2.1 | `tests/world.tcyr:392` |
+| `src/world.rs` | `world_default` | 2.1 | `tests/world.tcyr:87` |
 | `src/world.rs` | `entity_ids_from_seed` | 1.1 | `tests/ids.tcyr:30` |
-| `src/world.rs` | `despawning_keeps_order_and_lookups` | 2.1 |  |
-| `src/world.rs` | `spawning_an_id_again_replaces_the_entity` | 2.1 |  |
-| `src/world.rs` | `indexed_query_equals_the_scan` | 2.1 |  |
-| `src/world.rs` | `indexed_query_with_extreme_values` | 2.1 |  |
-| `src/world.rs` | `moving_to_nan_is_an_error` | 2.1 |  |
+| `src/world.rs` | `despawning_keeps_order_and_lookups` | 2.1 | `tests/world.tcyr:105` |
+| `src/world.rs` | `spawning_an_id_again_replaces_the_entity` | 2.1 | `tests/world.tcyr:144` |
+| `src/world.rs` | `indexed_query_equals_the_scan` | 2.1 | `tests/world.tcyr:275` |
+| `src/world.rs` | `indexed_query_with_extreme_values` | 2.1 | `tests/world.tcyr:313` |
+| `src/world.rs` | `moving_to_nan_is_an_error` | 2.1 | `tests/world.tcyr:313` |
 | `src/world.rs` | `world_reads_the_format_of_0_1_0` | 2.1 | not carried |
 | `tests/creatures.rs` | `creature_eats_and_then_drinks_until_it_has_had_enough` | 6.2 |  |
 | `tests/creatures.rs` | `creature_searches_for_what_it_does_not_see` | 6.2 |  |
@@ -333,7 +333,7 @@
 | `tests/integration.rs` | `simulation_config_defaults` | 3.1 |  |
 | `tests/integration.rs` | `npc_id_roundtrip` | 1.2 | `tests/ids.tcyr:124` |
 | `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 |  |
-| `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 |  |
+| `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 | `tests/world.tcyr:165` |
 | `tests/integration.rs` | `replay_record_and_playback` | 3.2 |  |
 | `tests/integration.rs` | `scene_load_and_spawn` | 4.2 |  |
 | `tests/integration.rs` | `npc_perceive_and_tick` | 4.1 |  |
@@ -354,12 +354,12 @@
 | `tests/npcs.rs` | `walking_survives_saving` | 4.1 |  |
 | `tests/npcs.rs` | `speed_comes_from_the_scene` | 4.2 |  |
 | `tests/npcs.rs` | `npc_finds_the_way_around_a_wall` | 6.3 |  |
-| `tests/regressions.rs` | `world_order_is_spawn_order` | 2.1 |  |
-| `tests/regressions.rs` | `world_order_survives_saving` | 2.1 |  |
-| `tests/regressions.rs` | `indexed_query_sees_moves_through_get_mut` | 2.1 |  |
-| `tests/regressions.rs` | `indexed_query_is_exact_far_from_the_origin` | 2.1 |  |
-| `tests/regressions.rs` | `negative_radius_finds_nothing` | 2.1 |  |
-| `tests/regressions.rs` | `properties_are_saved_in_order` | 2.1 |  |
+| `tests/regressions.rs` | `world_order_is_spawn_order` | 2.1 | `tests/world.tcyr:106` |
+| `tests/regressions.rs` | `world_order_survives_saving` | 2.1 | `tests/world.tcyr:393` |
+| `tests/regressions.rs` | `indexed_query_sees_moves_through_get_mut` | 2.1 | `tests/world.tcyr:166` |
+| `tests/regressions.rs` | `indexed_query_is_exact_far_from_the_origin` | 2.1 | `tests/world.tcyr:167` |
+| `tests/regressions.rs` | `negative_radius_finds_nothing` | 2.1 | `tests/world.tcyr:166` |
+| `tests/regressions.rs` | `properties_are_saved_in_order` | 2.1 | `tests/world.tcyr:393` |
 | `tests/regressions.rs` | `loaded_simulation_continues_with_the_same_random_numbers` | 3.1 |  |
 | `tests/regressions.rs` | `invalid_config_is_rejected_when_loading` | 3.1 |  |
 | `tests/regressions.rs` | `zero_max_ticks_runs_no_tick` | 3.1 |  |
@@ -381,7 +381,7 @@
 | `tests/regressions.rs` | `any_drive_can_be_set` | 6.2 |  |
 | `tests/regressions.rs` | `positions_left_of_the_grid_are_outside` | 6.3 |  |
 | `tests/regressions.rs` | `path_ends_at_the_goal` | 6.3 |  |
-| `tests/regressions.rs` | `nan_is_not_a_position` | 2.1 |  |
+| `tests/regressions.rs` | `nan_is_not_a_position` | 6.3 |  |
 | `tests/regressions.rs` | `remapped_entities_leave_nothing_behind` | 7.2 |  |
 | `tests/regressions.rs` | `rotation_reaches_kiran` | 7.2 |  |
 | `tests/regressions.rs` | `unmoved_positions_keep_their_precision` | 7.2 |  |
@@ -903,58 +903,58 @@
 | `src/world.rs` | `EntityId::from_seed` | 1.1 | `ids.entity` | `src/ids.cyr:34` |
 | `src/world.rs` | `EntityId::default` | 1.1 |  | `src/ids.cyr:23` |
 | `src/world.rs` | `EntityId::display` | 1.1 |  | `src/ids.cyr:63` |
-| `src/world.rs` | `EntityKind` | 2.1 |  |  |
-| `src/world.rs` | `EntityKind::json` | 2.1 |  |  |
-| `src/world.rs` | `Entity` | 2.1 |  |  |
-| `src/world.rs` | `Entity::json` | 2.1 |  |  |
-| `src/world.rs` | `Entity::new` | 2.1 |  |  |
-| `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are |  |
-| `src/world.rs` | `Entity::set_position` | 2.1 |  |  |
-| `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` |  |
-| `src/world.rs` | `Entity::has_tag` | 2.1 |  |  |
-| `src/world.rs` | `WorldSnapshot` | 2.1 |  |  |
-| `src/world.rs` | `WorldSnapshot::json` | 2.1 |  |  |
-| `src/world.rs` | `World` | 2.1 |  |  |
-| `src/world.rs` | `World::default` | 2.1 |  |  |
-| `src/world.rs` | `World::new` | 2.1 |  |  |
-| `src/world.rs` | `World::reserve` | 2.1 |  |  |
-| `src/world.rs` | `World::spawn` | 2.1 |  |  |
-| `src/world.rs` | `World::despawn` | 2.1 |  |  |
-| `src/world.rs` | `World::get` | 2.1 |  |  |
-| `src/world.rs` | `World::get_mut` | 2.1 |  |  |
-| `src/world.rs` | `World::entity_count` | 2.1 |  |  |
-| `src/world.rs` | `World::entities` | 2.1 |  |  |
-| `src/world.rs` | `World::entities_mut` | 2.1 |  |  |
-| `src/world.rs` | `World::rebuild_spatial_index` | 2.1 |  |  |
-| `src/world.rs` | `World::invalidate_spatial_index` | 2.1 |  |  |
-| `src/world.rs` | `World::query_radius_indexed` | 2.1 | `world.within` |  |
-| `src/world.rs` | `World::query_radius` | 2.1 | `world.within` |  |
-| `src/world.rs` | `World::query_kind` | 2.1 |  |  |
-| `src/world.rs` | `World::query_tag` | 2.1 |  |  |
-| `src/world.rs` | `World::snapshot` | 2.1 |  |  |
-| `src/world.rs` | `World::restore` | 2.1 |  |  |
-| `src/world.rs` | `World::clear` | 2.1 |  |  |
-| `src/world.rs` | `World::move_entity` | 2.1 |  |  |
-| `src/world.rs` | `World::from_iter` | 2.1 |  |  |
-| `src/world.rs` | `World::json` | 2.1 |  |  |
+| `src/world.rs` | `EntityKind` | 2.1 |  | `src/entity.cyr:16` |
+| `src/world.rs` | `EntityKind::json` | 2.1 |  | `src/entity.cyr:368` |
+| `src/world.rs` | `Entity` | 2.1 |  | `src/entity.cyr:37` |
+| `src/world.rs` | `Entity::json` | 2.1 |  | `src/entity.cyr:368` |
+| `src/world.rs` | `Entity::new` | 2.1 |  | `src/entity.cyr:59` |
+| `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are | `src/entity.cyr:179` |
+| `src/world.rs` | `Entity::set_position` | 2.1 |  | `src/entity.cyr:194` |
+| `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` | `src/entity.cyr:201` |
+| `src/world.rs` | `Entity::has_tag` | 2.1 |  | `src/entity.cyr:256` |
+| `src/world.rs` | `WorldSnapshot` | 2.1 |  | `src/world.cyr:410` |
+| `src/world.rs` | `WorldSnapshot::json` | 2.1 |  | `src/world.cyr:575` |
+| `src/world.rs` | `World` | 2.1 |  | `src/world.cyr:27` |
+| `src/world.rs` | `World::default` | 2.1 |  | `src/world.cyr:36` |
+| `src/world.rs` | `World::new` | 2.1 |  | `src/world.cyr:36` |
+| `src/world.rs` | `World::reserve` | 2.1 |  | `src/world.cyr:100` |
+| `src/world.rs` | `World::spawn` | 2.1 |  | `src/world.cyr:111` |
+| `src/world.rs` | `World::despawn` | 2.1 |  | `src/world.cyr:141` |
+| `src/world.rs` | `World::get` | 2.1 |  | `src/world.cyr:175` |
+| `src/world.rs` | `World::get_mut` | 2.1 |  | `src/world.cyr:185` |
+| `src/world.rs` | `World::entity_count` | 2.1 |  | `src/world.cyr:193` |
+| `src/world.rs` | `World::entities` | 2.1 |  | `src/world.cyr:199` |
+| `src/world.rs` | `World::entities_mut` | 2.1 |  | `src/world.cyr:211` |
+| `src/world.rs` | `World::rebuild_spatial_index` | 2.1 |  | `src/world.cyr:252` |
+| `src/world.rs` | `World::invalidate_spatial_index` | 2.1 |  | `src/world.cyr:287` |
+| `src/world.rs` | `World::query_radius_indexed` | 2.1 | `world.within` | `src/world.cyr:339` |
+| `src/world.rs` | `World::query_radius` | 2.1 | `world.within` | `src/world.cyr:296` |
+| `src/world.rs` | `World::query_kind` | 2.1 |  | `src/world.cyr:374` |
+| `src/world.rs` | `World::query_tag` | 2.1 |  | `src/world.cyr:391` |
+| `src/world.rs` | `World::snapshot` | 2.1 |  | `src/world.cyr:419` |
+| `src/world.rs` | `World::restore` | 2.1 |  | `src/world.cyr:465` |
+| `src/world.rs` | `World::clear` | 2.1 |  | `src/world.cyr:238` |
+| `src/world.rs` | `World::move_entity` | 2.1 |  | `src/world.cyr:220` |
+| `src/world.rs` | `World::from_iter` | 2.1 |  | `src/world.cyr:475` |
+| `src/world.rs` | `World::json` | 2.1 |  | `src/world.cyr:550` |
 
 ## Benches
 
 | File | Name | Phase | Ported by |
 |---|---|---|---|
-| `benches/benchmarks.rs` | `world_spawn_100` | 2.1 |  |
-| `benches/benchmarks.rs` | `world_query_radius_1000` | 2.1 |  |
-| `benches/benchmarks.rs` | `world_query_radius_10000` | 2.1 |  |
-| `benches/benchmarks.rs` | `world_rebuild_index_10000` | 2.1 |  |
-| `benches/benchmarks.rs` | `world_query_radius_indexed_10000` | 2.1 |  |
-| `benches/benchmarks.rs` | `world_despawn_1000` | 2.1 |  |
-| `benches/benchmarks.rs` | `world_query_radius_indexed_1000` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_spawn_100` | 2.1 | `tests/world.bcyr:19` |
+| `benches/benchmarks.rs` | `world_query_radius_1000` | 2.1 | `tests/world.bcyr:24` |
+| `benches/benchmarks.rs` | `world_query_radius_10000` | 2.1 | `tests/world.bcyr:24` |
+| `benches/benchmarks.rs` | `world_rebuild_index_10000` | 2.1 | `tests/world.bcyr:41` |
+| `benches/benchmarks.rs` | `world_query_radius_indexed_10000` | 2.1 | `tests/world.bcyr:30` |
+| `benches/benchmarks.rs` | `world_despawn_1000` | 2.1 | `tests/world.bcyr:89` |
+| `benches/benchmarks.rs` | `world_query_radius_indexed_1000` | 2.1 | `tests/world.bcyr:30` |
 | `benches/benchmarks.rs` | `simulation_step` | 3.1 |  |
 | `benches/benchmarks.rs` | `simulation_100_ticks` | 3.1 |  |
 | `benches/benchmarks.rs` | `npc_tick` | 4.1 |  |
 | `benches/benchmarks.rs` | `tick_100_npcs` | 4.1 |  |
 | `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 |  |
-| `benches/benchmarks.rs` | `world_snapshot_500` | 2.1 |  |
+| `benches/benchmarks.rs` | `world_snapshot_500` | 2.1 | `tests/world.bcyr:46` |
 | `benches/benchmarks.rs` | `replay_record_100_frames` | 3.2 |  |
 | `benches/benchmarks.rs` | `scene_spawn_100` | 4.2 |  |
 | `benches/integrations.rs` | `physics_step_100_bodies` | 7.1 |  |

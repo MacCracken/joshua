@@ -1,0 +1,180 @@
+# world.fcyr — plays a world against the simplest one there can be: a list of IDs with their places, in which everything
+# is looked for from front to back. After each move both have the same entities in the same order. Saved worlds with a
+# few bytes changed are loaded, which either works or leaves everything as it was.
+
+const MOVES = 20000;
+const MOST = 120;
+
+var r = 0;
+var al = 0;                                                # for answers and texts
+var many = 0;                                              # the simple world: how many, and who and where
+var ids: i64[MOST];
+var xs: f64[MOST];
+var on: i64[MOST];
+var next = 0;
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# The ID that belongs to a number.
+fn id_of(out: *JoshuaEntityId, n): i64 { return joshua_entity_id_from_seed(out, 7, n); }
+
+# Comes into both worlds: somebody new, or again somebody who is there.
+fn come(w: *JoshuaWorld): i64 {
+    var at = many;
+    var n = next;
+    if (many == MOST || (many > 0 && below(8) == 0)) {
+        at = below(many);
+        n = ids[at];
+    } else {
+        next = next + 1;
+        many = many + 1;
+    }
+    var id: JoshuaEntityId;
+    id_of(&id, n);
+    var t, v = _joshua_entity_with(&id, "e", below(5), 0, 0);
+    if (t == Err) { return 0; }
+    var e: *JoshuaEntity = joshua_entity_of(v);
+    ids[at] = n;
+    xs[at] = f64_from(below(40)) / 10.0;
+    on[at] = below(5) != 0;
+    e.position.x = xs[at];
+    e.active = on[at];
+    t, v = joshua_world_spawn(w, e, 0);
+    return t == Ok;
+}
+
+# Leaves both.
+fn leave(w: *JoshuaWorld): i64 {
+    var at = below(many);
+    var id: JoshuaEntityId;
+    id_of(&id, ids[at]);
+    var e: *JoshuaEntity = joshua_world_despawn(w, &id);
+    if (e == 0) { return 0; }
+    joshua_entity_free(e);
+    many = many - 1;
+    for (var i = at; i < many; i += 1) {
+        ids[i] = ids[i + 1];
+        xs[i] = xs[i + 1];
+        on[i] = on[i + 1];
+    }
+    return 1;
+}
+
+# Moves somebody in both.
+fn move(w: *JoshuaWorld): i64 {
+    var at = below(many);
+    var id: JoshuaEntityId;
+    id_of(&id, ids[at]);
+    var p: HVec3d;
+    hvec3d_set(&p, f64_from(below(40)) / 10.0, 0.0, 0.0);
+    xs[at] = p.x;
+    var t, v = joshua_world_move(w, &id, &p, 0);
+    return t == Ok;
+}
+
+# Whether both have the same entities in the same order.
+fn same(w: *JoshuaWorld): i64 {
+    var at = 0;
+    for (var i = 0; i < many; i += 1) {
+        var id: JoshuaEntityId;
+        id_of(&id, ids[i]);
+        var e: *JoshuaEntity = joshua_world_next(w, &at);
+        if (e == 0 || joshua_entity_id_same(joshua_entity_id(e), &id) == 0 || e.position.x != xs[i]) { return 0; }
+        if (joshua_world_get(w, &id) != e) { return 0; }
+    }
+    return joshua_world_next(w, &at) == 0 && joshua_world_count(w) == many;
+}
+
+# Whether a search finds who is within so many tenths of 0, which the tenths themselves say.
+fn finds(w: *JoshuaWorld): i64 {
+    var tenths = below(40);
+    var o: HVec3d;
+    hvec3d_set(&o, 0.0, 0.0, 0.0);
+    if (below(3) == 0) {
+        var u, x = joshua_world_build_index(w, 0);
+        if (u == Err) { return 0; }
+    }
+    var t, found = joshua_world_query_radius_indexed(w, &o, f64_from(tenths) / 10.0, al, 0);
+    if (t == Err) { return 0; }
+    var k = 0;
+    for (var i = 0; i < many; i += 1) {
+        # xs is the f64 beside n tenths. One a hair above them is outside of a radius of n tenths, one below is within.
+        var exactly = f64_to(f64_round(xs[i] * 10.0));
+        var inside = exactly < tenths || (exactly == tenths && _joshua_edge(xs[i], tenths) == 1);
+        if (on[i] == 0 || inside == 0) { continue; }
+        var id: JoshuaEntityId;
+        id_of(&id, ids[i]);
+        if (k == vec_len(found) || joshua_entity_id_same(joshua_entity_id(vec_get(found, k)), &id) == 0) { return 0; }
+        k = k + 1;
+    }
+    return k == vec_len(found);
+}
+
+# Whether x is not above n tenths, in whole numbers: 10 · x against n, both times 2^52.
+fn _joshua_edge(x: f64, n): i64 {
+    if (x == 0.0) { return 1; }
+    var bits = load64(&x);
+    var m = (bits & 0xFFFFFFFFFFFFF) | 0x10000000000000;
+    var e = ((bits >> 52) & 0x7FF) - 1075;                 # x = m · 2^e, and e is from -56 to -51
+    var k = 0 - e;
+    return m * 10 <= n << k;
+}
+
+# Saves the world, changes some bytes, and loads it. What is loaded is saved as the same again.
+fn saved(w: *JoshuaWorld): i64 {
+    var t, v = joshua_world_to_json(w, al, 0);
+    if (t == Err) { return 0; }
+    var text: Str = v;
+    var n = str_len(text);
+    var p = alloc_via(al, n);                              # in a block of its own, so that a byte too far is seen
+    memcpy(p, str_data(text), n);
+    for (var i = 1 + below(2); i > 0; i = i - 1) { store8(p + below(n), below(256)); }
+    var err: JoshuaError;
+    var u, x = joshua_world_from_json(w, str_new_a(al, p, n), &err);
+    if (u == Err) { return same(w); }
+    t, v = joshua_world_to_json(w, al, 0);
+    if (t == Err) { return 0; }
+    var once: Str = v;
+    t, v = joshua_world_from_json(w, once, 0);
+    if (t == Err) { return 0; }
+    t, v = joshua_world_to_json(w, al, 0);
+    if (t == Err || str_eq(once, v) == 0) { return 0; }
+    t, v = joshua_world_from_json(w, text, 0);             # and back to what both had
+    return t == Ok && same(w);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    r = alloc(sizeof(JoshuaRng));
+    al = arena_allocator_growable(65536);
+    joshua_rng_init(r, 1983, 4);
+    var live = fl_live_count();
+    var t, v = joshua_world_new(0);
+    var w: *JoshuaWorld = joshua_world_of(v);
+    var wrong = 0;
+    for (var i = 0; i < MOVES && wrong < 5; i += 1) {
+        reset_via(al);
+        var what = below(100);
+        var right = 1;
+        if (many == 0 || what < 35) { right = come(w); } elif (what < 60) { right = leave(w); }
+        elif (what < 75) { right = move(w); }
+        elif (what < 98) { right = finds(w); } else { right = saved(w); }
+        if (right == 0 || (i % 16 == 0 && same(w) == 0)) {
+            wrong = wrong + 1;
+            fmt_int(what);
+            println(" goes wrong");
+        }
+    }
+    assert_eq(wrong, 0, "both worlds are the same after each move");
+    joshua_world_free(w);
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
