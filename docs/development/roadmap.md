@@ -35,6 +35,10 @@
 - [x] Scene editor — `SceneEditor`: commands that change a scene, exact undo and redo, saving
 - [x] P(-1) audit — Rust 1.100, current dependencies, byte-for-byte determinism, bug fixes with 35 regression tests (see CHANGELOG)
 
+## Cyrius port
+
+The [port plan](joshua-port-plan.md) was accepted on 2027-01-01. The port begins when the last Rust release is tagged. Video comes after v1, once drishti has reached its v1 and tarang is ported.
+
 ## Backlog
 
 ### Core Systems
