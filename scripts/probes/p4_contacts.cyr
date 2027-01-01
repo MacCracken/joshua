@@ -1,0 +1,114 @@
+# P4: when two bodies of impetus-3d begin to touch, does it say where, and in which direction? And which shapes do its
+# rays hit? Six shapes fall onto a floor whose top is at y = 0. The point has to be at the floor, below the body, and
+# the normal straight up or down. Then a ray goes down onto each, as it lies there.
+
+# Prints a text, a name and a number, and nothing after it.
+fn say(s: cstring): i64 { return print(s, strlen(s)); }
+# See say.
+fn say_f(what: cstring, x: f64): i64 {
+    var b: u8[64];
+    say(what);
+    return print(&b, fmt_float_serde_buf(x, &b));
+}
+
+# An address as what lies there.
+fn numbers(p): *f64 { return p; }
+# See numbers.
+fn event(p): *ImCollisionEvent { return p; }
+
+# The corners of a box of 1 x 0.6 x 0.8 as the points of a hull.
+fn corners(): i64 {
+    var p = alloc(8 * 24);
+    for (var i = 0; i < 8; i = i + 1) {
+        var x: f64 = 0.5;
+        var y: f64 = 0.3;
+        var z: f64 = 0.4;
+        if ((i & 1) == 0) { x = -0.5; }
+        if ((i & 2) == 0) { y = -0.3; }
+        if ((i & 4) == 0) { z = -0.4; }
+        var v: *f64 = numbers(p + 24 * i);
+        v[0] = x;
+        v[1] = y;
+        v[2] = z;
+    }
+    return p;
+}
+
+# Lets a shape fall, turned by `turn` about the x axis, and says what is known in the step in which the floor is
+# reached. Then it says how high it lies later on, and sends a ray down onto it.
+fn fall(what: cstring, shape: ImColliderShape, turn: f64): i64 {
+    var cfg: ImWorldConfig = ImWorldConfig_default();
+    cfg.timestep = 1.0 / 60.0;
+    var w: ImPhysicsWorld = ImPhysicsWorld_new(cfg);
+    var fd: ImBodyDesc = ImBodyDesc_default();
+    fd.body_type = IM_BODY_STATIC;
+    fd.position = ImVec3_new(0.0, -1.0, 0.0);
+    var floor = w.add_body(fd);
+    var ok1, fc = w.add_collider(floor, ImColliderDesc_new(ImColliderShape_box(40.0, 1.0, 40.0)));
+    var d: ImBodyDesc = ImBodyDesc_default();
+    d.position = ImVec3_new(0.3, 2.0, -0.2);
+    var h = w.add_body(d);
+    var ok2, c = w.add_collider(h, ImColliderDesc_new(shape));
+    var st: ImBodyState;
+    w.get_body_state(h, &st);
+    st.rotation = ImQuat_from_rotation_x(turn);
+    w.set_body_state(h, st);
+    say(what);
+    var begun = 0;
+    for (var i = 1; i <= 240; i = i + 1) {
+        w.step();
+        var ev, n = w.collision_events();
+        for (var k = 0; k < n; k = k + 1) {
+            var e: *ImCollisionEvent = event(ev + k * sizeof(ImCollisionEvent));
+            if (e.kind != IM_EVENT_STARTED || begun == 1) { continue; }
+            begun = 1;
+            say(": begins in step ");
+            fmt_int(i);
+            say(", contacts ");
+            fmt_int(w.backend.ct_contacts.len);
+            for (var m = 0; m < w.backend.ct_contacts.len; m = m + 1) {
+                var t: *ImContact3d = _im_b3_as_contact(w.backend.ct_contacts.at(m));
+                var side: f64 = 1.0;
+                if (t.collider_a != c) { side = -1.0; }
+                say_f("; from it to the floor ", side * t.normal.x);
+                say_f(" ", side * t.normal.y);
+                say_f(" ", side * t.normal.z);
+                say_f(", at ", t.point.x);
+                say_f(" ", t.point.y);
+                say_f(" ", t.point.z);
+            }
+        }
+    }
+    if (begun == 0) { say(": never touches"); }
+    println("");
+    w.get_body_state(h, &st);
+    var hit: ImRayHit;
+    say_f("    after 4 s at y ", st.position.y);
+    for (var i = 0; i < 960; i = i + 1) { w.step(); }
+    w.get_body_state(h, &st);
+    say_f(", after 20 s ", st.position.y);
+    var down: ImVec3 = ImVec3_new(0.0, -1.0, 0.0);
+    var above: ImVec3 = ImVec3_new(st.position.x, 5.0, st.position.z);
+    if (w.raycast(above, down, 20.0, &hit) == 0) { say("; the ray hits nothing"); }
+    elif (hit.collider == fc) { say("; the ray goes through it, to the floor"); }
+    else { say_f("; the ray hits it at y ", hit.point.y); }
+    println("");
+    w.free();
+    return 0;
+}
+
+# Runs the probe.
+fn main() {
+    alloc_init();
+    fall("ball", ImColliderShape_ball(0.5), 0.0);
+    fall("box", ImColliderShape_box(0.5, 0.3, 0.4), 0.0);
+    fall("box, turned", ImColliderShape_box(0.5, 0.3, 0.4), 0.5);
+    fall("capsule", ImColliderShape_capsule(0.6, 0.4), 0.0);
+    fall("capsule, turned", ImColliderShape_capsule(0.6, 0.4), 0.5);
+    fall("hull", ImColliderShape_convex_hull(corners(), 8), 0.0);
+    fall("hull, turned", ImColliderShape_convex_hull(corners(), 8), 0.5);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

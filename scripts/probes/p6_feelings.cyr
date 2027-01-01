@@ -1,0 +1,99 @@
+# P6: do feelings of bhava's fade by the time of the simulation alone? A run of ten minutes at 60 ticks a second,
+# twice in one program with a pause between the two, and on targets that start at other moments: every number has to
+# be the same. And how far from the exact value is a mood that fades in 18,000 small steps?
+
+# Prints a name and a number.
+fn told_f(what: cstring, x: f64): i64 {
+    var b: u8[64];
+    print(what, strlen(what));
+    print(&b, fmt_float_serde_buf(x, &b));
+    println("");
+    return 0;
+}
+
+# Where a state has its mood.
+fn mood_of(s: *Bhv64EmotionalState): *Bhv64MoodVector { return s + offsetof(Bhv64EmotionalState, mood); }
+
+# The time of a tick at 60 ticks a second, counted from 1970-01-01, as bhava wants it. In whole microseconds: bhava
+# cuts the time between two calls down to them, and what it cuts off in each tick would add up.
+fn time_of(out: *BhvTime, tick): i64 {
+    return bhv_time_new(out, tick / 60, (tick % 60) * 1000000 / 60 * 1000);
+}
+
+# Sets a state's clock to the beginning of the simulation: new states carry the moment at which they were made.
+fn from_zero(s: *Bhv64EmotionalState): i64 {
+    s.last_updated.secs = 0;
+    s.last_updated.nanos = 0;
+    return 0;
+}
+
+# Lives for ten minutes: something happens in every 700th tick, and somebody is met in every 1000th. Prints the state
+# and the relationships.
+fn live(): i64 {
+    var s: Bhv64EmotionalState;
+    bhv64_emotional_state_new(&s);
+    from_zero(&s);
+    var g: Bhv64RelationshipGraph;
+    bhv64_relationship_graph_new(&g);
+    var threat: Bhv64MoodTrigger;
+    bhv64_trigger_threatened(&threat);
+    var now: BhvTime;
+    for (var tick = 1; tick <= 36000; tick = tick + 1) {
+        time_of(&now, tick);
+        bhv64_emotional_state_apply_decay(&s, &now);
+        if (tick % 700 == 0) { bhv64_emotional_state_apply_trigger_at(&s, &threat, &now); }
+        if (tick % 1000 == 0) {
+            bhv64_mood_vector_nudge(mood_of(&s), BHV_EMOTION_JOY, 0.05);
+            bhv64_relationship_graph_record_interaction(&g, "guard", 5, "thief", 5, -0.05, -0.02);
+        }
+    }
+    var sb = str_builder_new();
+    bhv64_emotional_state_to_json(sb, &s);
+    str_builder_add_cstr(sb, "\n");
+    bhv64_relationship_graph_to_json(sb, &g);
+    str_builder_add_cstr(sb, "\n");
+    bhv_mood_state_display(sb, bhv64_emotional_state_classify(&s));
+    var t: Str = str_builder_build(sb);
+    print(str_data(t), str_len(t));
+    println("");
+    bhv64_emotional_state_drop(&s);
+    bhv64_relationship_graph_drop(&g);
+    return 0;
+}
+
+# Runs the probe.
+fn main() {
+    alloc_init();
+    live();
+    sleep_ms(1200);
+    live();
+
+    # A joy of 0.8 with the half-life of 300 s is 0.4 after them, exactly. Once in one step, and once in a step a
+    # tick.
+    var s: Bhv64EmotionalState;
+    var now: BhvTime;
+    bhv64_emotional_state_new(&s);
+    from_zero(&s);
+    bhv64_mood_vector_set(mood_of(&s), BHV_EMOTION_JOY, 0.8);
+    time_of(&now, 18000);
+    bhv64_emotional_state_apply_decay(&s, &now);
+    told_f("0.8 after its half-life, in one step: ", bhv64_mood_vector_get(mood_of(&s), BHV_EMOTION_JOY));
+    from_zero(&s);
+    bhv64_mood_vector_set(mood_of(&s), BHV_EMOTION_JOY, 0.8);
+    for (var tick = 1; tick <= 18000; tick = tick + 1) {
+        time_of(&now, tick);
+        bhv64_emotional_state_apply_decay(&s, &now);
+    }
+    told_f("and in 18,000 steps: ", bhv64_mood_vector_get(mood_of(&s), BHV_EMOTION_JOY));
+    from_zero(&s);
+    bhv64_mood_vector_set(mood_of(&s), BHV_EMOTION_JOY, 0.8);
+    for (var tick = 1; tick <= 18000; tick = tick + 1) {
+        bhv_time_new(&now, tick / 60, (tick % 60) * 1000000000 / 60);
+        bhv64_emotional_state_apply_decay(&s, &now);
+    }
+    told_f("and with the time in nanoseconds: ", bhv64_mood_vector_get(mood_of(&s), BHV_EMOTION_JOY));
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

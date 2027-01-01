@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **port** — `main` is being ported to Cyrius. The Rust code of 0.2.0 is frozen in `rust-old/`, and `src/` starts anew. Migration: whoever uses the Rust crate from git has to name the tag `0.2.0`.
 - **gates** — `scripts/gates.sh` is every check there is, and CI runs it on x86_64 Linux, aarch64 Linux and Windows. `scripts/gates_faults.py` plants faults to see whether they are caught.
 - **ci** — runs on versions of Ubuntu by their number, and no longer on `ubuntu-latest`, which changed under 0.2.0 and broke its tests.
+- **probes** — `scripts/probes/` and `scripts/port-fit.py` ask the libraries below what the port has to know, and [the report](docs/development/probes.md) has the answers.
 - **docs** — decision records, among them [what is different from Rust](docs/adr/0002-differences-from-rust.md) and [what belongs to joshua and what to kiran](docs/adr/0004-joshua-beside-kiran.md).
 
 ## [0.2.0] - 2027-01-01

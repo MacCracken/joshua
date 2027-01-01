@@ -97,7 +97,7 @@ uuid, serde, toml, tracing, chrono and tokio go away. What takes their place is 
 | Feature flags, and fields of `Npc` that exist only with one | Bundles (§4). The core calls feelings, creatures and the guard through handlers that they register, so that it needs none of them |
 | `EngineBridge`, `PhysicsBridge`, `kiran::System` | `dyn` traits; `kiran_scheduler_add` |
 | `Result<T, JoshuaError>` with 10 variants | `Result` with a joshua error code, and a text that names what is wrong |
-| serde derives on 86 types | `#derive(Serialize)`, which writes serde's tagged form for enums. **Its reader is lenient**: a missing field reads as 0. Recordings, saved simulations and network messages need a strict one, as kiran's network has |
+| serde derives on 86 types | a writer and a strict reader of our own, on bayan's tree. What the compiler generates can't write IDs and free JSON in serde's shape, and reads a missing action as a walk to (0, 0, 0) ([P5](probes.md#p5--json)) |
 | `toml` | bayan reads TOML and CYML. It doesn't write them, so `to_toml` is ours |
 | `Uuid::new_v4`, seeded UUIDs | ours: 16 bytes, their text, and the same seeded ones |
 | tokio, for scripts, models and the network | threads; the clients of hoosh, majra and kavach block |
@@ -106,13 +106,13 @@ uuid, serde, toml, tracing, chrono and tokio go away. What takes their place is 
 
 ### 2.2 How much fits in one program, on 6.7.24
 
-Measured on 2027-01-01 with a copy of kiran's `scripts/port-fit.py`: an empty program around the bundles and all that they call. cyrius 6.7.24
+Measured on 2027-01-01 with `scripts/port-fit.py`: an empty program around the bundles and all that they call. cyrius 6.7.24
 takes 25.2 MB (24 MiB) of source. **By D2 these are measurements and not rules. They are taken again when the pin moves.**
 
 | Bundles | Source | Result |
 |---|---|---|
-| each feature alone | 9.2 to 13.1 MB | compiles on x86_64 |
-| **all of joshua 1.0.0**: engine, physics, feelings, creatures, navigation, network, models, scripts, guard, audit | 19.4 MB | compiles, 7.8 MB |
+| each feature alone | 8.1 to 12.0 MB | compiles on x86_64 |
+| **all of joshua 1.0.0**: engine, physics, feelings, creatures, navigation, network, models, scripts, guard, audit | 18.8 MB | compiles |
 | engine, physics, feelings, creatures, navigation, with kiran's rendering and audio | 21.8 MB | compiles, 10.4 MB |
 | the same with network and models | 26.1 MB | refused for its size. Known, and to be repaired in cyrius |
 | all of joshua 1.0.0, with agnosai in the place of hoosh's client (D4) | 24.5 MB | compiles, 9.7 MB |
@@ -147,6 +147,7 @@ Computed on 2027-01-01 from the formulas in `src/`, in Python floats against exa
 | C8 | `sim_time` at 20 Hz, tick 3 | 0.15000000000000002 | 0.15 | Within 1 ulp, but not correctly rounded in a third of all ticks |
 | C9 | `ImpetusBridge::step` | adds a tolerance of 10⁻⁶ steps | none | Read, not run. With whole ticks per second the number of steps can be exact |
 | C10 | `sync_world`, which removes stale kiran entities | in the order of a hash map | in the world's order | Read, not run. That order differs from run to run, against "determinism is sacred" |
+| C11 | joy of 0.8 with a half-life of 300 s, after 300 s of ticks | 0.4000000000002755, in f64 | 0.4 | A sum of rounded steps. Found by [P6](probes.md#p6--feelings); decided in phase 6.1 |
 
 ---
 
@@ -191,7 +192,7 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
       the sibling ports. Every file is the same as before.
 - [x] **0.2 Scaffold** (2027-01-01). `cyrius.cyml`; the [gates](../../scripts/gates.sh) and CI for three targets, and a script that plants faults in them;
       `CLAUDE.md` for Cyrius; the decisions [0001](../adr/0001-port-to-cyrius.md) to [0004](../adr/0004-joshua-beside-kiran.md).
-- [ ] **0.3 Probes** (§6).
+- [x] **0.3 Probes** (2027-01-01), answered in [`probes.md`](probes.md). Three things change: joshua reads and writes JSON itself, `contact.rs` doesn't port, and scripts can be limited in steps, which phase 8.1 decides.
 - [ ] **0.4 Oracle and ledger.** MPFR and exact fractions, sharing no code with the port. Each of the 361 tests and of the public items gets a counterpart or a
       written reason.
 - [ ] **0.5 Sweep for conflicts.** All rows that change behaviour go to the maintainer together.
@@ -262,15 +263,17 @@ is ported.
 
 ## 6. Probes
 
-| # | Question | State |
+Asked and answered in phase 0.3. The [report](probes.md) has the numbers and what they change.
+
+| # | Question | Answer |
 |---|---|---|
-| P1 | Which bundles compile, alone and together, on three targets? | **answered** for 6.7.24 (§2.2) |
-| P2 | Does kavach run Lua, a shell and wasmtime? | **answered**: with 3.14.11's process backend `lua` and `sh` end with exit 126, "blocked command"; `wasmtime --version` runs. In a scratch copy without the list, Lua ran under landlock rules, and could neither read `/etc/passwd` nor write |
-| P3 | Which names do two libraries define that joshua uses together? | **answered**, by reading: none does harm. `CircuitState` (majra, t-ron) has other members in each, and `DER_TAG_INTEGER` and `DER_TAG_SEQUENCE` (sigil, libro) are the same tags. With `kavach-confine`, for Lua, `Severity` is added (libro), again with other members |
-| P4 | Does impetus-3d tell the point and normal of a contact that has just begun, so that our own search for it (126 lines) can go? Do its rays hit convex hulls now? | open |
-| P5 | Does `#derive(Serialize)` read and write `TickEvent`, `NpcAction` and `MemoryEntry`, with free JSON inside? | open |
-| P6 | Does bhava fade by the simulation's time alone, without a look at the clock? | open |
-| P7 | Can a script get its call on standard input instead of in an environment variable, and be limited in steps instead of milliseconds, as in kiran? It would then stop at the same place on every machine | input: **yes** for Lua on the process backend. Steps: open |
+| P1 | Which bundles compile, alone and together, on three targets? | All of 1.0.0 in one program (§2.2) |
+| P2 | Does kavach run Lua, a shell and wasmtime? | wasmtime, yes. Lua and a shell end with exit 126, "blocked command" (K1) |
+| P3 | Do names that two libraries define do harm? | No. There are five |
+| P4 | Does impetus-3d tell the point and normal of a contact that has just begun? Do its rays hit convex hulls? | Yes, but by no public call (K6). No |
+| P5 | Does `#derive(Serialize)` read and write joshua's types? | It writes those without IDs and free JSON. Its readers take a broken text for a good one |
+| P6 | Does bhava fade by the simulation's time alone? | Yes, in whole microseconds. Fading in every tick drifts (C11) |
+| P7 | Can a script get its call on standard input, and be limited in steps? | Yes, and it stops at the same place on every machine |
 
 ---
 
@@ -283,8 +286,10 @@ is ported.
 | K3 | agnosai, kavach | The full bundle of kavach, which agnosai needs, doesn't compile for Windows: `SYS_PRCTL` is undefined. [Filed](https://github.com/MacCracken/kavach/blob/main/docs/development/issues/2027-01-01-the-full-bundle-does-not-compile-for-windows.md) | nothing, as D4 went to hoosh's client |
 | K4 | cyrius | 24 MiB of source for a program. Known, and to be repaired (D2) | nothing in joshua; a game with graphics, sound, network and models together |
 | K5 | drishti, tarang | drishti 1.0.0, then the port of tarang | video, after v1 (D1) |
+| K6 | impetus | A public call for the contacts of a step. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-where-do-two-bodies-touch.md) | nothing: joshua reads the internal list, as kiran does |
+| K7 | impetus | A hull lies 32 mm deep in the floor, and a box of the same size 10. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-a-hull-lies-deeper-than-a-box.md) | nothing |
 
-K1 to K3 were filed in their repositories on 2027-01-01. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
+K1 to K3, K6 and K7 were filed in their repositories on 2027-01-01. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
 there, so neither needs an issue.
 
 ---

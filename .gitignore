@@ -7,6 +7,7 @@ coverage/
 # Cyrius port
 /rust-old/target/
 /rust-old/**/__pycache__/
+/scripts/**/__pycache__/
 /build/
 # the frozen tree's lock file stays tracked: its build is the parity oracle
 !/rust-old/Cargo.lock

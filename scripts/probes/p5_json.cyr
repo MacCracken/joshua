@@ -1,0 +1,121 @@
+# P5: can the JSON that the compiler generates hold joshua's types, in the shape that 0.2.0 writes (serde's)? The
+# shapes of NpcAction, MemoryEntry and TickEvent, with what is special about them: numbers from 2^63 on, IDs that are
+# texts, values that may be missing, and free JSON inside. Then, what the generated readers take.
+
+#derive(Serialize, serde_floats)
+struct Place { x: f64; y: f64; z: f64; }
+#derive(Serialize)
+struct Said { message: Str; }
+#derive(Serialize)
+struct Used { target: Str; }
+
+#derive(Serialize, names = "Move, Speak, Interact, Wait, Think")
+enum Action: union { AcMove(Place); AcSpeak(Said); AcInteract(Used); AcWait(); AcThink(); }
+
+#derive(Serialize)
+struct Acted { tick: u64; action: Action; }
+#derive(Serialize)
+struct Received { tick: u64; source: Str; content: Str; }
+#derive(Serialize, names = "Acted, Received")
+enum Memory: union { MeActed(Acted); MeReceived(Received); }
+
+#derive(Serialize)
+struct Random { state: u64; inc: u64; }
+
+#derive(Serialize)
+struct Id { high: u64; low: u64; }
+#derive(Serialize)
+struct Spawned { entity_id: Id; }
+
+#derive(Serialize)
+struct Custom { kind: Str; payload: Str; }
+
+# Prints a name and a text.
+fn told(what: cstring, text: Str): i64 {
+    print(what, strlen(what));
+    print(": ", 2);
+    print(str_data(text), str_len(text));
+    println("");
+    return 0;
+}
+
+# An address as what lies there.
+fn random(p): *Random { return p; }
+
+# What a generated writer has written.
+fn done(sb): Str { return str_builder_build(sb); }
+
+# Reads a text as a Memory, and prints what the writer makes of it, or that it was refused.
+fn reads(text: cstring): i64 {
+    print("reads ", 6);
+    print(text, strlen(text));
+    print(" as ", 4);
+    var p = Memory_from_json_str(text);
+    if (p == 0) { println("nothing: refused"); return 0; }
+    var sb = str_builder_new();
+    Memory_to_json(p, sb);
+    var s: Str = done(sb);
+    print(str_data(s), str_len(s));
+    println("");
+    return 0;
+}
+
+# Runs the probe.
+fn main() {
+    alloc_init();
+    var sb = str_builder_new();
+    var to: Place = Place { 2.0, -0.1, 1000000000000000000000.0 };
+    var go: Action = AcMove(to);
+    Action_to_json(&go, sb);
+    told("move", done(sb));
+    sb = str_builder_new();
+    var words: Said = Said { str_from("\"Halt!\" \\ ö\n") };
+    var say: Action = AcSpeak(words);
+    Action_to_json(&say, sb);
+    told("speak", done(sb));
+    sb = str_builder_new();
+    var wait: Action = AcWait();
+    Action_to_json(&wait, sb);
+    told("wait", done(sb));
+    sb = str_builder_new();
+    var did: Acted = Acted { 7, go };
+    var m: Memory = MeActed(did);
+    Memory_to_json(&m, sb);
+    told("memory", done(sb));
+
+    sb = str_builder_new();
+    var r: Random = Random { 0 - 1, 1 };
+    Random_to_json(&r, sb);
+    var text: Str = done(sb);
+    told("a state of 2^64 - 1", text);
+    var back: *Random = random(Random_from_json_str(str_cstr(text)));
+    if (back != 0 && back.state == 0 - 1) { println("    and it is read back"); }
+    else { println("    and it is NOT read back"); }
+
+    sb = str_builder_new();
+    var id: Id = Id { 0x0123456789ABCDEF, 0x8000000000000001 };
+    var s: Spawned = Spawned { id };
+    Spawned_to_json(&s, sb);
+    told("an id, which should be a text", done(sb));
+    sb = str_builder_new();
+    var c: Custom = Custom { str_from("door"), str_from("{\"open\":true}") };
+    Custom_to_json(&c, sb);
+    told("free JSON, which should be an object", done(sb));
+
+    reads("{\"Acted\":{\"tick\":7,\"action\":\"Wait\"}}");
+    reads("{\"Acted\":{\"tick\":7,\"action\":{\"Move\":{\"x\":1.5,\"y\":2,\"z\":-3}}}}");
+    reads("{\"Acted\":{\"tick\":7}}");
+    reads("{\"Acted\":{\"action\":\"Wait\"}}");
+    reads("{\"Acted\":{\"tick\":\"seven\",\"action\":\"Wait\"}}");
+    reads("{\"Acted\":{\"tick\":7.5,\"action\":\"Wait\"}}");
+    reads("{\"Acted\":{\"tick\":-7,\"action\":\"Wait\"}}");
+    reads("{\"Acted\":{\"tick\":7,\"action\":\"Dance\"}}");
+    reads("{\"Acted\":{\"tick\":7,\"action\":{\"Move\":{\"x\":1}}}}");
+    reads("{\"Received\":{\"tick\":7,\"source\":null,\"content\":5}}");
+    reads("{\"Acted\":{\"tick\":7,\"tick\":8,\"action\":\"Wait\"}}");
+    reads("{\"Acted\":{\"tick\":7,\"action\":\"Wait\"}} and more");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
