@@ -3,8 +3,8 @@
 > **ACCEPTED, 2027-01-01**: D1 and D2 (§0.2) are the maintainer's own, and they took D3 to D14 (§0.3) as proposed. The port
 > began the same day, with phase 0.1. Where it stands is in [`state.md`](state.md).
 >
-> It follows the house [port method](../../../agnosticos/docs/development/planning/port-method.md) and the plan of
-> [kiran](../../../kiran/docs/development/kiran-port-plan.md), which joshua sits on.
+> It follows the house port method (`docs/development/planning/port-method.md` in agnosticos) and the plan of
+> [kiran](https://github.com/MacCracken/kiran/blob/main/docs/development/kiran-port-plan.md), which joshua sits on.
 >
 > **Two references, each with its own job:**
 > - **Features** come from the last Rust release, read as text: functions, types, defaults, limits, check order, tests.
@@ -189,8 +189,8 @@ Rust benchmark, the ledger, the CHANGELOG, and a request to the maintainer to co
 
 - [x] **0.1 Freeze** (2027-01-01). The maintainer tagged 0.2.0 (`21e9d77`). `cyrius port` moved the Rust code to `rust-old/`; the two scripts went there by hand, as in
       the sibling ports. Every file is the same as before.
-- [ ] **0.2 Scaffold.** `cyrius.cyml`, CI for three targets, `state.md`, `CLAUDE.md` rewritten for Cyrius. ADRs: the port; its API divergences; the limit of
-      accuracy; joshua beside kiran (D7).
+- [x] **0.2 Scaffold** (2027-01-01). `cyrius.cyml`; the [gates](../../scripts/gates.sh) and CI for three targets, and a script that plants faults in them;
+      `CLAUDE.md` for Cyrius; the decisions [0001](../adr/0001-port-to-cyrius.md) to [0004](../adr/0004-joshua-beside-kiran.md).
 - [ ] **0.3 Probes** (§6).
 - [ ] **0.4 Oracle and ledger.** MPFR and exact fractions, sharing no code with the port. Each of the 361 tests and of the public items gets a counterpart or a
       written reason.
@@ -278,9 +278,9 @@ is ported.
 
 | # | Where | What | Holds up |
 |---|---|---|---|
-| K1 | kavach | A way for a program to allow interpreters by name, such as `lua`. Today only a sandbox with a root file system of its own is free of the list. [Filed](../../../kavach/docs/development/issues/2027-01-01-joshua-scripts-in-lua-are-refused-by-name.md) | 8.2 |
-| K2 | t-ron | 2.2.6 doesn't compile for Windows: `SIGHUP` is undefined. [Filed](../../../t-ron/docs/development/issues/2027-01-01-the-bundle-does-not-compile-for-windows.md) | the guard on Windows |
-| K3 | agnosai, kavach | The full bundle of kavach, which agnosai needs, doesn't compile for Windows: `SYS_PRCTL` is undefined. [Filed](../../../kavach/docs/development/issues/2027-01-01-the-full-bundle-does-not-compile-for-windows.md) | nothing, as D4 went to hoosh's client |
+| K1 | kavach | A way for a program to allow interpreters by name, such as `lua`. Today only a sandbox with a root file system of its own is free of the list. [Filed](https://github.com/MacCracken/kavach/blob/main/docs/development/issues/2027-01-01-joshua-scripts-in-lua-are-refused-by-name.md) | 8.2 |
+| K2 | t-ron | 2.2.6 doesn't compile for Windows: `SIGHUP` is undefined. [Filed](https://github.com/MacCracken/t-ron/blob/main/docs/development/issues/2027-01-01-the-bundle-does-not-compile-for-windows.md) | the guard on Windows |
+| K3 | agnosai, kavach | The full bundle of kavach, which agnosai needs, doesn't compile for Windows: `SYS_PRCTL` is undefined. [Filed](https://github.com/MacCracken/kavach/blob/main/docs/development/issues/2027-01-01-the-full-bundle-does-not-compile-for-windows.md) | nothing, as D4 went to hoosh's client |
 | K4 | cyrius | 24 MiB of source for a program. Known, and to be repaired (D2) | nothing in joshua; a game with graphics, sound, network and models together |
 | K5 | drishti, tarang | drishti 1.0.0, then the port of tarang | video, after v1 (D1) |
 

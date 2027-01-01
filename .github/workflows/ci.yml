@@ -1,5 +1,8 @@
 name: CI
 
+# The Cyrius port (docs/development/joshua-port-plan.md). No Rust is built or run here: rust-old/ is the frozen crate 0.2.0.
+# What is checked, and how, is in scripts/gates.sh. The jobs here only say where which part of it runs.
+
 on:
   push:
     branches: [main]
@@ -7,44 +10,103 @@ on:
     branches: [main]
   workflow_call:   # reusable: release.yml gates on this CI workflow
 
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run; a run on main always finishes.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-test:
-    name: Build & Test
-    runs-on: ubuntu-latest
+  gates:
+    name: ${{ matrix.name }}
+    # A version by its number, never ubuntu-latest: that changes under the project. When it became 26.04, the tests of the Rust
+    # crate failed with nothing changed in them.
+    runs-on: ${{ matrix.runner || 'ubuntu-26.04' }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # elf is in each job for a target: what the suites print there has to be what they print on x86_64.
+          - name: Linux x86_64 and hygiene
+            run: bash scripts/gates.sh hygiene elf bounds bench fuzz
+          - name: Linux aarch64 (qemu)
+            run: bash scripts/gates.sh elf aarch64
+            tools: qemu-user
+          - name: Windows x86_64 (wine)
+            run: bash scripts/gates.sh elf pe
+            tools: wine
+            runner: ubuntu-24.04                             # WineHQ packs it otherwise for 26.04
+          # Those for the other targets are planted by hand: scripts/gates_faults.py elf aarch64 pe
+          - name: Faults planted
+            run: python3 scripts/gates_faults.py hygiene elf bounds bench fuzz
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false                       # nothing here pushes, so nobody needs the token later
+
+      - name: Tools
+        # qemu-user runs the aarch64 programs, wine the Windows ones. The kernel hands .exe files to wine by a binfmt entry for
+        # the MZ magic. This is kiran's recipe.
+        if: matrix.tools
+        run: |
+          tools="${{ matrix.tools }}"
+          if [ "$tools" = wine ]; then
+              # WineHQ's key is held to this sum.
+              . /etc/os-release
+              curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/winehq.key" https://dl.winehq.org/wine-builds/winehq.key
+              echo "d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8  $RUNNER_TEMP/winehq.key" | sha256sum -c -
+              sudo install -D -m 644 "$RUNNER_TEMP/winehq.key" /etc/apt/keyrings/winehq-archive.key
+              printf 'Types: deb\nURIs: https://dl.winehq.org/wine-builds/ubuntu\nSuites: %s\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/winehq-archive.key\n' \
+                "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/winehq.sources >/dev/null
+              v="11.0.0.0~$VERSION_CODENAME-1"
+              tools="wine-stable-amd64=$v"
+          fi
+          sudo apt-get update -qq
+          # shellcheck disable=SC2086 # several packages
+          sudo apt-get install -y --no-install-recommends $tools >/dev/null
+          if [ "${{ matrix.tools }}" = wine ]; then
+              # The programs themselves are in the package that wants the half for 32 bits as well, which doesn't fit beside what
+              # is on these machines. So they are taken out of it.
+              (cd "$RUNNER_TEMP" && apt-get download "wine-stable=$v" && sudo dpkg -x wine-stable_*.deb /)
+              sudo ln -sf /opt/wine-stable/bin/wine /opt/wine-stable/bin/wineserver /usr/local/bin/
+              wine --version
+              mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+              [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/local/bin/wine:' | \
+                sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
+          fi
 
       - name: Install Cyrius toolchain
-        # The cyrius.cyml [package].cyrius pin is the single source of
-        # truth for the toolchain version — never hardcode it here. Read
-        # the pin and hand it to the canonical upstream installer, which
-        # fetches + lays out $HOME/.cyrius/{bin,lib}. Do NOT hand-roll
-        # curl+tar+cp — scripts/install.sh is the supported entry point
-        # (matches patra / sigil).
+        # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode it here.
+        # The installer is that of the version's own tag, which nobody changes any more. It is run once it is here whole: a shell
+        # that is fed by the download runs half of one that breaks off. What it fetches itself it fetches once, so it gets
+        # three tries.
         run: |
-          set -e
+          set -eo pipefail
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            "https://raw.githubusercontent.com/MacCracken/cyrius/$CYRIUS_VERSION/scripts/install.sh"
+          for try in 1 2 3; do CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh" && break; [ "$try" -lt 3 ] || exit 1; sleep 20; done
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
-      - name: Resolve dependencies
-        run: cyrius deps
-
-      - name: Build
+      - name: Dependencies, as locked
+        # lib/ is looked at before anything fills it again, or an edited file in it would never be seen.
         run: |
-          mkdir -p build
-          cyrius build src/main.cyr build/${{ github.event.repository.name }}
+          cyrius deps --verify
+          for try in 1 2 3; do cyrius deps --locked && exit 0; sleep $((10 * try)); done
+          exit 1
 
-      - name: Test
-        # v5.6.28: bare `cyrius test` picks up the [build].test entry
-        # AND auto-discovers tests/*.tcyr — avoids the previous
-        # `cyrius test src/test.cyr` form that hard-failed when the
-        # stub didn't exist (Issue 1) and also wouldn't ever exercise
-        # tests/${proj}.tcyr.
-        run: cyrius test
+      - name: Gates
+        run: |
+          set -o pipefail
+          ${{ matrix.run }} 2>&1 | tee "$RUNNER_TEMP/gates.log"
+
+      - name: What failed
+        # As an annotation, which is seen beside the job without signing in.
+        if: failure()
+        run: |
+          [ -s "$RUNNER_TEMP/gates.log" ] || exit 0
+          echo "::error title=gates::$(grep -A8 'FAILED\|GOT PAST\|REFUSED\|refused, but' "$RUNNER_TEMP/gates.log" | head -60 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"

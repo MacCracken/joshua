@@ -6,7 +6,9 @@ Joshua is NOT a game engine — that's [kiran](https://github.com/MacCracken/kir
 
 ## Status
 
-v0.2.0, pre-release. This is the last version in Rust. `main` is being [ported to Cyrius](docs/development/joshua-port-plan.md) and does not do anything yet: for a working joshua, use the tag `0.2.0`, which this page describes.
+**Being ported from Rust to Cyrius.** `main` has nothing to use yet: [state.md](docs/development/state.md) says how far it is, and the [plan](docs/development/joshua-port-plan.md) what comes when. The port will be 1.0.0.
+
+**To use joshua today, take the Rust crate 0.2.0** at the tag of that name. It is a pre-release, and the last version in Rust. This is what it has, and what 1.0.0 will have again, but for video, which comes after it:
 
 | Module | Feature | What it does |
 |---|---|---|
@@ -25,7 +27,7 @@ v0.2.0, pre-release. This is the last version in Rust. `main` is being [ported t
 | `logging` | `logging` | `tracing` output, set up with `JOSHUA_LOG` |
 | `editor` | — | Changes scenes, with undo and redo. The user interface is up to the application |
 
-## Use
+## Use 0.2.0
 
 Joshua needs Rust 1.100 or later. It is not on crates.io:
 
@@ -35,6 +37,15 @@ joshua = { git = "https://github.com/MacCracken/joshua", tag = "0.2.0" }
 ```
 
 `cargo doc --open --all-features` shows the documentation. It starts with an example, and with what an application has to do for its runs to be reproducible.
+
+## Work on the port
+
+```sh
+cyrius deps && cyrius build && cyrius test
+bash scripts/gates.sh                      # every check, on every target that this machine can run
+```
+
+See [getting started](docs/guides/getting-started.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Why things are as they are is in the [decision records](docs/adr/README.md).
 
 ## License
 

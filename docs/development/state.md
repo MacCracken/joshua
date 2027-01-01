@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 0.1
+**Last updated**: 2027-01-01, after phase 0.2
 
 ## Version
 
@@ -11,27 +11,25 @@
 
 ## The port
 
-| Milestone | State |
+| Phase | State |
 |---|---|
-| **M0 Preparation** | **0.1 done** 2027-01-01: the Rust code is in `rust-old/`, and a starter project for Cyrius in its place. Next: **0.2**, the scaffold |
+| **0.1 Freeze** | **done** 2027-01-01: the Rust code is in `rust-old/`, every file as it was |
+| **0.2 Scaffold** | **done** 2027-01-01: manifest, gates, CI for three targets, `CLAUDE.md`, decisions 0001 to 0004 |
+| **0.3 Probes** | next. P1, P2 and P3 are answered; P4 to P7 are open ([plan, §6](joshua-port-plan.md#6-probes)) |
+| 0.4 Oracle and ledger, 0.5 Sweep for conflicts | not started |
 | M1 to M10 | not started |
 
-What `src/` holds today is the starter program of `cyrius port`. It prints one line. Nothing of joshua is ported yet.
+Nothing of joshua itself is ported yet. `src/main.cyr` prints one line.
 
-## Checks of phase 0.1
+## Checks after phase 0.2
 
-- All 52 files that were moved have the same checksum as before. The 2 scripts and every tracked file are the same as in the tag.
-- The starter project builds on cyrius 6.7.24 and runs on x86_64 Linux, aarch64 (qemu) and Windows (wine). `cyrius test`, `bench`, `fuzz`, `fmt --check`, `lint` and `vet`
-  are clean.
-- The new CI workflow is the one that `cyrius port` writes: one job on x86_64. It has not run yet.
+On cyrius 6.7.24:
 
-## Not up to date yet
-
-These still describe the Rust project. They are part of phase 0.2:
-
-- `CLAUDE.md`: its checks are those of cargo, and it names two scripts that are in `rust-old/scripts/` now
-- `README.md`: its table of modules and features is that of 0.2.0
-- `docs/guides/getting-started.md`, and the first pages of `docs/adr/` and `docs/architecture/`: as `cyrius port` wrote them
+- `scripts/gates.sh` passes, but for two parts that have nothing to look at yet: benchmarks and fuzzers, which begin with M1.
+- One suite, `tests/scaffold.tcyr`, with 8 checks: products and shifts of 64 bits, and five of the functions that joshua computes with. It prints the
+  same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine).
+- `scripts/gates_faults.py` plants 21 faults. Each is refused, by the part that is there for it.
+- **The new CI has not run yet.** Its Windows part is kiran's recipe. What its jobs without qemu and wine do was tried here with both hidden.
 
 ## Waiting for others
 

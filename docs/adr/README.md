@@ -19,4 +19,9 @@ Decisions about joshua — what we chose, the context, and the consequences we a
 
 ## Index
 
-_No ADRs yet. Add the first as `0001-kebab-case-title.md`._
+| # | Decision |
+|---|---|
+| [0001](0001-port-to-cyrius.md) | Port to Cyrius as 1.0.0: Rust 0.2.0 says what, accuracy says how much |
+| [0002](0002-differences-from-rust.md) | What is different from Rust 0.2.0, a list that grows |
+| [0003](0003-one-error-limit.md) | One error limit for every function |
+| [0004](0004-joshua-beside-kiran.md) | joshua decides and remembers, kiran shows |

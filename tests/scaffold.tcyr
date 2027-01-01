@@ -1,0 +1,52 @@
+# scaffold.tcyr — that what the port stands on is there and right, on every target: whole numbers of 64 bits that
+# wrap, and ganita's correctly rounded functions. Each expected value comes from exact arithmetic, and none from a run
+# of the code.
+
+# The bits of an f64.
+fn bits(x: f64): i64 {
+    var b: i64[1];
+    var p: *f64 = &b;
+    p[0] = x;
+    return b[0];
+}
+
+# The random numbers and the seeded IDs of a run are made of these. Cyrius has no unsigned type, so a shift must not
+# copy the sign, and a product keeps its lower 64 bits.
+fn test_whole_numbers() {
+    test_group("whole numbers");
+    # 0x123456789ABCDEF0 * 6364136223846793005, modulo 2^64. The second one is the multiplier of PCG32.
+    assert_eq(0x123456789ABCDEF0 * 6364136223846793005, 0x8DDB1A43E77C4030, "a product wraps");
+    assert_eq((0 - 1) >> 59, 31, "a shift to the right fills with zeros");
+    assert_eq(0xFFFFFFFFFFFFFFFF + 1, 0, "a sum wraps");
+    return 0;
+}
+
+# joshua turns, walks and draws random numbers with these. Rust takes them from the platform, so its runs are the same
+# on one platform only. Here every target has to give the f64 nearest to the exact value.
+fn test_ganita() {
+    test_group("ganita");
+    var ln: f64 = ganita_f64_ln_cr(0.5);
+    assert_eq(bits(ln), 0xBFE62E42FEFA39EF, "ln 0.5 = -0.693147180559945309...");
+    var cos: f64 = ganita_f64_cos_cr(1.0);
+    assert_eq(bits(cos), 0x3FE14A280FB5068C, "cos 1 = 0.540302305868139717...");
+    var back: f64 = ganita_f64_atan2_cr(1.0, -2.0);
+    assert_eq(bits(back), 0x40056C6E7397F5AE, "atan2(1, -2) = 2.677945044588987122...");
+    var left: f64 = ganita_f64_atan2_cr(-3.0, -4.0);
+    assert_eq(bits(left), 0xC003FC176B7A8560, "atan2(-3, -4) = -2.498091544796508851...");
+    var root: f64 = f64_sqrt(2.0);
+    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "the square root of 2 = 1.414213562373095048...");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_whole_numbers();
+    test_ganita();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
