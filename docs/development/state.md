@@ -63,4 +63,4 @@ JSON, on bayan, measured while the machine was busy and all of the above took tw
 
 ## Waiting for others
 
-K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus. The maintainer says when they are repaired. None holds up M0 to M7. K9 is filed in bayan. K6 and K8 need a conversation with the maintainer first.
+K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus. The maintainer says when they are repaired. None holds up M0 to M7. So are K8 in ganita, K9 and K12 in bayan, K10 in hisab, K11 in bhava and K13 in cyrius. K12 holds up saving scenes (4.2). K6, K8 and K10 need a conversation with the maintainer first.

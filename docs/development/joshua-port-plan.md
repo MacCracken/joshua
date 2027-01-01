@@ -98,7 +98,7 @@ uuid, serde, toml, tracing, chrono and tokio go away. What takes their place is 
 | `EngineBridge`, `PhysicsBridge`, `kiran::System` | `dyn` traits; `kiran_scheduler_add` |
 | `Result<T, JoshuaError>` with 10 variants | `Result` with a joshua error code, and a text that names what is wrong |
 | serde derives on 86 types | bayan reads and writes, and joshua checks the fields of its types ([0005](../adr/0005-bayan-reads-and-writes-json.md)). What the compiler generates can't write IDs and free JSON in serde's shape, and reads a missing action as a walk to (0, 0, 0) ([P5](probes.md#p5--json)) |
-| `toml` | bayan reads TOML and CYML. It doesn't write them, so `to_toml` is ours |
+| `toml` | bayan reads TOML and CYML. It doesn't write them yet (K12), and `to_toml` waits for that |
 | `Uuid::new_v4`, seeded UUIDs | ours: 16 bytes, their text, and the same seeded ones |
 | tokio, for scripts, models and the network | threads; the clients of hoosh, majra and kavach block |
 | chrono timestamps for bhava | bhava's own time, set from the simulation's |
@@ -277,12 +277,16 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K5 | drishti, tarang | drishti 1.0.0, then the port of tarang | video, after v1 (D1) |
 | K6 | impetus | A public call for the contacts of a step. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-where-do-two-bodies-touch.md) | nothing: joshua reads the internal list, as kiran does |
 | K7 | impetus | A hull lies 32 mm deep in the floor, and a box of the same size 10. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-a-hull-lies-deeper-than-a-box.md) | nothing |
-| K8 | ganita | Public names for its steps with two and three f64s. `src/rng.cyr` calls them by their private ones, `_gcr_two_prod`, `_gcr_ln_core` and three others, which a release may rename. The build would then fail. kiran has the same row (its L17). Not filed: ganita is part of the stdlib | nothing |
+| K8 | ganita | Public names for its steps with two and three f64s. `src/rng.cyr` calls five of them by their private names, which a release may rename. The build would then fail. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. Random ranges can use 1.6.0's public `ganita_sum64_add_times`, once the pin of cyrius has it | nothing |
 | K9 | bayan | The position of every value in the JSON tree, and not of numbers alone. Filed in bayan's `docs/development/issues/`, `2027-01-01-json-tree-keeps-a-position-for-numbers-only.md` | nothing: an error names the field, and no line |
+| K10 | hisab | PCG32 with a stream, in memory of the caller's. Filed: `2027-01-01-pcg32-has-one-stream.md`. joshua has the generator in `src/rng.cyr`, as 0.2.0 had | nothing |
+| K11 | bhava | `apply_decay` loses what is below a microsecond at every call. Filed: `2027-01-01-decay-loses-what-is-below-a-microsecond.md` | nothing: joshua hands it whole microseconds |
+| K12 | bayan | Calls that write TOML and CYML. Filed: `2027-01-01-toml-and-cyml-are-read-and-not-written.md` | **saving scenes, 4.2**: joshua writes none of its own |
+| K13 | cyrius | A strict form of the JSON readers that `#derive` generates. Filed: `2027-01-01-generated-json-readers-have-no-strict-form.md` | nothing: joshua checks the fields of its types on bayan's tree |
 
-**K6 and K8 need a conversation with the maintainer**: both go around a library ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
+**K6, K8 and K10 need a conversation with the maintainer**: in all three joshua goes around a library, or plans to ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
 
-K1 to K3, K6, K7 and K9 were filed in their repositories on 2027-01-01. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
+K1 to K3 and K6 to K13 were filed in their repositories' `docs/development/issues/` on 2027-01-01, after a look at the newest version of each. The maintainer says when they are repaired. K4 is planned in cyrius, and K5 is the order of work
 there, so neither needs an issue.
 
 ---
