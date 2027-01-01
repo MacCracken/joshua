@@ -1,0 +1,904 @@
+# scene.tcyr — scenes: what a TOML, a CYML and a JSON text mean, which mistakes are found, and what is there after
+# spawning one, in a world and in a simulation. That a run with a scene is the same each time is in determinism.tcyr.
+
+var err = 0;                                               # a JoshuaError
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# The bits of an f64.
+fn bits(x: f64): i64 { return load64(&x); }
+
+# A scene from TOML.
+fn toml(text: Str): *JoshuaSceneDefinition {
+    var t, s = joshua_scene_definition_from_toml(text, err);
+    return joshua_scene_definition_of(must(t, s));
+}
+
+# A scene from CYML.
+fn cyml(text: Str): *JoshuaSceneDefinition {
+    var t, s = joshua_scene_definition_from_cyml(text, err);
+    return joshua_scene_definition_of(must(t, s));
+}
+
+# A scene as JSON.
+fn json(s: *JoshuaSceneDefinition): Str {
+    var t, text = joshua_scene_definition_to_json(s, default_alloc(), err);
+    return must(t, text);
+}
+
+# A TOML text is refused with these words.
+fn bad_toml(text: Str, why: cstring): i64 {
+    var t, s = joshua_scene_definition_from_toml(text, err);
+    return refused(t, why);
+}
+
+# A scene with one entity that has this in its `npc` is refused.
+fn bad_npc(line: cstring, why: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name='s'\n[[entities]]\nname='a'\nkind='Npc'\n[[entities]]\nname='b'\nkind='Npc'\n");
+    str_builder_add_cstr(sb, "[entities.npc]\npersonality_prompt=''\n");
+    str_builder_add_cstr(sb, line);
+    return bad_toml(str_builder_build(sb), why);
+}
+
+# A CYML text is refused.
+fn bad_cyml(text: Str, why: cstring): i64 {
+    var t, s = joshua_scene_definition_from_cyml(text, err);
+    return refused(t, why);
+}
+
+# A JSON text is refused.
+fn bad_json(text: Str, why: cstring): i64 {
+    var t, s = joshua_scene_definition_from_json(text, err);
+    return refused(t, why);
+}
+
+# The template i of a scene.
+fn template(s: *JoshuaSceneDefinition, i): *JoshuaEntityTemplate {
+    return joshua_entity_template_of(vec_get(s.templates, i));
+}
+
+# The entity i of a scene.
+fn entity(s: *JoshuaSceneDefinition, i): *JoshuaSceneEntity { return joshua_scene_entity_of(vec_get(s.entities, i)); }
+
+# A world.
+fn world(): *JoshuaWorld {
+    var t, w = joshua_world_new(err);
+    return joshua_world_of(must(t, w));
+}
+
+# A simulation.
+fn simulation(): *JoshuaSimulation {
+    var t, s = joshua_simulation_new(0, err);
+    return joshua_simulation_of(must(t, s));
+}
+
+# An empty scene.
+fn empty(name: Str): *JoshuaSceneDefinition {
+    var t, s = joshua_scene_definition_new(name, err);
+    return joshua_scene_definition_of(must(t, s));
+}
+
+# An NPC for a scene.
+fn who(prompt: Str): *JoshuaSceneNpcConfig {
+    var t, c = joshua_scene_npc_config_new(prompt, err);
+    return joshua_scene_npc_config_of(must(t, c));
+}
+
+# Adds a template to a scene.
+fn add_template(s: *JoshuaSceneDefinition, name: Str, kind, npc: *JoshuaSceneNpcConfig): *JoshuaEntityTemplate {
+    var t, v = joshua_entity_template_new(name, kind, 0, err);
+    var one: *JoshuaEntityTemplate = joshua_entity_template_of(must(t, v));
+    joshua_entity_template_set_npc(one, npc);
+    t, v = joshua_scene_definition_add_template(s, one, err);
+    must(t, v);
+    return one;
+}
+
+# Adds an entity to a scene, with the template `like` or 0.
+fn add_entity(s: *JoshuaSceneDefinition, name: Str, kind, like: Str, npc: *JoshuaSceneNpcConfig): *JoshuaSceneEntity {
+    var t, v = joshua_scene_entity_new(name, kind, 0, err);
+    var one: *JoshuaSceneEntity = joshua_scene_entity_of(must(t, v));
+    t, v = joshua_scene_entity_set_template(one, like, err);
+    must(t, v);
+    joshua_scene_entity_set_npc(one, npc);
+    t, v = joshua_scene_definition_add_entity(s, one, err);
+    must(t, v);
+    return one;
+}
+
+# A tag or a property of an entity.
+fn mark(e: *JoshuaEntity, tag: Str): i64 {
+    var t, v = joshua_entity_tag(e, tag, err);
+    return must(t, v);
+}
+
+# A whole number as a property.
+fn number(e: *JoshuaEntity, name: Str, n): i64 {
+    var t, v = joshua_entity_set(e, name, bayan_json_v_int_new_a(default_alloc(), n), err);
+    return must(t, v);
+}
+
+# ── TOML ────────────────────
+
+# rust src/scene.rs: scene_definition_from_toml
+fn test_toml() {
+    test_group("a scene in TOML");
+    var s: *JoshuaSceneDefinition = toml(
+      "name = \"Test Scene\"\ndescription = \"A test\"\nseed = 42\n\n"
+      + "[[templates]]\nname = \"guard_template\"\nkind = \"Npc\"\ntags = [\"hostile\"]\n\n"
+      + "[templates.npc]\npersonality_prompt = \"You are a guard.\"\nperception_radius = 30.0\nmemory_capacity = 50\n\n"
+      + "[templates.npc.strategy]\nRandom = []\n\n"
+      + "[[entities]]\nname = \"chair\"\nkind = \"Prop\"\nposition = [1.0, 2.0, 3.0]\ntags = [\"furniture\"]\n\n"
+      + "[[entities]]\nname = \"guard1\"\nkind = \"Npc\"\nposition = [10, 0, 0]\nrotation = [0.0, 1.5, 0.0]\n"
+      + "active = false\ntemplate = \"guard_template\"\n");
+    assert(str_eq_cstr(s.name, "Test Scene") == 1 && str_eq_cstr(s.description, "A test") == 1, "its name");
+    assert(s.has_seed == 1 && s.seed == 42, "its seed");
+    assert(vec_len(s.templates) == 1 && vec_len(s.entities) == 2, "what is in it");
+    var like: *JoshuaEntityTemplate = template(s, 0);
+    assert(str_eq_cstr(like.entity.name, "guard_template") == 1 && like.entity.kind == JOSHUA_ENTITY_NPC, "a template");
+    assert_eq(joshua_entity_has_tag(like.entity, "hostile"), 1, "its tags");
+    assert(str_eq_cstr(like.npc.personality_prompt, "You are a guard.") == 1 && like.npc.perception_radius == 30.0
+      && like.npc.memory_capacity == 50, "its NPC");
+    assert(like.npc.speed == 3.0 && like.npc.strategy.kind == JOSHUA_REASONING_RANDOM, "and what was left out");
+    var chair: *JoshuaSceneEntity = entity(s, 0);
+    assert(chair.entity.position.x == 1.0 && chair.entity.position.y == 2.0 && chair.entity.position.z == 3.0,
+      "a place");
+    assert(chair.template == 0 && chair.npc == 0 && chair.entity.active == 1, "and nothing else");
+    var guard: *JoshuaSceneEntity = entity(s, 1);
+    assert(guard.entity.position.x == 10.0 && guard.entity.rotation.y == 1.5 && guard.entity.active == 0, "all said");
+    assert_eq(str_eq_cstr(guard.template, "guard_template"), 1, "with its template");
+    joshua_scene_definition_free(s);
+    s = toml("name = ''");
+    assert(s.has_seed == 0 && str_len(s.description) == 0 && vec_len(s.entities) == 0, "the smallest one");
+    joshua_scene_definition_free(s);
+    return 0;
+}
+
+# All that can be said, as JSON.
+fn test_toml_all() {
+    test_group("all that TOML can say");
+    var s: *JoshuaSceneDefinition = toml("name = 's'\n[[entities]]\nname = 'e'\nkind = { Custom = 'boss' }\n"
+      + "properties = { b = [1, 2.5, 'x'], a = { z = true, y = 1979-05-27 } }\n"
+      + "npc = { personality_prompt = 'p', speed = 7, strategy = { RuleBased = { rules = [\n"
+      + "  { condition = 'cold', action = { Move = { x = 1, y = 0.5, z = -2 } }, priority = 5 },\n"
+      + "  { condition = 'else', action = 'Think' } ] } } }\n");
+    assert_streq(str_cstr(json(s)),
+      "{\"name\":\"s\",\"description\":\"\",\"seed\":null,\"templates\":[],\"entities\":[{\"name\":\"e\","
+      + "\"kind\":{\"Custom\":\"boss\"},\"position\":[0.0,0.0,0.0],\"rotation\":[0.0,0.0,0.0],\"active\":true,"
+      + "\"tags\":[],\"properties\":{\"a\":{\"y\":\"1979-05-27\",\"z\":true},\"b\":[1,2.5,\"x\"]},"
+      + "\"npc\":{\"personality_prompt\":\"p\",\"perception_radius\":50.0,\"memory_capacity\":100,\"speed\":7.0,"
+      + "\"strategy\":{\"RuleBased\":{\"rules\":[{\"condition\":\"cold\",\"action\":{\"Move\":{\"x\":1.0,\"y\":0.5,"
+      + "\"z\":-2.0}},\"priority\":5},{\"condition\":\"else\",\"action\":\"Think\",\"priority\":0}]}}},"
+      + "\"template\":null}]}", "a date is its text, and a rule without a priority has 0");
+    joshua_scene_definition_free(s);
+    s = toml("name='s'\n[[entities]]\nname='e'\nkind='Npc'\n"
+      + "npc={personality_prompt='', perception_radius=inf, strategy='Random'}");
+    assert_eq(entity(s, 0).npc.perception_radius == F64_INFINITY, 1, "somebody can see everything");
+    var t, v = joshua_scene_definition_validate(s, err);
+    assert_eq(t, Ok, "which is fine");
+    t, v = joshua_scene_definition_to_json(s, default_alloc(), err);
+    refused(t, "invalid parameter: entities[0]: `perception_radius` has a number that is infinite or none, "
+      + "and can't be saved");
+    joshua_scene_definition_free(s);
+    return 0;
+}
+
+# rust src/scene.rs: scene_invalid_toml_errors
+fn test_toml_mistakes() {
+    test_group("mistakes in TOML");
+    bad_toml("this is not valid TOML {{{", "invalid parameter: line 1, column 6: expected '=' after a key");
+    bad_toml("name = 's'\nseed = 1\nseed = 2", "invalid parameter: line 3, column 1: duplicate key");
+    bad_toml("", "invalid parameter: `name` is missing");
+    bad_toml("name = 5", "invalid parameter: `name` has to be a text");
+    bad_toml("name = 1979-05-27", "invalid parameter: `name` has to be a text");
+    bad_toml("name = 's'\nseed = -1",
+      "invalid parameter: `seed` has to be a whole number from 0 to 18446744073709551615");
+    bad_toml("name = 's'\n[entities]\nname = 'e'", "invalid parameter: `entities` has to be a list");
+    bad_toml("name = 's'\nentities = ['e']", "invalid parameter: entities[0]: this has to be an object");
+    bad_toml("name='s'\n[[templates]]\nkind='Prop'", "invalid parameter: templates[0]: `name` is missing");
+    bad_toml("name='s'\n[[entities]]\nname='e'", "invalid parameter: entities[0]: `kind` is missing");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind='Chair'",
+      "invalid parameter: entities[0]: `kind` has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind={Custom=1979-05-27}",
+      "invalid parameter: entities[0]: `kind` has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind='Prop'\ntags=['a', 07:32:00]",
+      "invalid parameter: entities[0]: `tags` has to be a list of texts");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind='Prop'\nproperties=1",
+      "invalid parameter: entities[0]: `properties` has to be an object");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind='Prop'\ntemplate=1",
+      "invalid parameter: entities[0]: `template` has to be a text");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind='Prop'\nactive='no'",
+      "invalid parameter: entities[0]: `active` has to be true or false");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind='Npc'\nnpc={}",
+      "invalid parameter: entities[0]: `personality_prompt` is missing");
+    bad_toml("name='s'\n[[entities]]\nname='e'\nkind='Npc'\nnpc='guard'",
+      "invalid parameter: entities[0]: `npc` has to be an object");
+    bad_npc("strategy='Clever'",
+      "invalid parameter: entities[1]: `strategy` has to be Random, Scripted, RuleBased or AiDriven");
+    bad_npc("strategy={Random=[1]}",
+      "invalid parameter: entities[1]: `strategy` has to be Random, Scripted, RuleBased or AiDriven");
+    bad_npc("strategy={Scripted={actions=['Wait', 'Run']}}",
+      "invalid parameter: entities[1].actions[1]: this has to be Move, Speak, Interact, Wait or Think");
+    return bad_npc("strategy={RuleBased={rules=[{condition='c', action='Wait', priority=3000000000}]}}",
+      "invalid parameter: entities[1].rules[0]: `priority` has to be from -2147483648 to 2147483647");
+}
+
+# C32: a word that there isn't is a mistake, wherever it stands.
+fn test_words() {
+    test_group("words that nobody knows");
+    bad_toml("name='s'\nsede=1", "invalid parameter: there is no such word: sede");
+    bad_toml("name='s'\n[[entities]]\nname='a'\nkind='Prop'\n[[entities]]\nname='b'\nkind='Prop'\npostion=[5,0,0]",
+      "invalid parameter: entities[1]: there is no such word: postion");
+    bad_toml("name='s'\n[[templates]]\nname='t'\nkind='Prop'\nposition=[1.0,0.0,0.0]",
+      "invalid parameter: templates[0]: there is no such word: position");
+    bad_npc("sped=5.0", "invalid parameter: entities[1]: `npc`: there is no such word: sped");
+    bad_npc("'speed memory_capacity'=5", "invalid parameter: entities[1]: `npc`: there is no such word: "
+      + "speed memory_capacity");
+    bad_npc("''=5", "invalid parameter: entities[1]: `npc`: there is no such word: ");
+    bad_npc("strategy={Scripted={actions=[], loop=true}}",
+      "invalid parameter: entities[1]: `Scripted`: there is no such word: loop");
+    bad_npc("strategy={AiDriven={model='m', temperature=1}}",
+      "invalid parameter: entities[1]: `AiDriven`: there is no such word: temperature");
+    bad_npc("strategy={RuleBased={rules=[{condition='c', action='Wait', prioritty=5}]}}",
+      "invalid parameter: entities[1].rules[0]: there is no such word: prioritty");
+    bad_npc("strategy={Scripted={actions=[{Move={x=0,y=0,z=0,w=1}}]}}",
+      "invalid parameter: entities[1].actions[0]: `Move`: there is no such word: w");
+    bad_npc("strategy={Scripted={actions=[{Speak={message='',loud=true}}]}}",
+      "invalid parameter: entities[1].actions[0]: `Speak`: there is no such word: loud");
+    bad_npc("strategy={Scripted={actions=[{Interact={target='',how=''}}]}}",
+      "invalid parameter: entities[1].actions[0]: `Interact`: there is no such word: how");
+    # What is saved by a program is read as before.
+    var t, r = joshua_npc_rule_from_json("{\"condition\":\"c\",\"action\":\"Wait\",\"priority\":1,\"more\":1}", err);
+    joshua_npc_rule_free(joshua_npc_rule_of(must(t, r)));
+    t, r = joshua_npc_rule_from_json("{\"condition\":\"c\",\"action\":\"Wait\"}", err);
+    return refused(t, "invalid parameter: `priority` is missing");
+}
+
+# rust tests/regressions.rs: positions_that_are_not_finite_are_rejected
+# rust tests/npcs.rs: speed_comes_from_the_scene
+fn test_numbers() {
+    test_group("numbers that are none");
+    bad_toml("name = 's'\n[[entities]]\nname = 'e'\nkind = 'Prop'\nposition = [nan, 0.0, 0.0]",
+      "invalid parameter: entities[0]: `position` has to be finite");
+    bad_toml("name = 's'\n[[entities]]\nname = 'e'\nkind = 'Prop'\nrotation = [0.0, -inf, 0.0]",
+      "invalid parameter: entities[0]: `rotation` has to be finite");
+    bad_toml("name = 's'\n[[entities]]\nname = 'e'\nkind = 'Prop'\nposition = [0.0, 0.0]",
+      "invalid parameter: entities[0]: `position` has to be a list of 3 numbers");
+    bad_toml("name = 's'\n[[entities]]\nname = 'e'\nkind = 'Prop'\nproperties = { heat = inf }",
+      "invalid parameter: entities[0]: `properties` has a number that is infinite or none, and can't be saved");
+    bad_npc("speed=nan", "invalid parameter: entities[1]: `speed` has to be finite");
+    bad_npc("speed=inf", "invalid parameter: entities[1]: `speed` has to be finite");
+    bad_npc("perception_radius=nan", "invalid parameter: entities[1]: `perception_radius` has to be finite");
+    bad_npc("perception_radius=-inf", "invalid parameter: entities[1]: `perception_radius` has to be finite");
+    bad_npc("perception_radius='far'", "invalid parameter: entities[1]: `perception_radius` has to be a number");
+    bad_npc("memory_capacity=-5",
+      "invalid parameter: entities[1]: `memory_capacity` has to be a whole number from 0 to 18446744073709551615");
+    var sim: *JoshuaSimulation = simulation();
+    var s: *JoshuaSceneDefinition = toml(
+      "name = 's'\n[[entities]]\nname = 'e'\nkind = 'Npc'\n[entities.npc]\npersonality_prompt = ''\nspeed = 7.5");
+    var t, npcs = joshua_simulation_load_scene(sim, s, err);
+    must(t, npcs);
+    assert_eq(joshua_npc_of(vec_get(npcs, 0)).config.speed == 7.5, 1, "the speed comes from the scene");
+    joshua_npcs_free(npcs);
+    joshua_scene_definition_free(s);
+    s = toml("name = 's'\n[[entities]]\nname = 'e'\nkind = 'Npc'\nnpc = { personality_prompt = '', speed = -1.0 }");
+    t, npcs = joshua_simulation_load_scene(sim, s, err);
+    refused(t, "invalid parameter: scene 's': entity 'e' has a bad speed");
+    joshua_scene_definition_free(s);
+    joshua_simulation_free(sim);
+    return 0;
+}
+
+# C23: a property can have 120 levels, and a scene with such a one can be saved and loaded.
+fn test_deep() {
+    test_group("properties with many levels");
+    for (var deep = 120; deep <= 121; deep += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "name='s'\n[[templates]]\nname='t'\nkind='Prop'\nproperties={p=");
+        for (var i = 0; i < deep; i += 1) { str_builder_putc(sb, 91); }
+        for (var i = 0; i < deep; i += 1) { str_builder_putc(sb, 93); }
+        str_builder_add_cstr(sb, "}");
+        var t, v = joshua_scene_definition_from_toml(str_builder_build(sb), err);
+        if (deep == 121) {
+            return refused(t, "invalid parameter: templates[0]: `properties` has a value that is nested "
+              + "more than 120 levels deep");
+        }
+        var s: *JoshuaSceneDefinition = joshua_scene_definition_of(must(t, v));
+        t, v = joshua_scene_definition_from_json(json(s), err);
+        joshua_scene_definition_free(joshua_scene_definition_of(must(t, v)));
+        joshua_scene_definition_free(s);
+    }
+    return 0;
+}
+
+# ── CYML ────────────────────
+
+# The same scene as CYML and as TOML.
+fn test_cyml() {
+    test_group("a scene in CYML");
+    var s: *JoshuaSceneDefinition = cyml("name = 'Gate'\ndescription = 'At night'\nseed = 1983\n\n"
+      + "[[entries]]\nname = 'alice'\nkind = 'Npc'\ntemplate = 'guard'\nposition = [3.0, 0.0, 4.0]\n\n"
+      + "[[entries]]\nentry = 'template'\nname = 'guard'\nkind = 'Npc'\nnpc = { perception_radius = 30.0 }\n---\n\n"
+      + "You guard the gate. You are polite,\nand you let nobody in after sunset.\n\n"
+      + "[[entries]]\nentry = 'entity'\nname = 'crate'\nkind = 'Prop'\ntags = ['heavy']\n---\n  \n");
+    var same: *JoshuaSceneDefinition = toml("name = 'Gate'\ndescription = 'At night'\nseed = 1983\n\n"
+      + "[[templates]]\nname = 'guard'\nkind = 'Npc'\n[templates.npc]\nperception_radius = 30.0\n"
+      + "personality_prompt = \"You guard the gate. You are polite,\\nand you let nobody in after sunset.\"\n"
+      + "[[entities]]\nname = 'alice'\nkind = 'Npc'\ntemplate = 'guard'\nposition = [3.0, 0.0, 4.0]\n"
+      + "[[entities]]\nname = 'crate'\nkind = 'Prop'\ntags = ['heavy']\n");
+    assert_streq(str_cstr(json(s)), str_cstr(json(same)), "the text is the personality, and the order is free");
+    joshua_scene_definition_free(s);
+    joshua_scene_definition_free(same);
+    s = cyml("name = 's'\r\n[[entries]]\r\nname = 'e'\r\nkind = 'Npc'\r\n"
+      + "npc = {}\r\n---\r\nHello.\r\nWho\rare you?\r\n");
+    assert_eq(str_eq_cstr(entity(s, 0).npc.personality_prompt, "Hello.\nWho\rare you?"), 1,
+      "the line ends of Windows are those of everybody");
+    joshua_scene_definition_free(s);
+    s = cyml("name = 's'\nseed = 7\n---\n\n");
+    assert(vec_len(s.entities) == 0 && s.seed == 7, "a head alone");
+    joshua_scene_definition_free(s);
+    test_group("mistakes in CYML");
+    bad_cyml("", "invalid parameter: `name` is missing");
+    bad_cyml("[[entries]]\nname='e'\nkind='Prop'", "invalid parameter: `name` is missing");
+    bad_cyml("name='s'\n---\nA gate at night.", "invalid parameter: this has a text below the head, "
+      + "which belongs to no entry");
+    bad_cyml("name='s'\n[[entities]]\nname='e'\nkind='Prop'", "invalid parameter: there is no such word: entities");
+    bad_cyml("name='s'\n\n[[entries]]\nname='a'\nkind='Prop'\n---\n\n[[entries]]\nname='b'\nkind=Prop\n",
+      "invalid parameter: line 10, column 6: invalid value");
+    bad_cyml("name='s'\n[[entries]]\n[[entries]]\nname='e'\nkind='Prop'",
+      "invalid parameter: entries[0]: `name` is missing");
+    bad_cyml("name='s'\n[[entries]]\nentry='prefab'\nname='e'\nkind='Prop'",
+      "invalid parameter: entries[0]: `entry` has to be entity or template");
+    bad_cyml("name='s'\n[[entries]]\nentry='template'\nname='e'\nkind='Prop'\ntemplate='t'",
+      "invalid parameter: entries[0]: there is no such word: template");
+    bad_cyml("name='s'\n[[entries]]\nname='e'\nkind='Prop'\n---\nHeavy.",
+      "invalid parameter: entries[0]: this has a text, but no `npc` whose personality it could be");
+    bad_cyml("name='s'\n[[entries]]\nname='e'\nkind='Npc'\nnpc={personality_prompt='a'}\n---\nb",
+      "invalid parameter: entries[0]: this has a personality twice: in `personality_prompt` and as the text");
+    bad_cyml("name='s'\n[[entries]]\nname='e'\nkind='Npc'\nnpc={}",
+      "invalid parameter: entries[0]: `personality_prompt` is missing");
+    bad_cyml("name='s'\n[[entries]]\nname='e'\nkind='Npc'\nnpc={}\n---\n\xFF",
+      "invalid parameter: entries[0]: this has a text that is not UTF-8");
+    return bad_toml("name='s'\n[[entities]]\nentry='entity'\nname='e'\nkind='Prop'",
+      "invalid parameter: entities[0]: there is no such word: entry");
+}
+
+# The block that begins with this line in the guide, without its fences.
+fn block(guide: Str, fence: cstring): Str {
+    var from = strstr(str_cstr(guide), fence) + strlen(fence);
+    var to = from;
+    while (to + 3 < str_len(guide) && memeq(str_data(guide) + to, "```", 3) == 0) { to = to + 1; }
+    return str_sub(guide, from, to - from);
+}
+
+# docs/guides/scenes.md has one scene in both formats. It is found from the folder of the project, where the gates and
+# `cyrius test` run.
+fn test_guide() {
+    test_group("the scenes in the guide");
+    var room = alloc(65536);
+    var n = file_read_all("docs/guides/scenes.md", room, 65536);
+    assert(n > 1000, "the guide is there");
+    if (n <= 0) { return 0; }
+    var guide: Str = str_new(room, n);
+    var a: *JoshuaSceneDefinition = toml(block(guide, "```toml\n"));
+    var b: *JoshuaSceneDefinition = cyml(block(guide, "```cyml\n"));
+    assert_streq(str_cstr(json(a)), str_cstr(json(b)), "are the same one");
+    assert(vec_len(a.entities) == 2 && vec_len(a.templates) == 1, "with a guard, a crate and a template");
+    var t, v = joshua_scene_definition_validate(a, err);
+    assert_eq(t, Ok, "and without a mistake");
+    joshua_scene_definition_free(a);
+    joshua_scene_definition_free(b);
+    # Each line about a strategy is one.
+    var lines: Str = block(guide, "A strategy is one of these:\n\n```toml\n");
+    var from = 0;
+    var many = 0;
+    for (var i = 0; i < str_len(lines); i += 1) {
+        if (load8(str_data(lines) + i) != 10) { continue; }
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb,
+          "name='s'\n[[entities]]\nname='e'\nkind='Npc'\n[entities.npc]\npersonality_prompt=''\n");
+        str_builder_add(sb, str_sub(lines, from, i - from));
+        a = toml(str_builder_build(sb));
+        many = many * 10 + entity(a, 0).npc.strategy.kind;
+        joshua_scene_definition_free(a);
+        from = i + 1;
+    }
+    return assert_eq(many, 312, "a strategy of each kind");
+}
+
+# ── JSON ────────────────────
+
+# rust src/scene.rs: scene_definition_serde_roundtrip
+fn test_json() {
+    test_group("a scene as JSON");
+    var s: *JoshuaSceneDefinition = empty("test");
+    var t, v = joshua_scene_definition_describe(s, "a scene", err);
+    must(t, v);
+    joshua_scene_definition_set_seed(s, -1);
+    assert_streq(str_cstr(json(s)), "{\"name\":\"test\",\"description\":\"a scene\",\"seed\":18446744073709551615,"
+      + "\"templates\":[],\"entities\":[]}", "the shape of 0.2.0");
+    t, v = joshua_scene_definition_from_json(json(s), err);
+    var back: *JoshuaSceneDefinition = joshua_scene_definition_of(must(t, v));
+    assert(str_eq_cstr(back.name, "test") == 1 && back.seed == -1 && back.has_seed == 1, "and it is loaded");
+    joshua_scene_definition_free(back);
+    joshua_scene_definition_free(s);
+    bad_json("{\"name\":\"s\",\"more\":1}", "invalid parameter: there is no such word: more");
+    bad_json("{\"name\":\"s\",\"name\":\"t\"}", "invalid parameter: `name` is there twice");
+    bad_json("{\"name\":\"s\",\"seed\":null,\"seed\":null}", "invalid parameter: `seed` is there twice");
+    bad_json("[]", "invalid parameter: this has to be an object");
+    bad_json("{\"name\":\"s\",\"description\":null}", "invalid parameter: `description` has to be a text");
+    bad_json("{\"name\":\"s\",\"entities\":null}", "invalid parameter: `entities` has to be a list");
+    return bad_json("{\"name\":\"s\",\"entities\":[{\"name\":\"e\",\"kind\":\"Prop\",\"position\":[1e999,0,0]}]}",
+      "invalid parameter: line 1, column 63: number out of range");
+}
+
+# rust src/scene.rs: scene_entity_serde_roundtrip, entity_template_serde_roundtrip, scene_npc_config_serde_roundtrip
+fn test_json_parts() {
+    test_group("the parts of a scene as JSON");
+    var al = default_alloc();
+    var t, v = joshua_scene_entity_new("chair", JOSHUA_ENTITY_PROP, 0, err);
+    var e: *JoshuaSceneEntity = joshua_scene_entity_of(must(t, v));
+    hvec3d_set(joshua_entity_position(e.entity), 1.0, 2.0, 3.0);
+    mark(e.entity, "furniture");
+    t, v = joshua_scene_entity_to_json(e, al, err);
+    var text = "{\"name\":\"chair\",\"kind\":\"Prop\",\"position\":[1.0,2.0,3.0],\"rotation\":[0.0,0.0,0.0],"
+        + "\"active\":true,\"tags\":[\"furniture\"],\"properties\":{},\"npc\":null,\"template\":null}";
+    assert_streq(str_cstr(must(t, v)), text, "an entity");
+    joshua_scene_entity_free(e);
+    t, v = joshua_scene_entity_from_json(str_from(text), err);
+    e = joshua_scene_entity_of(must(t, v));
+    t, v = joshua_scene_entity_to_json(e, al, err);
+    assert_streq(str_cstr(must(t, v)), text, "and loaded");
+    joshua_scene_entity_free(e);
+    t, v = joshua_scene_entity_from_json("{\"name\":\"e\",\"kind\":\"Prop\",\"npc\":5}", err);
+    refused(t, "invalid parameter: `npc` has to be an object");
+    t, v = joshua_entity_template_new("guard", JOSHUA_ENTITY_CUSTOM, "giant", err);
+    var like: *JoshuaEntityTemplate = joshua_entity_template_of(must(t, v));
+    mark(like.entity, "hostile");
+    number(like.entity, "armor", 3);
+    joshua_entity_template_set_npc(like, who("You are a guard."));
+    like.npc.perception_radius = 30.0;
+    like.npc.memory_capacity = 50;
+    t, v = joshua_entity_template_to_json(like, al, err);
+    text = "{\"name\":\"guard\",\"kind\":{\"Custom\":\"giant\"},\"tags\":[\"hostile\"],\"properties\":{\"armor\":3},"
+        + "\"npc\":{\"personality_prompt\":\"You are a guard.\",\"perception_radius\":30.0,\"memory_capacity\":50,"
+        + "\"speed\":3.0,\"strategy\":\"Random\"}}";
+    assert_streq(str_cstr(must(t, v)), text, "a template");
+    joshua_entity_template_free(like);
+    t, v = joshua_entity_template_from_json(str_from(text), err);
+    like = joshua_entity_template_of(must(t, v));
+    t, v = joshua_entity_template_to_json(like, al, err);
+    assert_streq(str_cstr(must(t, v)), text, "and loaded");
+    t, v = joshua_scene_npc_config_to_json(like.npc, al, err);
+    var npc: Str = must(t, v);
+    joshua_entity_template_free(like);
+    t, v = joshua_scene_npc_config_from_json(npc, err);
+    var c: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(must(t, v));
+    t, v = joshua_scene_npc_config_to_json(c, al, err);
+    assert_eq(str_eq(npc, must(t, v)), 1, "and its NPC alone");
+    joshua_scene_npc_config_free(c);
+    t, v = joshua_entity_template_from_json("{\"name\":\"t\",\"kind\":\"Prop\",\"template\":null}", err);
+    refused(t, "invalid parameter: there is no such word: template");
+    t, v = joshua_scene_npc_config_from_json("7", err);
+    return refused(t, "invalid parameter: this has to be an object");
+}
+
+# ── mistakes in what a program builds ────────────────────
+
+# Whether a scene is refused with these words, by looking and by spawning. Gives it back.
+fn bad_scene(s: *JoshuaSceneDefinition, why: cstring): i64 {
+    var t, v = joshua_scene_definition_validate(s, err);
+    refused(t, why);
+    var w: *JoshuaWorld = world();
+    t, v = joshua_scene_definition_spawn_into(s, w, err);
+    refused(t, why);
+    assert_eq(joshua_world_count(w), 0, "and nobody is there");
+    joshua_world_free(w);
+    return joshua_scene_definition_free(s);
+}
+
+# rust src/scene.rs: validate_finds_mistakes, scene_spawn_missing_template_errors
+# rust tests/regressions.rs: bad_scene_spawns_nothing
+fn test_validate() {
+    test_group("mistakes in a scene");
+    var s: *JoshuaSceneDefinition = empty("s");
+    var t, v = joshua_scene_definition_validate(s, err);
+    assert_eq(t, Ok, "an empty one has none");
+    add_template(s, "t", JOSHUA_ENTITY_PROP, 0);
+    add_template(s, "t", JOSHUA_ENTITY_NPC, 0);
+    bad_scene(s, "invalid parameter: scene 's': there are two templates 't'");
+    s = empty("bad");
+    add_entity(s, "fine", JOSHUA_ENTITY_PROP, 0, 0);
+    add_entity(s, "broken", JOSHUA_ENTITY_PROP, "missing", 0);
+    bad_scene(s, "invalid parameter: scene 'bad': template 'missing' of entity 'broken' not found");
+    for (var i = 0; i < 2; i += 1) {
+        var radius: f64 = F64_NAN;
+        if (i == 1) { radius = -1.0; }
+        s = empty("s");
+        add_entity(s, "e", JOSHUA_ENTITY_NPC, 0, who(""));
+        entity(s, 0).npc.perception_radius = radius;
+        bad_scene(s, "invalid parameter: scene 's': entity 'e' has a bad perception radius");
+        s = empty("s");
+        add_template(s, "t", JOSHUA_ENTITY_NPC, who(""));
+        template(s, 0).npc.perception_radius = radius;
+        bad_scene(s, "invalid parameter: scene 's': template 't' has a bad perception radius");
+        s = empty("s");
+        add_entity(s, "e", JOSHUA_ENTITY_NPC, 0, who(""));
+        entity(s, 0).npc.speed = radius;
+        bad_scene(s, "invalid parameter: scene 's': entity 'e' has a bad speed");
+        s = empty("s");
+        add_entity(s, "e", JOSHUA_ENTITY_PROP, 0, 0);
+        if (i == 0) { hvec3d_set(joshua_entity_position(entity(s, 0).entity), 0.0, 0.0, radius); } else {
+            hvec3d_set(joshua_entity_rotation(entity(s, 0).entity), F64_INFINITY, 0.0, 0.0);
+        }
+        bad_scene(s, "invalid parameter: scene 's': position or rotation of entity 'e' is not finite");
+    }
+    s = empty("s");
+    add_entity(s, "e", JOSHUA_ENTITY_NPC, 0, who(""));
+    entity(s, 0).npc.memory_capacity = -1;
+    bad_scene(s, "invalid parameter: scene 's': entity 'e' has a bad memory capacity");
+    t, v = joshua_scene_entity_new("e", JOSHUA_ENTITY_CUSTOM, 0, err);
+    refused(t, "invalid parameter: there is no such kind of entity");
+    t, v = joshua_scene_entity_new("e", JOSHUA_ENTITY_PROP, "boss", err);
+    return refused(t, "invalid parameter: there is no such kind of entity");
+}
+
+# ── spawning ────────────────────
+
+# The spawned entity i, in its world.
+fn spawned(w: *JoshuaWorld, list, i): *JoshuaEntity {
+    var s: *JoshuaSceneSpawned = joshua_scene_spawned_of(vec_get(list, i));
+    var id: JoshuaEntityId;
+    id = s.entity_id;
+    return joshua_world_get(w, &id);
+}
+
+# rust src/scene.rs: scene_spawn_into_world
+# rust tests/integration.rs: scene_load_and_spawn
+fn test_spawn_into() {
+    test_group("a scene in a world");
+    var s: *JoshuaSceneDefinition = empty("test");
+    hvec3d_set(joshua_entity_position(add_entity(s, "prop1", JOSHUA_ENTITY_PROP, 0, 0).entity), 1.0, 0.0, 0.0);
+    add_entity(s, "npc1", JOSHUA_ENTITY_NPC, 0, who("Hello"));
+    var w: *JoshuaWorld = world();
+    var t, list = joshua_scene_definition_spawn_into(s, w, err);
+    must(t, list);
+    assert(vec_len(list) == 2 && joshua_world_count(w) == 2, "both are there");
+    var first: *JoshuaSceneSpawned = joshua_scene_spawned_of(vec_get(list, 0));
+    var second: *JoshuaSceneSpawned = joshua_scene_spawned_of(vec_get(list, 1));
+    assert(first.config == 0 && second.config != 0, "one of them is somebody");
+    assert(str_eq_cstr(second.config.name, "npc1") == 1
+      && str_eq_cstr(second.config.personality_prompt, "Hello") == 1, "with the name of the entity");
+    var t2, more = joshua_scene_definition_spawn_into(s, w, err);
+    must(t2, more);
+    assert_eq(joshua_world_count(w), 4, "a second time, with other IDs");
+    joshua_scene_spawned_free(more);
+    joshua_scene_spawned_free(list);
+    joshua_scene_definition_free(s);
+    joshua_world_free(w);
+    w = world();
+    s = toml("name = \"Integration Test\"\n\n[[entities]]\nname = \"chair\"\nkind = \"Prop\"\n"
+      + "position = [1.0, 0.0, 0.0]\n");
+    t, list = joshua_scene_definition_spawn_into(s, w, err);
+    assert(vec_len(must(t, list)) == 1 && joshua_world_count(w) == 1, "and one from TOML");
+    joshua_scene_spawned_free(list);
+    joshua_scene_definition_free(s);
+    joshua_world_free(w);
+    return 0;
+}
+
+# rust src/scene.rs: scene_spawn_with_template, properties_of_the_entity_win
+fn test_templates() {
+    test_group("templates");
+    var s: *JoshuaSceneDefinition = empty("s");
+    var like: *JoshuaEntityTemplate = add_template(s, "guard", JOSHUA_ENTITY_NPC, who("Guard duty."));
+    hvec3d_set(joshua_entity_position(like.entity), 9.0, 9.0, 9.0);
+    mark(like.entity, "hostile");
+    number(like.entity, "a", 1);
+    number(like.entity, "b", 1);
+    number(like.entity, "d", 1);
+    var e: *JoshuaSceneEntity = add_entity(s, "guard1", JOSHUA_ENTITY_PROP, "guard", 0);
+    hvec3d_set(joshua_entity_position(e.entity), 10.0, 0.0, 0.0);
+    hvec3d_set(joshua_entity_rotation(e.entity), 0.0, 1.0, 0.0);
+    e.entity.active = 0;
+    mark(e.entity, "patrol");
+    mark(e.entity, "hostile");
+    number(e.entity, "b", 2);
+    number(e.entity, "c", 2);
+    number(e.entity, "e", 2);
+    add_entity(s, "guard2", JOSHUA_ENTITY_NPC, "guard", 0);
+    var w: *JoshuaWorld = world();
+    var t, list = joshua_scene_definition_spawn_into(s, w, err);
+    must(t, list);
+    var one: *JoshuaEntity = spawned(w, list, 0);
+    assert(str_eq_cstr(one.name, "guard1") == 1 && one.kind == JOSHUA_ENTITY_NPC, "the kind is that of the template");
+    assert(one.position.x == 10.0 && one.position.y == 0.0 && one.rotation.y == 1.0 && one.active == 0,
+      "not its place");
+    var u, text = joshua_entity_to_json(one, default_alloc(), err);
+    assert(strstr(str_cstr(must(u, text)), "\"tags\":[\"hostile\",\"patrol\",\"hostile\"],"
+        + "\"properties\":{\"a\":1,\"b\":2,\"c\":2,\"d\":1,\"e\":2}}") > 0,
+      "its tags come last, and its properties win");
+    assert_eq(str_eq_cstr(joshua_scene_spawned_of(vec_get(list, 0)).config.personality_prompt, "Guard duty."), 1,
+      "and who it is comes from the template");
+    one = spawned(w, list, 1);
+    assert(joshua_entity_property_count(one) == 3 && vec_len(one.tags) == 1, "one that has nothing of its own");
+    assert(joshua_scene_definition_find_template(s, "guard") == like
+      && joshua_scene_definition_find_template(s, "Guard") == 0, "a template is found by its name");
+    joshua_scene_spawned_free(list);
+    joshua_scene_definition_free(s);
+    joshua_world_free(w);
+    return 0;
+}
+
+# rust src/scene.rs: spawn_npcs_keeps_the_strategy
+fn test_spawn_npcs() {
+    test_group("the NPCs of a scene");
+    var s: *JoshuaSceneDefinition = empty("s");
+    var t, v = joshua_reasoning_strategy_scripted(err);
+    var script: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(must(t, v));
+    t, v = joshua_npc_action_speak("Halt!", err);
+    t, v = joshua_reasoning_strategy_add_action(script, joshua_npc_action_of(must(t, v)), err);
+    must(t, v);
+    var like: *JoshuaEntityTemplate = add_template(s, "guard", JOSHUA_ENTITY_NPC, who("Guard."));
+    joshua_scene_npc_config_set_strategy(like.npc, script);
+    add_entity(s, "chair", JOSHUA_ENTITY_PROP, 0, 0);
+    add_entity(s, "from_template", JOSHUA_ENTITY_NPC, "guard", 0);
+    add_entity(s, "own", JOSHUA_ENTITY_NPC, "guard", who("Own."));
+    var w: *JoshuaWorld = world();
+    var npcs = 0;
+    t, npcs = joshua_scene_definition_spawn_npcs(s, w, err);
+    must(t, npcs);
+    joshua_scene_definition_free(s);                       # what was spawned has copies
+    assert(joshua_world_count(w) == 3 && vec_len(npcs) == 2, "two of three");
+    var a: *JoshuaNpc = joshua_npc_of(vec_get(npcs, 0));
+    var b: *JoshuaNpc = joshua_npc_of(vec_get(npcs, 1));
+    assert(a.strategy.kind == JOSHUA_REASONING_SCRIPTED && b.strategy.kind == JOSHUA_REASONING_RANDOM,
+      "as each decides");
+    assert_eq(str_eq_cstr(joshua_npc_action_of(vec_get(a.strategy.actions, 0)).text, "Halt!"), 1, "with its script");
+    assert_eq(str_eq_cstr(joshua_world_get(w, joshua_npc_entity_id(b)).name, "own"), 1, "and its entity");
+    assert_eq(str_eq_cstr(b.config.personality_prompt, "Own."), 1, "its own NPC wins");
+    joshua_npcs_free(npcs);
+    joshua_world_free(w);
+    return 0;
+}
+
+# A strategy of rules is copied with all that is in it.
+fn test_copy() {
+    test_group("a second strategy");
+    var t, v = joshua_reasoning_strategy_from_json("{\"RuleBased\":{\"rules\":["
+      + "{\"condition\":\"c\",\"action\":{\"Move\":{\"x\":1.0,\"y\":2.0,\"z\":3.0}},\"priority\":-5},"
+      + "{\"condition\":\"d\",\"action\":{\"Interact\":{\"target\":\"door\"}},\"priority\":7}]}}", err);
+    var a: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(must(t, v));
+    t, v = joshua_reasoning_strategy_copy(a, err);
+    var b: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(must(t, v));
+    t, v = joshua_reasoning_strategy_to_json(a, default_alloc(), err);
+    var one: Str = must(t, v);
+    joshua_reasoning_strategy_free(a);
+    t, v = joshua_reasoning_strategy_to_json(b, default_alloc(), err);
+    assert_eq(str_eq(one, must(t, v)), 1, "rules");
+    joshua_reasoning_strategy_free(b);
+    t, v = joshua_reasoning_strategy_ai_driven("claude", err);
+    a = joshua_reasoning_strategy_of(must(t, v));
+    t, v = joshua_reasoning_strategy_copy(a, err);
+    b = joshua_reasoning_strategy_of(must(t, v));
+    joshua_reasoning_strategy_free(a);
+    assert(b.kind == JOSHUA_REASONING_AI_DRIVEN && str_eq_cstr(b.model, "claude") == 1, "a model");
+    joshua_reasoning_strategy_free(b);
+    return 0;
+}
+
+# ── loading ────────────────────
+
+# rust src/simulation.rs: load_scene_takes_over_the_seed_only_before_the_start
+fn test_load_seed() {
+    test_group("the seed of a scene");
+    var s: *JoshuaSceneDefinition = empty("s");
+    joshua_scene_definition_set_seed(s, 99);
+    var sim: *JoshuaSimulation = simulation();
+    joshua_simulation_rand_u32(sim);
+    var t, npcs = joshua_simulation_load_scene(sim, s, err);
+    assert_eq(vec_len(must(t, npcs)), 0, "nobody is in it");
+    joshua_npcs_free(npcs);
+    assert_eq(joshua_simulation_seed(sim), 99, "it is the simulation's now");
+    var r: JoshuaRng;
+    joshua_rng_init(&r, 99, 0);
+    assert_eq(joshua_simulation_rand_u32(sim), joshua_rng_u32(&r), "and the random numbers begin anew");
+    var v = 0;
+    t, v = joshua_simulation_start(sim, err);
+    must(t, v);
+    t, npcs = joshua_simulation_load_scene(sim, s, err);
+    refused(t, "simulation error: cannot change the seed in state Running");
+    s.has_seed = 0;
+    t, npcs = joshua_simulation_load_scene(sim, s, err);
+    joshua_npcs_free(must(t, npcs));
+    assert_eq(joshua_simulation_seed(sim), 99, "a scene without one can come later");
+    joshua_scene_definition_free(s);
+    joshua_simulation_free(sim);
+    return 0;
+}
+
+# Who has which ID, and what the simulation notes.
+fn test_load() {
+    test_group("a scene in a simulation");
+    var s: *JoshuaSceneDefinition = toml("name='s'\nseed=7\n[[entities]]\nname='chair'\nkind='Prop'\n"
+      + "[[entities]]\nname='a'\nkind='Npc'\nnpc={personality_prompt='p', memory_capacity=5, perception_radius=8.5}");
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = 30;
+    c.time_scale = 0.5;
+    var t, v = joshua_simulation_new(&c, err);
+    var sim: *JoshuaSimulation = joshua_simulation_of(must(t, v));
+    var npcs = 0;
+    t, npcs = joshua_simulation_load_scene(sim, s, err);
+    must(t, npcs);
+    var n: *JoshuaNpc = joshua_npc_of(vec_get(npcs, 0));
+    assert(vec_len(npcs) == 1 && n.config.memory_capacity == 5 && n.config.perception_radius == 8.5, "who it is");
+    assert_eq(joshua_npc_memory_capacity(n.memory), 5, "and how much it remembers");
+    assert_eq(bits(n.tick_secs), 0x3F91111111111111, "a tick is 1/60 second long");
+    var chair: JoshuaEntityId;
+    var second: JoshuaEntityId;
+    var who_: JoshuaNpcId;
+    joshua_entity_id_from_seed(&chair, 7, 0);
+    joshua_entity_id_from_seed(&second, 7, 1);
+    joshua_npc_id_from_seed(&who_, 7, 2);
+    assert_eq(str_eq_cstr(joshua_world_get(sim.world, &chair).name, "chair"), 1, "the first ID of the seed");
+    assert_eq(joshua_entity_id_same(joshua_npc_entity_id(n), &second), 1, "the second");
+    assert_eq(joshua_npc_id_same(joshua_npc_id(n), &who_), 1, "and that of the NPC");
+    assert_eq(vec_len(sim.events), 2, "an event for each");
+    joshua_npcs_free(npcs);
+    # A second scene, without a seed, gets the IDs after those.
+    s.has_seed = 0;
+    t, npcs = joshua_simulation_load_scene(sim, s, err);
+    must(t, npcs);
+    joshua_entity_id_from_seed(&chair, 7, 2);
+    assert(joshua_world_count(sim.world) == 4 && joshua_world_get(sim.world, &chair) != 0, "IDs go on");
+    joshua_npcs_free(npcs);
+    joshua_scene_definition_free(s);
+    joshua_simulation_free(sim);
+    return 0;
+}
+
+# The example of 0.2.0: a guard walks to where they were sent.
+# rust src/lib.rs: doc 40
+fn test_gate() {
+    test_group("a guard at a gate");
+    var s: *JoshuaSceneDefinition = toml("name = \"Gate\"\nseed = 1983\n\n[[entities]]\nname = \"guard\"\n"
+      + "kind = \"Npc\"\nnpc = { personality_prompt = \"You guard the gate.\" }\n");
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.max_ticks = 60;
+    var t, v = joshua_simulation_new(&c, err);
+    var sim: *JoshuaSimulation = joshua_simulation_of(must(t, v));
+    var npcs = 0;
+    t, npcs = joshua_simulation_load_scene(sim, s, err);
+    must(t, npcs);
+    t, v = joshua_simulation_start(sim, err);
+    must(t, v);
+    var p: HVec3d;
+    hvec3d_set(&p, 2.0, 0.0, 0.0);
+    t, v = joshua_npc_action_move_to(&p, err);
+    joshua_npc_decide(joshua_npc_of(vec_get(npcs, 0)), joshua_npc_action_of(must(t, v)));
+    while (joshua_simulation_state(sim) == JOSHUA_SIMULATION_RUNNING) {
+        t, v = joshua_simulation_tick_npcs(sim, npcs, err);
+        must(t, v);
+        t, v = joshua_simulation_step(sim, err);
+        joshua_tick_result_free(joshua_tick_result_of(must(t, v)));
+    }
+    var guard: *JoshuaEntity = joshua_world_get(sim.world, joshua_npc_entity_id(joshua_npc_of(vec_get(npcs, 0))));
+    assert(guard.position.x == 2.0 && guard.position.y == 0.0 && guard.position.z == 0.0, "is where they were sent");
+    assert_eq(joshua_simulation_tick_count(sim), 60, "after 60 ticks");
+    joshua_npcs_free(npcs);
+    joshua_scene_definition_free(s);
+    joshua_simulation_free(sim);
+    return 0;
+}
+
+# ── without memory ────────────────────
+
+# A simulation as JSON, in memory that is given back with the arena.
+fn saved(sim: *JoshuaSimulation, al): Str {
+    var t, v = joshua_simulation_to_json(sim, al, err);
+    return must(t, v);
+}
+
+# With one allocation after the other refused, a scene is read, spawned or loaded as a whole or not at all.
+fn test_no_memory() {
+    test_group("without memory");
+    var text = "name='s'\ndescription='d'\nseed=7\n[[templates]]\nname='t'\nkind='Npc'\ntags=['a']\nproperties={x=1}\n"
+        + "[templates.npc]\npersonality_prompt='p'\nstrategy={Scripted={actions=['Wait', {Speak={message='m'}}]}}\n"
+        + "[[entities]]\nname='a'\nkind='Npc'\ntemplate='t'\ntags=['b']\nproperties={y=2}\n"
+        + "[[entities]]\nname='b'\nkind={Custom='c'}\n"
+        + "npc={personality_prompt='q', strategy={RuleBased={rules=[{condition='c', action='Wait'}]}}}\n";
+    var s: *JoshuaSceneDefinition = toml(str_from(text));
+    var sim: *JoshuaSimulation = simulation();
+    var w: *JoshuaWorld = world();
+    var al = arena_allocator_growable(65536);
+    var before: Str = str_clone_a(default_alloc(), saved(sim, al));
+    var failed = 0;
+    var whole = 1;
+    for (var n = 0; n < 400 && whole == 1; n += 1) {
+        reset_via(al);
+        var live = fl_live_count();
+        fl_fail_after(n);
+        var t, read = joshua_scene_definition_from_toml(str_from_a(al, text), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Ok) { joshua_scene_definition_free(joshua_scene_definition_of(read)); }
+        whole = fl_live_count() == live;
+        fl_fail_after(n);
+        var u, list = joshua_scene_definition_spawn_into(s, w, err);
+        fl_fail_after(-1);
+        failed = failed + (u == Err);
+        if (u == Ok) {
+            joshua_scene_spawned_free(list);
+            joshua_world_clear(w);
+        }
+        whole = whole == 1 && joshua_world_count(w) == 0;
+        fl_fail_after(n);
+        var x, npcs = joshua_simulation_load_scene(sim, s, err);
+        fl_fail_after(-1);
+        failed = failed + (x == Err);
+        if (x == Err) { whole = whole == 1 && str_eq(saved(sim, al), before) == 1; } else {
+            joshua_npcs_free(npcs);
+            joshua_simulation_free(sim);
+            sim = simulation();
+        }
+    }
+    assert(failed > 100, "much of it was refused");
+    assert_eq(whole, 1, "what fails has changed nothing, and nothing is lost");
+    arena_free(allocator_state(al));
+    joshua_scene_definition_free(s);
+    joshua_world_free(w);
+    joshua_simulation_free(sim);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var live = fl_live_count();
+    test_toml();
+    test_toml_all();
+    test_toml_mistakes();
+    test_words();
+    test_numbers();
+    test_deep();
+    test_cyml();
+    test_guide();
+    test_json();
+    test_json_parts();
+    test_validate();
+    test_spawn_into();
+    test_templates();
+    test_spawn_npcs();
+    test_copy();
+    test_load_seed();
+    test_load();
+    test_gate();
+    test_no_memory();
+    assert_eq(fl_live_count(), live, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -107,6 +107,18 @@ fn main(): i64 {
     if (guard.position.x != 1.0) { return 21; }
     joshua_npc_free(vec_get(npcs, 0));
     joshua_simulation_free(sim);
+    # A scene with an NPC that is in the simulation then.
+    t, v = joshua_simulation_new(0, &err);
+    sim = joshua_simulation_of(v);
+    t, v = joshua_scene_definition_from_cyml(
+      "name = 's'\nseed = 7\n[[entries]]\nname = 'Guard'\nkind = 'Npc'\nnpc = {}\n---\nYou guard the gate.\n", &err);
+    if (t == Err) { return 22; }
+    var scene: *JoshuaSceneDefinition = joshua_scene_definition_of(v);
+    t, v = joshua_simulation_load_scene(sim, scene, &err);
+    if (t == Err || vec_len(v) != 1 || joshua_world_count(joshua_simulation_world(sim)) != 1) { return 23; }
+    joshua_npcs_free(v);
+    joshua_scene_definition_free(scene);
+    joshua_simulation_free(sim);
     # Nothing of this takes memory.
     var used = alloc_used();
     for (var i = 0; i < 1000; i += 1) {

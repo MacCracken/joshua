@@ -12,7 +12,8 @@
 | 3.1, done | 37 of 37 | 54 of 54 | 2 of 2 |
 | 3.2, done | 20 of 20 | 38 of 38 | 1 of 1 |
 | 4.1, done | 30 of 30 | 42 of 42 | 2 of 2 |
-| 4.2 | 0 of 22 | 0 of 24 | 0 of 1 |
+| 4.2, done | 21 of 21 | 23 of 23 | 1 of 1 |
+| 4.3 | 0 of 1 | 0 of 1 |  |
 | 5.1 | 0 of 22 | 0 of 46 | 0 of 1 |
 | 6.1 | 0 of 12 | 0 of 11 |  |
 | 6.2 | 0 of 20 | 0 of 12 |  |
@@ -26,7 +27,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 133 of 347 | 191 of 542 | 13 of 18 |
+| **All** | 154 of 347 | 214 of 542 | 14 of 18 |
 
 ## Not carried
 
@@ -94,7 +95,7 @@
 | `src/engine.rs` | `own_tags_can_override_the_kind_of_a_prefab` | 7.2 |  |
 | `src/error.rs` | `error_display` | 1.1 | `tests/errors.tcyr:11` |
 | `src/error.rs` | `error_from_io` | 1.1 | `tests/errors.tcyr:49` |
-| `src/lib.rs` | `doc 40` | 4.2 |  |
+| `src/lib.rs` | `doc 40` | 4.2 | `tests/scene.tcyr:778` |
 | `src/logging.rs` | `second_init_does_not_panic` | 1.1 | `tests/logging/level.tcyr:53` |
 | `src/multiplayer.rs` | `session_id_serde_roundtrip` | 9.1 |  |
 | `src/multiplayer.rs` | `player_id_serde_roundtrip` | 9.1 |  |
@@ -215,19 +216,19 @@
 | `src/rng.rs` | `same_numbers_as_hisab` | 1.1 | `tests/rng.tcyr:25` |
 | `src/rng.rs` | `next_f32_stays_below_one` | 1.1 | `tests/rng.tcyr:96` |
 | `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 | `tests/rng.tcyr:69` |
-| `src/scene.rs` | `scene_entity_serde_roundtrip` | 4.2 |  |
-| `src/scene.rs` | `entity_template_serde_roundtrip` | 4.2 |  |
-| `src/scene.rs` | `scene_definition_from_toml` | 4.2 |  |
-| `src/scene.rs` | `scene_definition_to_toml_roundtrip` | 4.2 |  |
-| `src/scene.rs` | `scene_spawn_into_world` | 4.2 |  |
-| `src/scene.rs` | `scene_spawn_with_template` | 4.2 |  |
-| `src/scene.rs` | `scene_spawn_missing_template_errors` | 4.2 |  |
-| `src/scene.rs` | `scene_invalid_toml_errors` | 4.2 |  |
-| `src/scene.rs` | `scene_definition_serde_roundtrip` | 4.2 |  |
-| `src/scene.rs` | `scene_npc_config_serde_roundtrip` | 4.2 |  |
-| `src/scene.rs` | `spawn_npcs_keeps_the_strategy` | 4.2 |  |
-| `src/scene.rs` | `validate_finds_mistakes` | 4.2 |  |
-| `src/scene.rs` | `properties_of_the_entity_win` | 4.2 |  |
+| `src/scene.rs` | `scene_entity_serde_roundtrip` | 4.2 | `tests/scene.tcyr:451` |
+| `src/scene.rs` | `entity_template_serde_roundtrip` | 4.2 | `tests/scene.tcyr:451` |
+| `src/scene.rs` | `scene_definition_from_toml` | 4.2 | `tests/scene.tcyr:139` |
+| `src/scene.rs` | `scene_definition_to_toml_roundtrip` | 4.3 |  |
+| `src/scene.rs` | `scene_spawn_into_world` | 4.2 | `tests/scene.tcyr:572` |
+| `src/scene.rs` | `scene_spawn_with_template` | 4.2 | `tests/scene.tcyr:606` |
+| `src/scene.rs` | `scene_spawn_missing_template_errors` | 4.2 | `tests/scene.tcyr:516` |
+| `src/scene.rs` | `scene_invalid_toml_errors` | 4.2 | `tests/scene.tcyr:202` |
+| `src/scene.rs` | `scene_definition_serde_roundtrip` | 4.2 | `tests/scene.tcyr:427` |
+| `src/scene.rs` | `scene_npc_config_serde_roundtrip` | 4.2 | `tests/scene.tcyr:451` |
+| `src/scene.rs` | `spawn_npcs_keeps_the_strategy` | 4.2 | `tests/scene.tcyr:649` |
+| `src/scene.rs` | `validate_finds_mistakes` | 4.2 | `tests/scene.tcyr:516` |
+| `src/scene.rs` | `properties_of_the_entity_win` | 4.2 | `tests/scene.tcyr:606` |
 | `src/script.rs` | `script_id_display` | 8.1 |  |
 | `src/script.rs` | `script_id_serde_roundtrip` | 8.1 |  |
 | `src/script.rs` | `script_config_serde_roundtrip` | 8.1 |  |
@@ -284,7 +285,7 @@
 | `src/simulation.rs` | `issued_ids_are_not_in_use` | 3.1 | `tests/simulation.tcyr:296` |
 | `src/simulation.rs` | `sim_time_does_not_drift` | 3.1 | `tests/simulation.tcyr:178` |
 | `src/simulation.rs` | `simulation_reads_the_format_of_0_1_0` | 3.1 | not carried |
-| `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 |  |
+| `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 | `tests/scene.tcyr:708` |
 | `src/world.rs` | `entity_id_display` | 1.1 | `tests/ids.tcyr:7` |
 | `src/world.rs` | `entity_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:84` |
 | `src/world.rs` | `entity_kind_serde_roundtrip` | 2.1 | `tests/entity.tcyr:188` |
@@ -325,9 +326,9 @@
 | `tests/creatures.rs` | `drives_grow_with_time_and_not_with_ticks` | 6.2 |  |
 | `tests/creatures.rs` | `rivals_are_threats` | 6.2 |  |
 | `tests/creatures.rs` | `life_is_reproducible_also_after_saving` | 6.2 |  |
-| `tests/determinism.rs` | `two_runs_are_identical` | 4.2 |  |
-| `tests/determinism.rs` | `saving_and_loading_makes_no_difference` | 4.2 |  |
-| `tests/determinism.rs` | `recording_of_a_run_plays_back` | 4.2 |  |
+| `tests/determinism.rs` | `two_runs_are_identical` | 4.2 | `tests/determinism.tcyr:172` |
+| `tests/determinism.rs` | `saving_and_loading_makes_no_difference` | 4.2 | `tests/determinism.tcyr:189` |
+| `tests/determinism.rs` | `recording_of_a_run_plays_back` | 4.2 | `tests/determinism.tcyr:205` |
 | `tests/everything.rs` | `everything_works_together_and_is_reproducible` | 10.1 |  |
 | `tests/integration.rs` | `error_types_accessible` | 1.1 | `tests/errors.tcyr:12` |
 | `tests/integration.rs` | `simulation_config_defaults` | 3.1 | `tests/simulation.tcyr:79` |
@@ -335,7 +336,7 @@
 | `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 | `tests/simulation.tcyr:232` |
 | `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 | `tests/world.tcyr:165` |
 | `tests/integration.rs` | `replay_record_and_playback` | 3.2 | `tests/replay.tcyr:198` |
-| `tests/integration.rs` | `scene_load_and_spawn` | 4.2 |  |
+| `tests/integration.rs` | `scene_load_and_spawn` | 4.2 | `tests/scene.tcyr:573` |
 | `tests/integration.rs` | `npc_perceive_and_tick` | 4.1 | `tests/npc.tcyr:270` |
 | `tests/integration.rs` | `multiplayer_session` | 9.1 |  |
 | `tests/integration.rs` | `script_registry` | 8.1 |  |
@@ -352,7 +353,7 @@
 | `tests/npcs.rs` | `impossible_moves_do_no_harm` | 4.1 | `tests/acting.tcyr:377` |
 | `tests/npcs.rs` | `unreachable_places_are_remembered_and_tried_again_later` | 4.1 | `tests/acting.tcyr:459` |
 | `tests/npcs.rs` | `walking_survives_saving` | 4.1 | `tests/acting.tcyr:533` |
-| `tests/npcs.rs` | `speed_comes_from_the_scene` | 4.2 |  |
+| `tests/npcs.rs` | `speed_comes_from_the_scene` | 4.2 | `tests/scene.tcyr:274` |
 | `tests/npcs.rs` | `npc_finds_the_way_around_a_wall` | 6.3 |  |
 | `tests/regressions.rs` | `world_order_is_spawn_order` | 2.1 | `tests/world.tcyr:106` |
 | `tests/regressions.rs` | `world_order_survives_saving` | 2.1 | `tests/world.tcyr:393` |
@@ -370,8 +371,8 @@
 | `tests/regressions.rs` | `memory_without_capacity_stays_empty` | 4.1 | `tests/npc.tcyr:133` |
 | `tests/regressions.rs` | `script_starts_with_its_first_action` | 4.1 | `tests/npc.tcyr:322` |
 | `tests/regressions.rs` | `first_of_equal_rules_wins` | 4.1 | `tests/npc.tcyr:322` |
-| `tests/regressions.rs` | `bad_scene_spawns_nothing` | 4.2 |  |
-| `tests/regressions.rs` | `positions_that_are_not_finite_are_rejected` | 4.2 |  |
+| `tests/regressions.rs` | `bad_scene_spawns_nothing` | 4.2 | `tests/scene.tcyr:517` |
+| `tests/regressions.rs` | `positions_that_are_not_finite_are_rejected` | 4.2 | `tests/scene.tcyr:273` |
 | `tests/regressions.rs` | `player_ids_and_hosts_are_unique` | 9.1 |  |
 | `tests/regressions.rs` | `debug_output_hides_the_password` | 9.1 |  |
 | `tests/regressions.rs` | `logging_can_be_initialized_twice` | 1.1 | `tests/logging/level.tcyr:54` |
@@ -611,7 +612,7 @@
 | `src/npc.rs` | `NpcId::default` | 1.1 |  | `src/ids.cyr:28` |
 | `src/npc.rs` | `NpcId::display` | 1.1 |  | `src/ids.cyr:67` |
 | `src/npc.rs` | `NpcConfig` | 4.1 |  | `src/npc.cyr:19` |
-| `src/npc.rs` | `NpcConfig::json` | 4.1 |  | `src/npc.cyr:807` |
+| `src/npc.rs` | `NpcConfig::json` | 4.1 |  | `src/npc.cyr:814` |
 | `src/npc.rs` | `NpcConfig::new` | 4.1 |  | `src/npc.cyr:37` |
 | `src/npc.rs` | `NpcConfig::with_speed` | 4.1 |  | `src/npc.cyr:19` |
 | `src/npc.rs` | `NpcConfig::with_personality` | 4.1 |  | `src/npc.cyr:72` |
@@ -620,10 +621,10 @@
 | `src/npc.rs` | `NpcAction` | 3.1 |  | `src/action.cyr:7` |
 | `src/npc.rs` | `NpcAction::json` | 3.1 |  | `src/action.cyr:123` |
 | `src/npc.rs` | `NpcAction::move_to` | 3.1 |  | `src/action.cyr:30` |
-| `src/npc.rs` | `Perception` | 4.1 |  | `src/npc.cyr:206` |
-| `src/npc.rs` | `Perception::json` | 4.1 |  | `src/npc.cyr:833` |
-| `src/npc.rs` | `PerceivedEntity` | 4.1 |  | `src/npc.cyr:195` |
-| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  | `src/npc.cyr:826` |
+| `src/npc.rs` | `Perception` | 4.1 |  | `src/npc.cyr:213` |
+| `src/npc.rs` | `Perception::json` | 4.1 |  | `src/npc.cyr:840` |
+| `src/npc.rs` | `PerceivedEntity` | 4.1 |  | `src/npc.cyr:202` |
+| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  | `src/npc.cyr:833` |
 | `src/npc.rs` | `MemoryEntry` | 4.1 |  | `src/memory.cyr:8` |
 | `src/npc.rs` | `MemoryEntry::json` | 4.1 |  | `src/memory.cyr:228` |
 | `src/npc.rs` | `MemoryEntry::tick` | 4.1 |  | `src/memory.cyr:23` |
@@ -638,21 +639,21 @@
 | `src/npc.rs` | `NpcMemory::recent` | 4.1 |  | `src/memory.cyr:210` |
 | `src/npc.rs` | `NpcMemory::clear` | 4.1 |  | `src/memory.cyr:217` |
 | `src/npc.rs` | `ReasoningStrategy` | 4.1 |  | `src/strategy.cyr:8` |
-| `src/npc.rs` | `ReasoningStrategy::json` | 4.1 |  | `src/strategy.cyr:194` |
+| `src/npc.rs` | `ReasoningStrategy::json` | 4.1 |  | `src/strategy.cyr:244` |
 | `src/npc.rs` | `NpcRule` | 4.1 |  | `src/strategy.cyr:27` |
-| `src/npc.rs` | `NpcRule::json` | 4.1 |  | `src/strategy.cyr:175` |
+| `src/npc.rs` | `NpcRule::json` | 4.1 |  | `src/strategy.cyr:225` |
 | `src/npc.rs` | `NpcRule::new` | 4.1 |  | `src/strategy.cyr:47` |
 | `src/npc.rs` | `NpcRule::with_priority` | 4.1 |  | `src/strategy.cyr:47` |
 | `src/npc.rs` | `Npc` | 4.1 |  | `src/npc.cyr:101` |
-| `src/npc.rs` | `Npc::json` | 4.1 |  | `src/npc.cyr:853` |
+| `src/npc.rs` | `Npc::json` | 4.1 |  | `src/npc.cyr:860` |
 | `src/npc.rs` | `Npc::new` | 4.1 |  | `src/npc.cyr:127` |
 | `src/npc.rs` | `Npc::with_tick_secs` | 4.1 |  | `src/npc.cyr:101` |
-| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` | `src/npc.cyr:222` |
-| `src/npc.rs` | `Npc::select_action` | 4.1 |  | `src/npc.cyr:389` |
-| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given | `src/npc.cyr:503` |
-| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` | `src/npc.cyr:516` |
-| `src/npc.rs` | `Npc::decide` | 4.1 |  | `src/npc.cyr:380` |
-| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths` | `src/npc.cyr:434` |
+| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` | `src/npc.cyr:229` |
+| `src/npc.rs` | `Npc::select_action` | 4.1 |  | `src/npc.cyr:396` |
+| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given | `src/npc.cyr:510` |
+| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` | `src/npc.cyr:523` |
+| `src/npc.rs` | `Npc::decide` | 4.1 |  | `src/npc.cyr:387` |
+| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths` | `src/npc.cyr:441` |
 | `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  |  |
 | `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` |  |
 | `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  |  |
@@ -767,29 +768,29 @@
 | `src/rng.rs` | `SimRng::next_f32` | 1.1 | `rng.f32` | `src/rng.cyr:34` |
 | `src/rng.rs` | `SimRng::next_f64_range` | 1.1 | `rng.range` | `src/rng.cyr:39` |
 | `src/rng.rs` | `SimRng::next_normal` | 1.1 | `rng.normal` | `src/rng.cyr:46` |
-| `src/scene.rs` | `SceneEntity` | 4.2 |  |  |
-| `src/scene.rs` | `SceneEntity::json` | 4.2 |  |  |
-| `src/scene.rs` | `SceneNpcConfig` | 4.2 |  |  |
-| `src/scene.rs` | `SceneNpcConfig::json` | 4.2 |  |  |
-| `src/scene.rs` | `SceneNpcConfig::new` | 4.2 |  |  |
-| `src/scene.rs` | `SceneNpcConfig::with_strategy` | 4.2 |  |  |
-| `src/scene.rs` | `EntityTemplate` | 4.2 |  |  |
-| `src/scene.rs` | `EntityTemplate::json` | 4.2 |  |  |
-| `src/scene.rs` | `EntityTemplate::new` | 4.2 |  |  |
-| `src/scene.rs` | `EntityTemplate::with_npc` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::json` | 4.2 |  |  |
-| `src/scene.rs` | `SceneEntity::new` | 4.2 |  |  |
-| `src/scene.rs` | `SceneEntity::with_position` | 4.2 |  |  |
-| `src/scene.rs` | `SceneEntity::with_npc` | 4.2 |  |  |
-| `src/scene.rs` | `SceneEntity::with_template` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::new` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::from_toml` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::to_toml` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::find_template` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::validate` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::spawn_into` | 4.2 |  |  |
-| `src/scene.rs` | `SceneDefinition::spawn_npcs` | 4.2 |  |  |
+| `src/scene.rs` | `SceneEntity` | 4.2 |  | `src/scene.cyr:104` |
+| `src/scene.rs` | `SceneEntity::json` | 4.2 |  | `src/scene.cyr:823` |
+| `src/scene.rs` | `SceneNpcConfig` | 4.2 |  | `src/scene.cyr:31` |
+| `src/scene.rs` | `SceneNpcConfig::json` | 4.2 |  | `src/scene.cyr:784` |
+| `src/scene.rs` | `SceneNpcConfig::new` | 4.2 |  | `src/scene.cyr:48` |
+| `src/scene.rs` | `SceneNpcConfig::with_strategy` | 4.2 |  | `src/scene.cyr:76` |
+| `src/scene.rs` | `EntityTemplate` | 4.2 |  | `src/scene.cyr:94` |
+| `src/scene.rs` | `EntityTemplate::json` | 4.2 |  | `src/scene.cyr:804` |
+| `src/scene.rs` | `EntityTemplate::new` | 4.2 |  | `src/scene.cyr:114` |
+| `src/scene.rs` | `EntityTemplate::with_npc` | 4.2 |  | `src/scene.cyr:191` |
+| `src/scene.rs` | `SceneDefinition` | 4.2 |  | `src/scene.cyr:225` |
+| `src/scene.rs` | `SceneDefinition::json` | 4.2 |  | `src/scene.cyr:842` |
+| `src/scene.rs` | `SceneEntity::new` | 4.2 |  | `src/scene.cyr:121` |
+| `src/scene.rs` | `SceneEntity::with_position` | 4.2 |  | `src/scene.cyr:121` |
+| `src/scene.rs` | `SceneEntity::with_npc` | 4.2 |  | `src/scene.cyr:199` |
+| `src/scene.rs` | `SceneEntity::with_template` | 4.2 |  | `src/scene.cyr:207` |
+| `src/scene.rs` | `SceneDefinition::new` | 4.2 |  | `src/scene.cyr:234` |
+| `src/scene.rs` | `SceneDefinition::from_toml` | 4.2 |  | `src/scene.cyr:667` |
+| `src/scene.rs` | `SceneDefinition::to_toml` | 4.3 |  |  |
+| `src/scene.rs` | `SceneDefinition::find_template` | 4.2 |  | `src/scene.cyr:308` |
+| `src/scene.rs` | `SceneDefinition::validate` | 4.2 |  | `src/scene.cyr:323` |
+| `src/scene.rs` | `SceneDefinition::spawn_into` | 4.2 |  | `src/scene.cyr:424` |
+| `src/scene.rs` | `SceneDefinition::spawn_npcs` | 4.2 |  | `src/scene.cyr:432` |
 | `src/script.rs` | `ScriptId` | 8.1 |  |  |
 | `src/script.rs` | `ScriptId::json` | 8.1 |  |  |
 | `src/script.rs` | `ScriptId::new` | 8.1 |  |  |
@@ -879,9 +880,9 @@
 | `src/simulation.rs` | `Simulation::spawn` | 3.1 |  | `src/simulation.cyr:362` |
 | `src/simulation.rs` | `Simulation::despawn` | 3.1 |  | `src/simulation.cyr:381` |
 | `src/simulation.rs` | `Simulation::emit` | 3.1 |  | `src/simulation.cyr:352` |
-| `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  |  |
-| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:677` |
-| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:687` |
+| `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  | `src/scene.cyr:442` |
+| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:684` |
+| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:694` |
 | `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
 | `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` | `src/simulation.cyr:311` |
 | `src/simulation.rs` | `Simulation::rng` | 3.1 | the generator itself | `src/simulation.cyr:302` |
@@ -904,14 +905,14 @@
 | `src/world.rs` | `EntityId::default` | 1.1 |  | `src/ids.cyr:23` |
 | `src/world.rs` | `EntityId::display` | 1.1 |  | `src/ids.cyr:63` |
 | `src/world.rs` | `EntityKind` | 2.1 |  | `src/entity.cyr:16` |
-| `src/world.rs` | `EntityKind::json` | 2.1 |  | `src/entity.cyr:369` |
+| `src/world.rs` | `EntityKind::json` | 2.1 |  | `src/entity.cyr:376` |
 | `src/world.rs` | `Entity` | 2.1 |  | `src/entity.cyr:37` |
-| `src/world.rs` | `Entity::json` | 2.1 |  | `src/entity.cyr:369` |
+| `src/world.rs` | `Entity::json` | 2.1 |  | `src/entity.cyr:376` |
 | `src/world.rs` | `Entity::new` | 2.1 |  | `src/entity.cyr:59` |
-| `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are | `src/entity.cyr:179` |
-| `src/world.rs` | `Entity::set_position` | 2.1 |  | `src/entity.cyr:194` |
-| `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` | `src/entity.cyr:201` |
-| `src/world.rs` | `Entity::has_tag` | 2.1 |  | `src/entity.cyr:256` |
+| `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are | `src/entity.cyr:186` |
+| `src/world.rs` | `Entity::set_position` | 2.1 |  | `src/entity.cyr:201` |
+| `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` | `src/entity.cyr:208` |
+| `src/world.rs` | `Entity::has_tag` | 2.1 |  | `src/entity.cyr:263` |
 | `src/world.rs` | `WorldSnapshot` | 2.1 |  | `src/world.cyr:410` |
 | `src/world.rs` | `WorldSnapshot::json` | 2.1 |  | `src/world.cyr:570` |
 | `src/world.rs` | `World` | 2.1 |  | `src/world.cyr:27` |
@@ -956,7 +957,7 @@
 | `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 |  |
 | `benches/benchmarks.rs` | `world_snapshot_500` | 2.1 | `tests/world.bcyr:46` |
 | `benches/benchmarks.rs` | `replay_record_100_frames` | 3.2 | `tests/replay.bcyr:20` |
-| `benches/benchmarks.rs` | `scene_spawn_100` | 4.2 |  |
+| `benches/benchmarks.rs` | `scene_spawn_100` | 4.2 | `tests/scene.bcyr:36` |
 | `benches/integrations.rs` | `physics_step_100_bodies` | 7.1 |  |
 | `benches/integrations.rs` | `audit_1000_frames` | 9.2 |  |
 | `benches/integrations.rs` | `video_frame_720p` |  | not carried |

@@ -271,6 +271,9 @@ fn _joshua_setting_of(s: *JoshuaSetting, x: f64): i64 {
 # did in 0.2.0: every field of a type is there, once, and of its kind, or the text is refused. Names that the type
 # doesn't have are passed over.
 #
+# Scenes are written by people, in TOML too, which bayan reads into the same tree. There `by_hand` is 1: what has a
+# default can be left out, and a name that the type doesn't have is a mistake (C32).
+#
 #     var d: JoshuaJson;
 #     _joshua_json_begin(&d, JOSHUA_ERR_REPLAY, err)?;
 #     var t, v = _joshua_json_parse(&d, text);             # bayan's tree, in memory of its own
@@ -282,6 +285,7 @@ fn _joshua_setting_of(s: *JoshuaSetting, x: f64): i64 {
 struct JoshuaJson {
     tree;
     code;
+    by_hand;
     err: *JoshuaError;
     around: cstring;
     around_at;
@@ -322,16 +326,33 @@ fn _joshua_json_no_memory(d: *JoshuaJson): Result {
 # ── reading ────────────────────
 
 # Has bayan read a text: `Ok` with its value. A name that stands twice and a number past the largest f64 are kept, so
-# that they are refused where joshua reads them, and passed over elsewhere, as serde does it.
+# that they are refused where joshua reads them, and passed over elsewhere, as serde does it. Where nothing is passed
+# over, such a number is refused at once.
 #must_use
 fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
     var state = alloc_via(d.tree, bayan_json_parse_state_size());
     if (state == 0) { return _joshua_json_no_memory(d); }
-    var v = bayan_json_v_parse_opts_a(d.tree, state, str_data(text), str_len(text),
-      JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE, _JOSHUA_JSON_DEEP);
+    var how = JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE;
+    if (d.by_hand == 1) { how = JSON_OPT_KEEP_DUPLICATES; }
+    var v = bayan_json_v_parse_opts_a(d.tree, state, str_data(text), str_len(text), how, _JOSHUA_JSON_DEEP);
     if (v != 0) { return Ok(v); }
+    return _joshua_json_fail_at(d, text, bayan_json_state_error_pos(state), bayan_json_state_error(state));
+}
+
+# Has bayan read `n` bytes at `from` in a text as TOML.
+#must_use
+fn _joshua_json_parse_toml(d: *JoshuaJson, text: Str, from, n): Result {
+    var state = alloc_via(d.tree, bayan_json_parse_state_size());
+    if (state == 0) { return _joshua_json_no_memory(d); }
+    var v = bayan_toml_v_parse_ctx_a(d.tree, state, str_data(text) + from, n);
+    if (v != 0) { return Ok(v); }
+    return _joshua_json_fail_at(d, text, from + bayan_toml_v_state_error_pos(state), bayan_toml_v_state_error(state));
+}
+
+# Fails over the byte `at` of a text: "line 3, column 7: expected '='".
+#must_use
+fn _joshua_json_fail_at(d: *JoshuaJson, text: Str, at, why: cstring): Result {
     if (d.err != 0) {
-        var at = bayan_json_state_error_pos(state);
         var line = 1;
         var column = 1;                                    # both count from 1, and a column is a character
         for (var i = 0; i < at && i < str_len(text); i += 1) {
@@ -349,7 +370,7 @@ fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
         _joshua_text_cstr(&t, ", column ");
         _joshua_text_int(&t, column);
         _joshua_text_cstr(&t, ": ");
-        _joshua_text_cstr(&t, bayan_json_state_error(state));
+        _joshua_text_cstr(&t, why);
     }
     return Err(d.code);
 }
@@ -360,20 +381,7 @@ fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
 fn _joshua_json_wrong(d: *JoshuaJson, key: cstring, what: cstring): Result {
     if (d.err != 0) {
         var t: JoshuaText;
-        _joshua_error_begin(d.err, d.code, &t);
-        if (d.around != 0) {
-            _joshua_text_cstr(&t, d.around);
-            _joshua_text_cstr(&t, "[");
-            _joshua_text_int(&t, d.around_at);
-            _joshua_text_cstr(&t, "]");
-            if (d.list == 0) { _joshua_text_cstr(&t, ": "); } else { _joshua_text_cstr(&t, "."); }
-        }
-        if (d.list != 0) {
-            _joshua_text_cstr(&t, d.list);
-            _joshua_text_cstr(&t, "[");
-            _joshua_text_int(&t, d.at);
-            _joshua_text_cstr(&t, "]: ");
-        }
+        _joshua_json_where(d, &t);
         if (key == 0) { _joshua_text_cstr(&t, "this "); } else {
             _joshua_text_cstr(&t, "`");
             _joshua_text_cstr(&t, key);
@@ -383,6 +391,79 @@ fn _joshua_json_wrong(d: *JoshuaJson, key: cstring, what: cstring): Result {
     }
     return Err(d.code);
 }
+
+# Begins an error with the place in the lists that are being read: "frames[3].events[0]: ".
+fn _joshua_json_where(d: *JoshuaJson, t: *JoshuaText): i64 {
+    _joshua_error_begin(d.err, d.code, t);
+    if (d.around != 0) {
+        _joshua_text_cstr(t, d.around);
+        _joshua_text_cstr(t, "[");
+        _joshua_text_int(t, d.around_at);
+        _joshua_text_cstr(t, "]");
+        if (d.list == 0) { _joshua_text_cstr(t, ": "); } else { _joshua_text_cstr(t, "."); }
+    }
+    if (d.list != 0) {
+        _joshua_text_cstr(t, d.list);
+        _joshua_text_cstr(t, "[");
+        _joshua_text_int(t, d.at);
+        _joshua_text_cstr(t, "]: ");
+    }
+    return 0;
+}
+
+# Refuses names that an object doesn't have, where people write it: "entities[3]: there is no such word: postion".
+# `words` are those that it has, with a space between them, and `key` is the field that it is in, or 0. What is no
+# object is refused as well.
+#must_use
+fn _joshua_json_only(d: *JoshuaJson, v, key: cstring, words: cstring): Result {
+    if (d.by_hand == 0) { return Ok(0); }
+    if (bayan_json_v_is_obj(v) == false) { return _joshua_json_wrong(d, key, "has to be an object"); }
+    for (var i = 0; i < bayan_json_v_obj_len(v); i += 1) {
+        var name: Str = bayan_json_v_obj_key(v, i);
+        if (_joshua_json_among(name, words) == 1) { continue; }
+        if (d.err != 0) {
+            var t: JoshuaText;
+            _joshua_json_where(d, &t);
+            if (key != 0) {
+                _joshua_text_cstr(&t, "`");
+                _joshua_text_cstr(&t, key);
+                _joshua_text_cstr(&t, "`: ");
+            }
+            _joshua_text_cstr(&t, "there is no such word: ");
+            _joshua_text_bytes(&t, str_data(name), str_len(name));
+        }
+        return Err(d.code);
+    }
+    return Ok(0);
+}
+
+# Whether a name is one of some words that have a space between them.
+#must_use
+fn _joshua_json_among(name: Str, words: cstring): i64 {
+    var n = str_len(name);
+    var from = 0;
+    var i = 0;
+    while (1 == 1) {
+        var c = load8(words + i);
+        if (c == 0 || c == 32) {
+            if (n == i - from && memeq(words + from, str_data(name), n) == 1) { return 1; }
+            if (c == 0) { return 0; }
+            from = i + 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Whether a field that has a default was left out. Only people do that.
+#must_use
+fn _joshua_json_left_out(d: *JoshuaJson, v, key: cstring): i64 {
+    return d.by_hand == 1 && bayan_json_v_obj_count_by_cstr(v, key) == 0;
+}
+
+# Whether a value is a text. A date in TOML is none, though bayan has its text.
+#must_use
+fn _joshua_json_is_text(v): i64 { return bayan_json_v_is_str(v) == true && bayan_toml_v_datetime_kind(v) == 0; }
 
 # The value of a field that has to be there, once.
 #must_use
@@ -416,7 +497,7 @@ fn _joshua_json_need_count(d: *JoshuaJson, v, key: cstring): Result {
 #must_use
 fn _joshua_json_need_text(d: *JoshuaJson, v, key: cstring): Result {
     var x = _joshua_json_need(d, v, key)?;
-    if (bayan_json_v_is_str(x) == false) { return _joshua_json_wrong(d, key, "has to be a text"); }
+    if (_joshua_json_is_text(x) == 0) { return _joshua_json_wrong(d, key, "has to be a text"); }
     return Ok(bayan_json_v_str(x));
 }
 
@@ -455,10 +536,17 @@ fn _joshua_json_three_of(d: *JoshuaJson, x, key: cstring, out: *f64): Result {
             return _joshua_json_wrong(d, key, "has to be a list of 3 numbers");
         }
         var n: f64 = bayan_json_v_float(one);
-        if (f64_is_finite(n) == 0) { return _joshua_json_wrong(d, key, "has a number that is too large"); }
+        if (f64_is_finite(n) == 0) { return _joshua_json_too_large(d, key); }
         out[i] = n;
     }
     return Ok(0);
+}
+
+# Fails over a number that is not finite. TOML has words for those, `inf` and `nan`.
+#must_use
+fn _joshua_json_too_large(d: *JoshuaJson, key: cstring): Result {
+    if (d.by_hand == 1) { return _joshua_json_wrong(d, key, "has to be finite"); }
+    return _joshua_json_wrong(d, key, "has a number that is too large");
 }
 
 # The number of a field, the f64 nearest to what is written.
@@ -469,7 +557,7 @@ fn _joshua_json_need_f64(d: *JoshuaJson, v, key: cstring, out: *f64): Result {
         return _joshua_json_wrong(d, key, "has to be a number");
     }
     out[0] = bayan_json_v_float(x);
-    if (f64_is_finite(out[0]) == 0) { return _joshua_json_wrong(d, key, "has a number that is too large"); }
+    if (f64_is_finite(out[0]) == 0) { return _joshua_json_too_large(d, key); }
     return Ok(0);
 }
 
@@ -857,12 +945,18 @@ fn _joshua_uuid_set(to, high, low): i64 {
 #must_use
 fn _joshua_uuid_new(to, err: *JoshuaError): Result {
     var b: i64[2];
-    var n = random_bytes(&b, 16);
-    if (n != 16) {
-        if (n >= 0) { n = -5; }                            # EIO: it stopped halfway, and gave no reason
-        return _joshua_fail_io(err, "the system has no random numbers", n);
-    }
+    _joshua_uuid_draw(&b, 1, err)?;
     return Ok(_joshua_uuid_set(to, b[0], b[1]));
+}
+
+# The random bits for so many of them, 16 bytes each. Asking the system once takes as long as setting up the IDs of
+# dozens of entities, so whoever needs many asks for all at once.
+#must_use
+fn _joshua_uuid_draw(bits, count, err: *JoshuaError): Result {
+    var n = random_bytes(bits, 16 * count);
+    if (n == 16 * count) { return Ok(0); }
+    if (n >= 0) { n = -5; }                                # EIO: it stopped halfway, and gave no reason
+    return _joshua_fail_io(err, "the system has no random numbers", n);
 }
 
 # The one of a seed and an index. The upper half depends on the seed alone, and the lower half on the index as well.
@@ -1994,10 +2088,17 @@ fn _joshua_need_utf8(s: Str, err: *JoshuaError): Result {
 
 # ── what it has ────────────────────
 
-# Its ID. It is not to be changed.
+# Its ID. It is not to be changed in there: see joshua_entity_set_id.
 #must_use
 #inline
 fn joshua_entity_id(e: *JoshuaEntity): *JoshuaEntityId { return e; }
+
+# Gives it another ID, such as that of joshua_simulation_next_entity_id, which is the same in every run. Only for an
+# entity that is in no world: a world finds it by its ID.
+fn joshua_entity_set_id(e: *JoshuaEntity, id: *JoshuaEntityId): i64 {
+    memcpy(joshua_entity_id(e), id, sizeof(JoshuaEntityId));
+    return 0;
+}
 
 # Its place.
 # rust src/world.rs: Entity::position_vec
@@ -2212,11 +2313,26 @@ fn joshua_entity_from_json(text: Str, err: *JoshuaError): Result {
 fn _joshua_entity_value(d: *JoshuaJson, e: *JoshuaEntity): i64 {
     var v = bayan_json_v_obj_new_a(d.tree);
     v = _joshua_json_put(d, v, "id", _joshua_uuid_value(d, joshua_entity_id(e)));
+    v = _joshua_entity_put_who(d, v, e);
+    v = _joshua_entity_put_where(d, v, e);
+    return _joshua_entity_put_what(d, v, e);
+}
+
+# Its name and kind, into an object. This and the next two return the object, or 0 as above.
+fn _joshua_entity_put_who(d: *JoshuaJson, v, e: *JoshuaEntity): i64 {
     v = _joshua_json_put(d, v, "name", bayan_json_v_str_new_a(d.tree, e.name));
-    v = _joshua_json_put(d, v, "kind", _joshua_entity_kind_value(d, e.kind, e.custom));
+    return _joshua_json_put(d, v, "kind", _joshua_entity_kind_value(d, e.kind, e.custom));
+}
+
+# Its place, its rotation, and whether it is active.
+fn _joshua_entity_put_where(d: *JoshuaJson, v, e: *JoshuaEntity): i64 {
     v = _joshua_json_put(d, v, "position", _joshua_json_three(d, "position", joshua_entity_position(e)));
     v = _joshua_json_put(d, v, "rotation", _joshua_json_three(d, "rotation", joshua_entity_rotation(e)));
-    v = _joshua_json_put(d, v, "active", bayan_json_v_bool_new_a(d.tree, e.active != 0));
+    return _joshua_json_put(d, v, "active", bayan_json_v_bool_new_a(d.tree, e.active != 0));
+}
+
+# Its tags and properties.
+fn _joshua_entity_put_what(d: *JoshuaJson, v, e: *JoshuaEntity): i64 {
     var tags = bayan_json_v_arr_new_a(d.tree);
     for (var i = 0; i < vec_len(e.tags) && tags != 0; i += 1) {
         var tag = bayan_json_v_str_new_a(d.tree, vec_get(e.tags, i));
@@ -2243,30 +2359,43 @@ fn _joshua_entity_kind_value(d: *JoshuaJson, kind, custom: Str): i64 {
 #must_use
 fn _joshua_entity_read(d: *JoshuaJson, v): Result {
     var id: JoshuaEntityId;
-    var three: f64[6];
     _joshua_uuid_read(d, _joshua_json_need(d, v, "id")?, "id", &id)?;
+    return _joshua_entity_read_as(d, v, &id);
+}
+
+# The same with an ID that there is. People can leave out all but `name` and `kind`: then it is at the origin, active,
+# and has neither tags nor properties.
+#must_use
+fn _joshua_entity_read_as(d: *JoshuaJson, v, id: *JoshuaEntityId): Result {
+    var three: f64[6];
+    memset(&three, 0, 48);
     var name: Str = _joshua_json_need_text(d, v, "name")?;
     var said = _joshua_json_need(d, v, "kind")?;
     var kind = _joshua_entity_read_kind(d, said)?;
     if (kind == JOSHUA_ENTITY_CUSTOM) { said = bayan_json_v_obj_get_by_cstr(said, "Custom"); } else { said = 0; }
     var custom: Str = bayan_json_v_str(said);              # 0 for joshua's own kinds
-    _joshua_json_need_three(d, v, "position", &three)?;
-    _joshua_json_need_three(d, v, "rotation", &three + 24)?;
-    var active = _joshua_json_need_bool(d, v, "active")?;
-    var tags = _joshua_json_need_list(d, v, "tags")?;
+    if (_joshua_json_left_out(d, v, "position") == 0) { _joshua_json_need_three(d, v, "position", &three)?; }
+    if (_joshua_json_left_out(d, v, "rotation") == 0) { _joshua_json_need_three(d, v, "rotation", &three + 24)?; }
+    var active = 1;
+    if (_joshua_json_left_out(d, v, "active") == 0) { active = _joshua_json_need_bool(d, v, "active")?; }
+    var tags = bayan_json_v_arr_new_a(d.tree);
+    if (_joshua_json_left_out(d, v, "tags") == 0) { tags = _joshua_json_need_list(d, v, "tags")?; }
+    if (tags == 0) { return _joshua_json_no_memory(d); }
     for (var i = 0; i < bayan_json_v_arr_len(tags); i += 1) {
-        if (bayan_json_v_is_str(bayan_json_v_arr_get(tags, i)) == false) {
+        if (_joshua_json_is_text(bayan_json_v_arr_get(tags, i)) == 0) {
             return _joshua_json_wrong(d, "tags", "has to be a list of texts");
         }
     }
-    var properties = _joshua_json_need(d, v, "properties")?;
+    var properties = bayan_json_v_obj_new_a(d.tree);
+    if (_joshua_json_left_out(d, v, "properties") == 0) { properties = _joshua_json_need(d, v, "properties")?; }
+    if (properties == 0) { return _joshua_json_no_memory(d); }
     if (bayan_json_v_is_obj(properties) == false) { return _joshua_json_wrong(d, "properties", "has to be an object"); }
     # In the order of their names each goes behind the others. In another order each would move all behind it, and a
     # file of half a megabyte would take half a minute.
     # They are in an object, which is a level more.
     properties = _joshua_json_sorted(d, "properties", properties, _JOSHUA_PROPERTY_DEEP + 1);
     if (properties == 0) { return _joshua_json_build(d, 0, d.tree); }
-    var made = _joshua_entity_with(&id, name, kind, custom, d.err)?;
+    var made = _joshua_entity_with(id, name, kind, custom, d.err)?;
     var e: *JoshuaEntity = joshua_entity_of(made);
     memcpy(joshua_entity_position(e), &three, 24);
     memcpy(joshua_entity_rotation(e), &three + 24, 24);
@@ -2296,7 +2425,7 @@ fn _joshua_entity_read_kind(d: *JoshuaJson, v): Result {
         }
     }
     if (bayan_json_v_is_obj(v) == true && bayan_json_v_obj_len(v) == 1
-      && bayan_json_v_is_str(bayan_json_v_obj_get_by_cstr(v, "Custom")) == true) { return Ok(JOSHUA_ENTITY_CUSTOM); }
+      && _joshua_json_is_text(bayan_json_v_obj_get_by_cstr(v, "Custom")) == 1) { return Ok(JOSHUA_ENTITY_CUSTOM); }
     return _joshua_json_wrong(d, "kind", "has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
 }
 
@@ -3117,6 +3246,7 @@ fn _joshua_npc_action_read(d: *JoshuaJson, v, key: cstring): Result {
     var name: Str = bayan_json_v_obj_key(v, 0);
     if (str_eq_cstr(name, "Move") == 1) {
         var to: f64[3];
+        _joshua_json_only(d, inner, "Move", "x y z")?;
         _joshua_json_need_f64(d, inner, "x", &to)?;
         _joshua_json_need_f64(d, inner, "y", &to + 8)?;
         _joshua_json_need_f64(d, inner, "z", &to + 16)?;
@@ -3125,9 +3255,11 @@ fn _joshua_npc_action_read(d: *JoshuaJson, v, key: cstring): Result {
         return joshua_npc_action_move_to(&p, d.err);
     }
     if (str_eq_cstr(name, "Speak") == 1) {
+        _joshua_json_only(d, inner, "Speak", "message")?;
         return joshua_npc_action_speak(_joshua_json_need_text(d, inner, "message")?, d.err);
     }
     if (str_eq_cstr(name, "Interact") == 1) {
+        _joshua_json_only(d, inner, "Interact", "target")?;
         return joshua_npc_action_interact(_joshua_json_need_text(d, inner, "target")?, d.err);
     }
     return _joshua_json_wrong(d, key, "has to be Move, Speak, Interact, Wait or Think");
@@ -5764,6 +5896,56 @@ fn joshua_reasoning_strategy_free(s: *JoshuaReasoningStrategy): i64 {
     return free_via(fl_allocator(), s);
 }
 
+# A second strategy like this one.
+#must_use
+fn joshua_reasoning_strategy_copy(s: *JoshuaReasoningStrategy, err: *JoshuaError): Result {
+    var made = _joshua_reasoning_strategy_make(s.kind, s.model, err)?;
+    var c: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(made);
+    var t = Ok;
+    var v = 0;
+    if (s.actions != 0) {
+        for (var i = 0; i < vec_len(s.actions) && t == Ok; i += 1) {
+            t, v = joshua_npc_action_copy(vec_get(s.actions, i), err);
+            if (t == Ok) { t, v = _joshua_strategy_take_action(c, v, err); }
+        }
+    }
+    if (s.rules != 0) {
+        for (var i = 0; i < vec_len(s.rules) && t == Ok; i += 1) {
+            var r: *JoshuaNpcRule = joshua_npc_rule_of(vec_get(s.rules, i));
+            t, v = joshua_npc_action_copy(r.action, err);
+            if (t == Ok) { t, v = _joshua_strategy_take_rule(c, r.condition, v, r.priority, err); }
+        }
+    }
+    if (t == Ok) { return Ok(c); }
+    joshua_reasoning_strategy_free(c);
+    return Err(v);
+}
+
+# Adds an action, or gives it back when that fails.
+#must_use
+fn _joshua_strategy_take_action(s: *JoshuaReasoningStrategy, a: *JoshuaNpcAction, err: *JoshuaError): Result {
+    var t, bad = joshua_reasoning_strategy_add_action(s, a, err);
+    if (t == Ok) { return Ok(0); }
+    joshua_npc_action_free(a);
+    return Err(bad);
+}
+
+# Adds a rule with this action, or gives the action back when that fails.
+#must_use
+fn _joshua_strategy_take_rule(s: *JoshuaReasoningStrategy, condition: Str, a: *JoshuaNpcAction, priority,
+  err: *JoshuaError): Result {
+    var t, r = joshua_npc_rule_new(condition, a, priority, err);
+    if (t == Err) {
+        joshua_npc_action_free(a);
+        return Err(r);
+    }
+    var bad = 0;
+    t, bad = joshua_reasoning_strategy_add_rule(s, joshua_npc_rule_of(r), err);
+    if (t == Ok) { return Ok(0); }
+    joshua_npc_rule_free(joshua_npc_rule_of(r));
+    return Err(bad);
+}
+
 # Adds an action to the end of a script, which owns it from then on, but not after an `Err`.
 #must_use
 fn joshua_reasoning_strategy_add_action(s: *JoshuaReasoningStrategy, a: *JoshuaNpcAction, err: *JoshuaError): Result {
@@ -5847,16 +6029,24 @@ fn _joshua_npc_rule_value(d: *JoshuaJson, r: *JoshuaNpcRule): i64 {
 # Makes a new rule of bayan's value.
 #must_use
 fn _joshua_npc_rule_read(d: *JoshuaJson, v): Result {
+    _joshua_json_only(d, v, 0, "condition action priority")?;
     var condition: Str = _joshua_json_need_text(d, v, "condition")?;
-    var priority = _joshua_json_need(d, v, "priority")?;
+    var priority = bayan_json_v_int_new_a(d.tree, 0);      # for people who leave it out
+    if (_joshua_json_left_out(d, v, "priority") == 0) { priority = _joshua_json_need(d, v, "priority")?; }
+    if (priority == 0) { return _joshua_json_no_memory(d); }
     if (bayan_json_v_is_int(priority) == false && bayan_json_v_is_uint(priority) == false) {
         return _joshua_json_wrong(d, "priority", "has to be a whole number");
     }
-    var action = _joshua_npc_action_read(d, _joshua_json_need(d, v, "action")?, "action")?;
     var many = bayan_json_v_int(priority);
-    # From 2^63 on it is no priority, whatever its bits say.
-    if (bayan_json_v_is_uint(priority) == true) { many = bayan_json_v_uint(priority); }
-    if (bayan_json_v_is_uint(priority) == true && many < 0) { many = 0x7FFFFFFFFFFFFFFF; }
+    var above = 0;                                         # 2^63 or more, whose bits are those of a negative number
+    if (bayan_json_v_is_uint(priority) == true) {
+        many = bayan_json_v_uint(priority);
+        above = many < 0;
+    }
+    if (above == 1 || many < -2147483648 || many > 2147483647) {
+        return _joshua_json_wrong(d, "priority", "has to be from -2147483648 to 2147483647");
+    }
+    var action = _joshua_npc_action_read(d, _joshua_json_need(d, v, "action")?, "action")?;
     var t, r = joshua_npc_rule_new(condition, joshua_npc_action_of(action), many, d.err);
     if (t == Ok) { return Ok(r); }
     joshua_npc_action_free(joshua_npc_action_of(action));
@@ -5905,7 +6095,11 @@ fn _joshua_reasoning_strategy_read(d: *JoshuaJson, v, key: cstring): Result {
     }
     var inner = _joshua_json_need_one(d, v, key)?;
     var name: Str = bayan_json_v_obj_key(v, 0);
+    # In TOML it can be a table like the others: `[entities.npc.strategy]` and `Random = []`.
+    if (d.by_hand == 1 && str_eq_cstr(name, "Random") == 1 && bayan_json_v_is_arr(inner) == true
+      && bayan_json_v_arr_len(inner) == 0) { return joshua_reasoning_strategy_random(d.err); }
     if (str_eq_cstr(name, "AiDriven") == 1) {
+        _joshua_json_only(d, inner, "AiDriven", "model")?;
         return joshua_reasoning_strategy_ai_driven(_joshua_json_need_text(d, inner, "model")?, d.err);
     }
     var kind = JOSHUA_REASONING_SCRIPTED;
@@ -5916,6 +6110,9 @@ fn _joshua_reasoning_strategy_read(d: *JoshuaJson, v, key: cstring): Result {
     } elif (str_eq_cstr(name, "Scripted") == 0) {
         return _joshua_json_wrong(d, key, "has to be Random, Scripted, RuleBased or AiDriven");
     }
+    var kindly = "Scripted";
+    if (kind == JOSHUA_REASONING_RULE_BASED) { kindly = "RuleBased"; }
+    _joshua_json_only(d, inner, kindly, field)?;
     var all = _joshua_json_need_list(d, inner, field)?;
     var s: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(_joshua_reasoning_strategy_make(kind, 0, d.err)?);
     for (var i = 0; i < bayan_json_v_arr_len(all); i += 1) {
@@ -5935,11 +6132,7 @@ fn _joshua_reasoning_strategy_read(d: *JoshuaJson, v, key: cstring): Result {
 #must_use
 fn _joshua_strategy_read_one(d: *JoshuaJson, v, s: *JoshuaReasoningStrategy): Result {
     if (s.kind == JOSHUA_REASONING_SCRIPTED) {
-        var a: *JoshuaNpcAction = joshua_npc_action_of(_joshua_npc_action_read(d, v, 0)?);
-        var t, bad = joshua_reasoning_strategy_add_action(s, a, d.err);
-        if (t == Ok) { return Ok(0); }
-        joshua_npc_action_free(a);
-        return Err(bad);
+        return _joshua_strategy_take_action(s, joshua_npc_action_of(_joshua_npc_action_read(d, v, 0)?), d.err);
     }
     var r: *JoshuaNpcRule = joshua_npc_rule_of(_joshua_npc_rule_read(d, v)?);
     var t, bad = joshua_reasoning_strategy_add_rule(s, r, d.err);
@@ -6111,6 +6304,13 @@ fn joshua_npc_free(n: *JoshuaNpc): i64 {
     _joshua_walk_drop(_joshua_npc_walk_of(n));
     if (n.in_sight != 0) { vec_free_a(fl_allocator(), n.in_sight); }
     return free_via(fl_allocator(), n);
+}
+
+# Gives a list of NPCs back, which joshua has made, with all of them. 0 is fine.
+fn joshua_npcs_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_npc_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
 }
 
 # Gives it another strategy, which it owns from then on. A script goes on from the place at which another one would be
@@ -7089,4 +7289,1080 @@ fn _joshua_walk_read(d: *JoshuaJson, v, w: *JoshuaWalk): Result {
     c.tick_rate_hz = w.rate;
     c.time_scale = w.scale;
     return joshua_simulation_config_validate(&c, d.err);
+}
+
+# --- scene.cyr ---
+
+# scene.cyr — scenes: who and what is there at the beginning, where, and with which personality. People write them as
+# TOML or CYML, and a program can build them or keep them as JSON.
+#
+#     var t, v = joshua_scene_definition_from_toml(text, &err);
+#     var scene: *JoshuaSceneDefinition = joshua_scene_definition_of(v);
+#     t, v = joshua_simulation_load_scene(sim, scene, &err);                # the NPCs, for joshua_simulation_tick_npcs
+#
+# In TOML there are `[[templates]]` and `[[entities]]`:
+#
+#     name = "Gate"                                        # needed; `description` and `seed` can follow
+#     seed = 1983
+#
+#     [[templates]]                                        # name, kind, tags, properties, npc
+#     name = "guard"
+#     kind = "Npc"
+#     npc = { personality_prompt = "You guard the gate.", perception_radius = 30.0 }
+#
+#     [[entities]]                                         # the same, and position, rotation, active, template
+#     name = "alice"
+#     kind = "Npc"
+#     template = "guard"
+#     position = [3.0, 0.0, 4.0]
+#
+# In CYML each `[[entries]]` is an entity, or a template when it says `entry = "template"`. The text below its `---` is
+# the personality of its `npc`. A word that none of them knows is a mistake, and not passed over (C32): what is a
+# game's own stands in `properties`.
+
+# ── an NPC in a scene ────────────────────
+
+# Who an NPC of a scene is, as in JoshuaNpcConfig, and how it decides.
+# rust src/scene.rs: SceneNpcConfig
+struct JoshuaSceneNpcConfig {
+    personality_prompt: Str;
+    perception_radius: f64;
+    memory_capacity;
+    speed: f64;
+    strategy: *JoshuaReasoningStrategy;
+}
+
+# What an address of one is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_scene_npc_config_of(p): *JoshuaSceneNpcConfig { return p; }
+
+# An NPC with this personality and what holds in a file where nothing else is said: a radius of 50, room for 100
+# memories, a speed of 3 and decisions from outside. Whoever makes it gives it back with joshua_scene_npc_config_free,
+# until a template or an entity takes it.
+# rust src/scene.rs: SceneNpcConfig::new
+#must_use
+fn joshua_scene_npc_config_new(prompt: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(prompt, err)?;
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaSceneNpcConfig));
+    var c: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(own);
+    if (c == 0) { return _joshua_scene_no_memory(err); }
+    c.perception_radius = 50.0;
+    c.memory_capacity = 100;
+    c.speed = 3.0;
+    c.personality_prompt = _joshua_keep(prompt);
+    var t, s = joshua_reasoning_strategy_random(err);
+    c.strategy = s;
+    if (t == Ok && c.personality_prompt != 0) { return Ok(c); }
+    if (t == Err) { c.strategy = 0; }
+    joshua_scene_npc_config_free(c);
+    return _joshua_scene_no_memory(err);
+}
+
+# Gives it back with its strategy. 0 is fine.
+fn joshua_scene_npc_config_free(c: *JoshuaSceneNpcConfig): i64 {
+    if (c == 0) { return 0; }
+    _joshua_give_back(c.personality_prompt);
+    joshua_reasoning_strategy_free(c.strategy);
+    return free_via(fl_allocator(), c);
+}
+
+# Gives it another strategy, which it owns from then on.
+# rust src/scene.rs: SceneNpcConfig::with_strategy
+fn joshua_scene_npc_config_set_strategy(c: *JoshuaSceneNpcConfig, s: *JoshuaReasoningStrategy): i64 {
+    if (c.strategy != s) { joshua_reasoning_strategy_free(c.strategy); }
+    c.strategy = s;
+    return 0;
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_scene_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for a scene");
+}
+
+# ── templates and entities ────────────────────
+
+# What entities have in common. `entity` has the name of the template, and the kind, the tags and the properties that
+# they get. Where it is and whether it is active counts for nothing: each says that itself. `npc` is who they are, or 0.
+# All functions for entities work on `entity`.
+# rust src/scene.rs: EntityTemplate
+struct JoshuaEntityTemplate { entity: *JoshuaEntity; npc: *JoshuaSceneNpcConfig; }
+
+# What an address of a template is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_entity_template_of(p): *JoshuaEntityTemplate { return p; }
+
+# An entity as it will be when the scene begins. `entity` has no ID yet: it gets one when it comes into a world. `npc`
+# is who it is, or 0, and `template` the name of the template that it is made by, or 0. That one decides its kind.
+# rust src/scene.rs: SceneEntity
+struct JoshuaSceneEntity { entity: *JoshuaEntity; npc: *JoshuaSceneNpcConfig; template: Str; }
+
+# What an address of one is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_scene_entity_of(p): *JoshuaSceneEntity { return p; }
+
+# A template with this name and kind, and nothing else. `custom` is the name of a kind of the game's own, and 0 for
+# joshua's. Whoever makes it gives it back with joshua_entity_template_free, until a scene takes it.
+# rust src/scene.rs: EntityTemplate::new
+#must_use
+fn joshua_entity_template_new(name: Str, kind, custom: Str, err: *JoshuaError): Result {
+    return _joshua_entity_template_make(_joshua_scene_entity_body(name, kind, custom, err)?, 0, err);
+}
+
+# An entity with this name and kind at the origin, active, and nothing else. See joshua_entity_template_new.
+# rust src/scene.rs: SceneEntity::new, SceneEntity::with_position
+#must_use
+fn joshua_scene_entity_new(name: Str, kind, custom: Str, err: *JoshuaError): Result {
+    return _joshua_scene_entity_make(_joshua_scene_entity_body(name, kind, custom, err)?, 0, 0, err);
+}
+
+# The entity in one of the two, without an ID.
+#must_use
+fn _joshua_scene_entity_body(name: Str, kind, custom: Str, err: *JoshuaError): Result {
+    if (kind < JOSHUA_ENTITY_NPC || kind > JOSHUA_ENTITY_CUSTOM || (kind == JOSHUA_ENTITY_CUSTOM) != (custom != 0)) {
+        return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "there is no such kind of entity");
+    }
+    var none: JoshuaEntityId;
+    memset(&none, 0, sizeof(JoshuaEntityId));
+    return _joshua_entity_with(&none, name, kind, custom, err);
+}
+
+# A template of its parts, which it owns. After an `Err` they have been given back.
+#must_use
+fn _joshua_entity_template_make(e: *JoshuaEntity, npc: *JoshuaSceneNpcConfig, err: *JoshuaError): Result {
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaEntityTemplate));
+    var t: *JoshuaEntityTemplate = joshua_entity_template_of(own);
+    if (t == 0) {
+        joshua_entity_free(e);
+        joshua_scene_npc_config_free(npc);
+        return _joshua_scene_no_memory(err);
+    }
+    t.entity = e;
+    t.npc = npc;
+    return Ok(t);
+}
+
+# The same of an entity. The name of the template is copied; 0 is none.
+#must_use
+fn _joshua_scene_entity_make(e: *JoshuaEntity, npc: *JoshuaSceneNpcConfig, like: Str, err: *JoshuaError): Result {
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaSceneEntity));
+    var s: *JoshuaSceneEntity = joshua_scene_entity_of(own);
+    var name: Str = 0;
+    if (like != 0) { name = _joshua_keep(like); }
+    if (s == 0 || (like != 0 && name == 0)) {
+        if (s != 0) { free_via(fl_allocator(), s); }
+        _joshua_give_back(name);
+        joshua_entity_free(e);
+        joshua_scene_npc_config_free(npc);
+        return _joshua_scene_no_memory(err);
+    }
+    s.entity = e;
+    s.npc = npc;
+    s.template = name;
+    return Ok(s);
+}
+
+# Gives a template back with all that is in it. 0 is fine.
+fn joshua_entity_template_free(t: *JoshuaEntityTemplate): i64 {
+    if (t == 0) { return 0; }
+    joshua_entity_free(t.entity);
+    joshua_scene_npc_config_free(t.npc);
+    return free_via(fl_allocator(), t);
+}
+
+# Gives an entity back with all that is in it. 0 is fine.
+fn joshua_scene_entity_free(s: *JoshuaSceneEntity): i64 {
+    if (s == 0) { return 0; }
+    joshua_entity_free(s.entity);
+    joshua_scene_npc_config_free(s.npc);
+    _joshua_give_back(s.template);
+    return free_via(fl_allocator(), s);
+}
+
+# Says who the entities of a template are. The template owns it from then on. 0 is nobody.
+# rust src/scene.rs: EntityTemplate::with_npc
+fn joshua_entity_template_set_npc(t: *JoshuaEntityTemplate, npc: *JoshuaSceneNpcConfig): i64 {
+    if (t.npc != npc) { joshua_scene_npc_config_free(t.npc); }
+    t.npc = npc;
+    return 0;
+}
+
+# Says who an entity is, whatever its template says. The entity owns it from then on. 0 leaves it to the template.
+# rust src/scene.rs: SceneEntity::with_npc
+fn joshua_scene_entity_set_npc(s: *JoshuaSceneEntity, npc: *JoshuaSceneNpcConfig): i64 {
+    if (s.npc != npc) { joshua_scene_npc_config_free(s.npc); }
+    s.npc = npc;
+    return 0;
+}
+
+# Names the template that an entity is made by. 0 is none.
+# rust src/scene.rs: SceneEntity::with_template
+#must_use
+fn joshua_scene_entity_set_template(s: *JoshuaSceneEntity, name: Str, err: *JoshuaError): Result {
+    var own: Str = 0;
+    if (name != 0) {
+        _joshua_need_utf8(name, err)?;
+        own = _joshua_keep(name);
+        if (own == 0) { return _joshua_scene_no_memory(err); }
+    }
+    _joshua_give_back(s.template);
+    s.template = own;
+    return Ok(0);
+}
+
+# ── the scene ────────────────────
+
+# A scene. With `has_seed` it has a `seed`, which the simulation takes over when it is loaded. `templates` has the
+# addresses of JoshuaEntityTemplate, and `entities` those of JoshuaSceneEntity, in the order in which they come.
+# rust src/scene.rs: SceneDefinition
+struct JoshuaSceneDefinition { name: Str; description: Str; has_seed; seed; templates; entities; }
+
+# What an address of a scene is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_scene_definition_of(p): *JoshuaSceneDefinition { return p; }
+
+# A scene with this name, and nothing in it. Whoever makes it gives it back with joshua_scene_definition_free.
+# rust src/scene.rs: SceneDefinition::new
+#must_use
+fn joshua_scene_definition_new(name: Str, err: *JoshuaError): Result {
+    return _joshua_scene_definition_make(name, "", err);
+}
+
+# The same with a description.
+#must_use
+fn _joshua_scene_definition_make(name: Str, description: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(name, err)?;
+    _joshua_need_utf8(description, err)?;
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaSceneDefinition));
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(own);
+    if (s == 0) { return _joshua_scene_no_memory(err); }
+    memset(s, 0, sizeof(JoshuaSceneDefinition));
+    s.name = _joshua_keep(name);
+    s.description = _joshua_keep(description);
+    s.templates = vec_with_capacity_a(fl_allocator(), 0);
+    s.entities = vec_with_capacity_a(fl_allocator(), 0);
+    if (s.name != 0 && s.description != 0 && s.templates != 0 && s.entities != 0) { return Ok(s); }
+    joshua_scene_definition_free(s);
+    return _joshua_scene_no_memory(err);
+}
+
+# Gives a scene back with all that is in it. What was spawned of it stays. 0 is fine.
+fn joshua_scene_definition_free(s: *JoshuaSceneDefinition): i64 {
+    if (s == 0) { return 0; }
+    _joshua_give_back(s.name);
+    _joshua_give_back(s.description);
+    if (s.templates != 0) {
+        for (var i = 0; i < vec_len(s.templates); i += 1) { joshua_entity_template_free(vec_get(s.templates, i)); }
+        vec_free_a(fl_allocator(), s.templates);
+    }
+    if (s.entities != 0) {
+        for (var i = 0; i < vec_len(s.entities); i += 1) { joshua_scene_entity_free(vec_get(s.entities, i)); }
+        vec_free_a(fl_allocator(), s.entities);
+    }
+    return free_via(fl_allocator(), s);
+}
+
+# Says in words what the scene is.
+#must_use
+fn joshua_scene_definition_describe(s: *JoshuaSceneDefinition, description: Str, err: *JoshuaError): Result {
+    _joshua_need_utf8(description, err)?;
+    var own: Str = _joshua_keep(description);
+    if (own == 0) { return _joshua_scene_no_memory(err); }
+    _joshua_give_back(s.description);
+    s.description = own;
+    return Ok(0);
+}
+
+# Gives it a seed.
+fn joshua_scene_definition_set_seed(s: *JoshuaSceneDefinition, seed): i64 {
+    s.seed = seed;
+    s.has_seed = 1;
+    return 0;
+}
+
+# Adds a template behind the others. The scene owns it from then on, but not after an `Err`.
+#must_use
+fn joshua_scene_definition_add_template(s: *JoshuaSceneDefinition, t: *JoshuaEntityTemplate,
+  err: *JoshuaError): Result {
+    if (vec_push_a(fl_allocator(), s.templates, t) < 0) { return _joshua_scene_no_memory(err); }
+    return Ok(0);
+}
+
+# Adds an entity behind the others. The scene owns it from then on, but not after an `Err`.
+#must_use
+fn joshua_scene_definition_add_entity(s: *JoshuaSceneDefinition, e: *JoshuaSceneEntity, err: *JoshuaError): Result {
+    if (vec_push_a(fl_allocator(), s.entities, e) < 0) { return _joshua_scene_no_memory(err); }
+    return Ok(0);
+}
+
+# The first template with this name, or 0.
+# rust src/scene.rs: SceneDefinition::find_template
+#must_use
+fn joshua_scene_definition_find_template(s: *JoshuaSceneDefinition, name: Str): *JoshuaEntityTemplate {
+    for (var i = 0; i < vec_len(s.templates); i += 1) {
+        var t: *JoshuaEntityTemplate = joshua_entity_template_of(vec_get(s.templates, i));
+        if (str_eq(t.entity.name, name) == 1) { return t; }
+    }
+    return joshua_entity_template_of(0);
+}
+
+# ── looking for mistakes ────────────────────
+
+# Looks for what would spawn wrong or not at all: two templates with one name, a template that there isn't, a position
+# or rotation that is not finite, and an NPC whose radius, speed or room for memories is negative or no number. A
+# radius can be infinite. Whoever spawns a scene needn't ask: that looks as well.
+# rust src/scene.rs: SceneDefinition::validate
+#must_use
+fn joshua_scene_definition_validate(s: *JoshuaSceneDefinition, err: *JoshuaError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _joshua_scene_no_memory(err); }
+    var t, v = _joshua_scene_check(s, al, err);
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# The same. `Ok` with the templates by their names, a map in the memory of `al`.
+#must_use
+fn _joshua_scene_check(s: *JoshuaSceneDefinition, al, err: *JoshuaError): Result {
+    var named = map_new_str_a(al);
+    if (named == 0) { return _joshua_scene_no_memory(err); }
+    for (var i = 0; i < vec_len(s.templates); i += 1) {
+        var t: *JoshuaEntityTemplate = joshua_entity_template_of(vec_get(s.templates, i));
+        if (map_has(named, t.entity.name) == 1) {
+            return _joshua_scene_wrong(s, "there are two templates '", t.entity.name, "'", 0, 0, err);
+        }
+        if (map_set_a(al, named, t.entity.name, t) != 0) { return _joshua_scene_no_memory(err); }
+        _joshua_scene_check_npc(s, "template '", t.entity, t.npc, err)?;
+    }
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var e: *JoshuaSceneEntity = joshua_scene_entity_of(vec_get(s.entities, i));
+        if (e.template != 0 && map_has(named, e.template) == 0) {
+            return _joshua_scene_wrong(s, "template '", e.template, "' of entity '", e.entity.name, "' not found",
+              err);
+        }
+        var p: *f64 = joshua_entity_position(e.entity);
+        var r: *f64 = joshua_entity_rotation(e.entity);
+        for (var k = 0; k < 3; k += 1) {
+            if (f64_is_finite(p[k]) == 1 && f64_is_finite(r[k]) == 1) { continue; }
+            return _joshua_scene_wrong(s, "position or rotation of entity '", e.entity.name, "' is not finite", 0, 0,
+              err);
+        }
+        _joshua_scene_check_npc(s, "entity '", e.entity, e.npc, err)?;
+    }
+    return Ok(named);
+}
+
+# Looks at the NPC of a template or an entity, or 0.
+#must_use
+fn _joshua_scene_check_npc(s: *JoshuaSceneDefinition, owner: cstring, e: *JoshuaEntity, npc: *JoshuaSceneNpcConfig,
+  err: *JoshuaError): Result {
+    if (npc == 0) { return Ok(0); }
+    var bad = 0;
+    if (f64_ge(npc.perception_radius, 0.0) == 0) { bad = "' has a bad perception radius"; }
+    if (f64_is_finite(npc.speed) == 0 || npc.speed < 0.0) { bad = "' has a bad speed"; }
+    if (npc.memory_capacity < 0) { bad = "' has a bad memory capacity"; }
+    if (bad == 0) { return Ok(0); }
+    return _joshua_scene_wrong(s, owner, e.name, bad, 0, 0, err);
+}
+
+# Fails over a scene: "scene 'Gate': template 'guard' of entity 'alice' not found". `y` and `after` can be 0.
+#must_use
+fn _joshua_scene_wrong(s: *JoshuaSceneDefinition, before: cstring, x: Str, between: cstring, y: Str, after: cstring,
+  err: *JoshuaError): Result {
+    if (err != 0) {
+        var t: JoshuaText;
+        _joshua_error_begin(err, JOSHUA_ERR_INVALID_PARAMETER, &t);
+        _joshua_text_cstr(&t, "scene '");
+        _joshua_text_bytes(&t, str_data(s.name), str_len(s.name));
+        _joshua_text_cstr(&t, "': ");
+        _joshua_text_cstr(&t, before);
+        _joshua_text_bytes(&t, str_data(x), str_len(x));
+        _joshua_text_cstr(&t, between);
+        if (y != 0) {
+            _joshua_text_bytes(&t, str_data(y), str_len(y));
+            _joshua_text_cstr(&t, after);
+        }
+    }
+    return Err(JOSHUA_ERR_INVALID_PARAMETER);
+}
+
+# ── spawning ────────────────────
+
+# An entity that joshua_scene_definition_spawn_into has spawned: its ID, and who it is, or 0.
+struct JoshuaSceneSpawned { entity_id: JoshuaEntityId; config: *JoshuaNpcConfig; }
+
+# What an address of one in the list is.
+#must_use
+#inline
+fn joshua_scene_spawned_of(p): *JoshuaSceneSpawned { return p; }
+
+# Gives a list of them back. Their entities stay. 0 is fine.
+fn joshua_scene_spawned_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var s: *JoshuaSceneSpawned = joshua_scene_spawned_of(vec_get(list, i));
+        joshua_npc_config_free(s.config);
+        free_via(fl_allocator(), s);
+    }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# Spawns all entities of a scene into a world, in their order. Each has an ID that is another one in every run. `Ok`
+# with a vec that has the address of a JoshuaSceneSpawned for each; the caller gives it back with
+# joshua_scene_spawned_free. How the NPCs decide is not in it: see joshua_scene_definition_spawn_npcs. After an `Err`
+# the world is as it was.
+# rust src/scene.rs: SceneDefinition::spawn_into
+#must_use
+fn joshua_scene_definition_spawn_into(s: *JoshuaSceneDefinition, w: *JoshuaWorld, err: *JoshuaError): Result {
+    return _joshua_scene_spawn(s, w, 0, 0, err);
+}
+
+# Spawns all entities as above, and makes the NPCs. `Ok` with a vec of them in the order of the scene, for
+# joshua_simulation_tick_npcs; the caller gives it back with joshua_npcs_free.
+# rust src/scene.rs: SceneDefinition::spawn_npcs
+#must_use
+fn joshua_scene_definition_spawn_npcs(s: *JoshuaSceneDefinition, w: *JoshuaWorld, err: *JoshuaError): Result {
+    return _joshua_scene_spawn(s, w, 0, 1, err);
+}
+
+# Spawns a scene into a simulation, and makes the NPCs, with the IDs that are next: in every run the same. The result
+# of the next tick has an event for each entity. The seed of a scene that has one takes the place of the simulation's,
+# and the random numbers begin anew; that is an error once the simulation was started. `Ok` with a vec of the NPCs; the
+# caller gives it back with joshua_npcs_free. After an `Err` the simulation is as it was.
+# rust src/simulation.rs: Simulation::load_scene
+#must_use
+fn joshua_simulation_load_scene(sim: *JoshuaSimulation, s: *JoshuaSceneDefinition, err: *JoshuaError): Result {
+    var seed = sim.config.seed;
+    var rng: JoshuaRng;
+    rng = sim.rng;
+    var issued = sim.ids_issued;
+    if (s.has_seed != 0) {
+        if (sim.state != JOSHUA_SIMULATION_IDLE) {
+            return _joshua_simulation_cannot(sim, "cannot change the seed in state ", err);
+        }
+        sim.config.seed = s.seed;
+        sim.ids_issued = 0;
+        joshua_rng_init(joshua_simulation_rng(sim), s.seed, 0);
+    }
+    var t, npcs = _joshua_scene_spawn(s, sim.world, sim, 1, err);
+    if (t == Err) {
+        sim.config.seed = seed;
+        sim.rng = rng;
+        sim.ids_issued = issued;
+        return Err(npcs);
+    }
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::simulation", "scene loaded");
+    _joshua_event_str(&event, "scene", s.name);
+    _joshua_event_int(&event, "npcs", vec_len(npcs));
+    _joshua_event_end(&event);
+    #endif
+    return Ok(npcs);
+}
+
+# What is being spawned: the templates by name, for which simulation or 0, whether NPCs are wanted and not only their
+# configurations, how long a tick is for them, and the entities and NPCs so far. Without a simulation `bits` has the
+# random bits of two IDs for each entity.
+struct JoshuaSpawning { named; sim: *JoshuaSimulation; whole; tick: f64; bits; made; out; }
+
+# Spawns a scene, into the world of `sim` when that isn't 0. `Ok` with the NPCs, or without `whole` with what
+# joshua_scene_definition_spawn_into gives.
+#
+# First all is made, and then it comes into the world. So nearly everything that can fail does so before the first
+# entity is there, and where it is later, those that have come go again.
+#must_use
+fn _joshua_scene_spawn(s: *JoshuaSceneDefinition, w: *JoshuaWorld, sim: *JoshuaSimulation, whole,
+  err: *JoshuaError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _joshua_scene_no_memory(err); }
+    var g: JoshuaSpawning;
+    memset(&g, 0, sizeof(JoshuaSpawning));
+    g.sim = sim;
+    g.whole = whole;
+    var n = vec_len(s.entities);
+    var t, v = _joshua_scene_check(s, al, err);
+    g.named = v;
+    if (t == Ok) { t, v = joshua_world_reserve(w, n, err); }
+    if (t == Ok) {
+        #ifdef JOSHUA_LOGGING
+        var event: JoshuaEvent;
+        _joshua_event(&event, SK_DEBUG, "joshua::scene", "spawning scene into world");
+        _joshua_event_str(&event, "scene", s.name);
+        _joshua_event_int(&event, "entity_count", n);
+        _joshua_event_end(&event);
+        #endif
+        var tick: f64 = 0.0;
+        var fine = sim == 0 || _joshua_clock_time(_joshua_simulation_clock(sim), 1, &tick) == 1;
+        g.tick = tick;
+        g.made = vec_with_capacity_a(fl_allocator(), n);
+        g.out = vec_with_capacity_a(fl_allocator(), n);
+        g.bits = alloc_via(al, 32 * n + 8);
+        if (fine == 0 || g.made == 0 || g.out == 0 || g.bits == 0) { t, v = _joshua_scene_no_memory(err); }
+        if (t == Ok && sim == 0) { t, v = _joshua_uuid_draw(g.bits, 2 * n, err); }
+    }
+    for (var i = 0; i < n && t == Ok; i += 1) { t, v = _joshua_scene_make_one(&g, vec_get(s.entities, i), err); }
+    arena_free(allocator_state(al));
+    if (t == Ok) { t, v = _joshua_scene_settle(g.made, w, sim, err); }
+    if (t == Ok) {
+        vec_free_a(fl_allocator(), g.made);
+        return Ok(g.out);
+    }
+    if (g.made != 0) { _joshua_world_drop(g.made); }
+    if (whole == 1) { joshua_npcs_free(g.out); } else { joshua_scene_spawned_free(g.out); }
+    return Err(v);
+}
+
+# Makes an entity of a scene with its template, and who it is. The one goes into `made` and the other into `out`, which
+# have room for them.
+#must_use
+fn _joshua_scene_make_one(g: *JoshuaSpawning, d: *JoshuaSceneEntity, err: *JoshuaError): Result {
+    var id: JoshuaEntityId;
+    var bits = g.bits + 32 * vec_len(g.made);
+    var like: *JoshuaEntityTemplate = joshua_entity_template_of(0);
+    if (d.template != 0) { like = joshua_entity_template_of(map_get(g.named, d.template)); }
+    var npc: *JoshuaSceneNpcConfig = d.npc;
+    if (npc == 0 && like != 0) { npc = like.npc; }
+    if (g.sim != 0) { joshua_simulation_next_entity_id(g.sim, &id); } else {
+        _joshua_uuid_set(&id, load64(bits), load64(bits + 8));
+    }
+    var e: *JoshuaEntity = joshua_entity_of(_joshua_scene_resolve(d.entity, like, &id, err)?);
+    vec_push_a(fl_allocator(), g.made, e);
+    var config: *JoshuaNpcConfig = joshua_npc_config_of(0);
+    if (npc != 0) { config = joshua_npc_config_of(_joshua_scene_config(g, npc, e.name, bits + 16, err)?); }
+    if (g.whole == 1) {
+        if (npc == 0) { return Ok(0); }
+        var t, n = _joshua_scene_npc(g, npc, config, &id, err);
+        if (t == Ok) {
+            vec_push_a(fl_allocator(), g.out, n);
+            return Ok(0);
+        }
+        joshua_npc_config_free(config);
+        return Err(n);
+    }
+    var one: *JoshuaSceneSpawned = joshua_scene_spawned_of(alloc_via(fl_allocator(), sizeof(JoshuaSceneSpawned)));
+    if (one == 0) {
+        joshua_npc_config_free(config);
+        return _joshua_scene_no_memory(err);
+    }
+    one.entity_id = id;
+    one.config = config;
+    vec_push_a(fl_allocator(), g.out, one);
+    return Ok(0);
+}
+
+# A new configuration of an NPC in a scene, with an ID of its own, which in no simulation is made of `bits`.
+#must_use
+fn _joshua_scene_config(g: *JoshuaSpawning, npc: *JoshuaSceneNpcConfig, name: Str, bits,
+  err: *JoshuaError): Result {
+    var id: JoshuaNpcId;
+    if (g.sim == 0) { _joshua_uuid_set(&id, load64(bits), load64(bits + 8)); } else {
+        joshua_npc_id_from_seed(&id, g.sim.config.seed, g.sim.ids_issued);
+    }
+    var made = _joshua_npc_config_with(&id, name, npc.personality_prompt, err)?;
+    var c: *JoshuaNpcConfig = joshua_npc_config_of(made);
+    c.perception_radius = npc.perception_radius;
+    c.memory_capacity = npc.memory_capacity;
+    c.speed = npc.speed;
+    return Ok(c);
+}
+
+# A new NPC with that configuration, which it owns, but not after an `Err`.
+#must_use
+fn _joshua_scene_npc(g: *JoshuaSpawning, npc: *JoshuaSceneNpcConfig, c: *JoshuaNpcConfig, id: *JoshuaEntityId,
+  err: *JoshuaError): Result {
+    var copy = joshua_reasoning_strategy_copy(npc.strategy, err)?;
+    var s: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(copy);
+    var t, v = joshua_npc_new(c, id, s, err);
+    if (t == Err) {
+        joshua_reasoning_strategy_free(s);
+        return Err(v);
+    }
+    var n: *JoshuaNpc = joshua_npc_of(v);
+    if (g.sim != 0) { n.tick_secs = g.tick; }
+    return Ok(n);
+}
+
+# A new entity as its template, or 0, and it itself say: the template's kind, tags and properties, and then its own tags
+# behind those, and its own properties in place of those with the same name.
+#must_use
+fn _joshua_scene_resolve(own: *JoshuaEntity, like: *JoshuaEntityTemplate, id: *JoshuaEntityId,
+  err: *JoshuaError): Result {
+    var from: *JoshuaEntity = own;
+    if (like != 0) { from = like.entity; }
+    var e: *JoshuaEntity = joshua_entity_of(_joshua_entity_with(id, own.name, from.kind, from.custom, err)?);
+    e.position = own.position;
+    e.rotation = own.rotation;
+    e.active = own.active;
+    var fine = 1;
+    if (like != 0) { fine = _joshua_entity_copy_texts(e.tags, from.tags); }
+    if (fine == 1) { fine = _joshua_entity_copy_texts(e.tags, own.tags); }
+    if (fine == 1 && like == 0) { fine = _joshua_entity_copy_texts(e.properties, own.properties); }
+    if (fine == 1 && like != 0) { fine = _joshua_scene_merge(e.properties, from.properties, own.properties); }
+    if (fine == 1) { return Ok(e); }
+    joshua_entity_free(e);
+    return _joshua_scene_no_memory(err);
+}
+
+# Copies two lists of properties into a third, each in the order of its names, and of two with one name that in `own`:
+# 1, or 0 without memory.
+#must_use
+fn _joshua_scene_merge(to, from, own): i64 {
+    if (vec_reserve_a(fl_allocator(), to, vec_len(from) + vec_len(own)) != 0) { return 0; }
+    var i = 0;
+    var k = 0;
+    while (i < vec_len(from) || k < vec_len(own)) {
+        var order = 1;                                     # below 0: the next one is in `from` alone
+        if (k == vec_len(own)) { order = -1; } elif (i < vec_len(from)) {
+            order = _joshua_str_order(vec_get(from, i), vec_get(own, k));
+        }
+        var list = own;
+        var at = k;
+        if (order < 0) {
+            list = from;
+            at = i;
+        }
+        if (order <= 0) { i = i + 2; }
+        if (order >= 0) { k = k + 2; }
+        if (_joshua_entity_push(to, vec_get(list, at)) == 0) { return 0; }
+        if (_joshua_entity_push(to, vec_get(list, at + 1)) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Brings the entities into the world, or into the simulation, which notes that they have come. After an `Err` none of
+# them is there, and all belong to the caller.
+#must_use
+fn _joshua_scene_settle(made, w: *JoshuaWorld, sim: *JoshuaSimulation, err: *JoshuaError): Result {
+    for (var i = 0; i < vec_len(made); i += 1) {
+        var t = Ok;
+        var v = 0;
+        if (sim == 0) { t, v = joshua_world_spawn(w, vec_get(made, i), err); } else {
+            t, v = joshua_simulation_spawn(sim, vec_get(made, i), err);
+        }
+        if (t == Ok) { continue; }
+        for (var k = i - 1; k >= 0; k = k - 1) {
+            var gone: *JoshuaEntity = joshua_world_despawn(w, joshua_entity_id(vec_get(made, k)));
+            if (sim != 0) { joshua_tick_event_free(joshua_tick_event_of(vec_pop(sim.events))); }
+        }
+        return Err(v);
+    }
+    return Ok(0);
+}
+
+# ── TOML and CYML ────────────────────
+
+# A new scene from a TOML text. `Err` says where the mistake is: the line, or the entity. A scene that has other
+# mistakes, such as a template that there isn't, can be read, and repaired: see joshua_scene_definition_validate.
+# rust src/scene.rs: SceneDefinition::from_toml
+#must_use
+fn joshua_scene_definition_from_toml(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_scene_begin(&d, err)?;
+    var t, v = _joshua_json_parse_toml(&d, text, 0, str_len(text));
+    if (t == Ok) { t, v = _joshua_scene_definition_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A new scene from a CYML text, as above.
+#must_use
+fn joshua_scene_definition_from_cyml(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_scene_begin(&d, err)?;
+    var t, v = _joshua_scene_cyml_read(&d, text);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# Begins a document that people write.
+#must_use
+fn _joshua_scene_begin(d: *JoshuaJson, err: *JoshuaError): Result {
+    _joshua_json_begin(d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    d.by_hand = 1;
+    return Ok(0);
+}
+
+# Makes a new scene of a CYML text: the head of the file is the scene, and each entry an entity or a template.
+#must_use
+fn _joshua_scene_cyml_read(d: *JoshuaJson, text: Str): Result {
+    var doc = bayan_cyml_parse_a(d.tree, str_data(text), str_len(text));
+    if (doc == 0) { return _joshua_json_no_memory(d); }
+    var v = _joshua_scene_cyml_part(d, text, bayan_cyml_doc_header(doc), bayan_cyml_doc_header_len(doc))?;
+    _joshua_json_only(d, v, 0, "name description seed")?;
+    var n = bayan_cyml_doc_entry_count(doc);
+    var first = bayan_cyml_doc_entry(doc, 0);
+    # Without any `[[entries]]` what is below a `---` is the file's own, and bayan gives both the same head.
+    if (n == 1 && bayan_cyml_entry_header(first) == bayan_cyml_doc_header(doc)) {
+        if (bayan_cyml_entry_body_len(first) > 0) {
+            return _joshua_json_wrong(d, 0, "has a text below the head, which belongs to no entry");
+        }
+        n = 0;
+    }
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(_joshua_scene_head_read(d, v)?);
+    for (var i = 0; i < n; i += 1) {
+        d.around = "entries";
+        d.around_at = i;
+        var t, bad = _joshua_scene_cyml_entry(d, text, bayan_cyml_doc_entry(doc, i), s);
+        if (t == Err) {
+            joshua_scene_definition_free(s);
+            return Err(bad);
+        }
+    }
+    return Ok(s);
+}
+
+# A head in a CYML text as bayan's value. `p` is where it is in memory; an empty one can be 0.
+#must_use
+fn _joshua_scene_cyml_part(d: *JoshuaJson, text: Str, p, n): Result {
+    if (n == 0) { p = str_data(text); }
+    return _joshua_json_parse_toml(d, text, p - str_data(text), n);
+}
+
+# Adds the entity or the template of an entry to the scene.
+#must_use
+fn _joshua_scene_cyml_entry(d: *JoshuaJson, text: Str, e, s: *JoshuaSceneDefinition): Result {
+    var v = _joshua_scene_cyml_part(d, text, bayan_cyml_entry_header(e), bayan_cyml_entry_header_len(e))?;
+    var template = 0;
+    if (bayan_json_v_obj_count_by_cstr(v, "entry") > 0) {
+        var what: Str = _joshua_json_need_text(d, v, "entry")?;
+        template = str_eq_cstr(what, "template");
+        if (template == 0 && str_eq_cstr(what, "entity") == 0) {
+            return _joshua_json_wrong(d, "entry", "has to be entity or template");
+        }
+    }
+    if (bayan_cyml_entry_body_len(e) > 0) {
+        var npc = bayan_json_v_obj_get_by_cstr(v, "npc");
+        if (bayan_json_v_is_obj(npc) == false) {
+            return _joshua_json_wrong(d, 0, "has a text, but no `npc` whose personality it could be");
+        }
+        if (bayan_json_v_obj_count_by_cstr(npc, "personality_prompt") > 0) {
+            return _joshua_json_wrong(d, 0, "has a personality twice: in `personality_prompt` and as the text");
+        }
+        if (unicode_utf8_valid(bayan_cyml_entry_body(e), bayan_cyml_entry_body_len(e)) == 0) {
+            return _joshua_json_wrong(d, 0, "has a text that is not UTF-8");
+        }
+        var said = _joshua_scene_cyml_text(d, bayan_cyml_entry_body(e), bayan_cyml_entry_body_len(e));
+        if (_joshua_json_put(d, npc, "personality_prompt", said) == 0) { return _joshua_json_no_memory(d); }
+    }
+    return _joshua_scene_take(d, v, s, template, 1);
+}
+
+# The text of an entry as bayan's value, with one line end as in TOML: a file that was saved on Windows says the same as
+# any other. 0 without memory.
+fn _joshua_scene_cyml_text(d: *JoshuaJson, p, n): i64 {
+    var own = alloc_via(d.tree, n + 1);
+    if (own == 0) { return 0; }
+    var k = 0;
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(p + i);
+        if (c == 13 && i + 1 < n && load8(p + i + 1) == 10) { continue; }
+        store8(own + k, c);
+        k = k + 1;
+    }
+    var text = str_new_a(d.tree, own, k);
+    if (text == 0) { return 0; }
+    return bayan_json_v_str_new_a(d.tree, text);
+}
+
+# ── JSON ────────────────────
+
+# An NPC of a scene as JSON: `{"personality_prompt":"…","perception_radius":50.0,"memory_capacity":100,"speed":3.0,
+# "strategy":"Random"}`. `Ok` with a Str in the memory of `al`. An infinite radius can't be written (C21).
+# rust src/scene.rs: SceneNpcConfig::json
+#must_use
+fn joshua_scene_npc_config_to_json(c: *JoshuaSceneNpcConfig, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_scene_npc_config_value, c, al, err);
+}
+
+# A new one from such a text. Here and in the three below the rules are those of TOML: what has a default can be left
+# out, and a word that there isn't is a mistake.
+#must_use
+fn joshua_scene_npc_config_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_scene_begin(&d, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_scene_npc_config_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A template as JSON: `{"name":"guard","kind":"Npc","tags":[],"properties":{},"npc":null}`.
+# rust src/scene.rs: EntityTemplate::json
+#must_use
+fn joshua_entity_template_to_json(t: *JoshuaEntityTemplate, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_entity_template_value, t, al, err);
+}
+
+# A new template from such a text.
+#must_use
+fn joshua_entity_template_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_scene_begin(&d, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_entity_template_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# An entity of a scene as JSON: that of an entity without `id`, and `npc` and `template`, each of which can be null.
+# rust src/scene.rs: SceneEntity::json
+#must_use
+fn joshua_scene_entity_to_json(s: *JoshuaSceneEntity, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_scene_entity_value, s, al, err);
+}
+
+# A new one from such a text.
+#must_use
+fn joshua_scene_entity_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_scene_begin(&d, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_scene_entity_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A scene as JSON: `{"name":"Gate","description":"","seed":1983,"templates":[],"entities":[]}`, with null for no seed.
+# rust src/scene.rs: SceneDefinition::json
+#must_use
+fn joshua_scene_definition_to_json(s: *JoshuaSceneDefinition, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_scene_definition_value, s, al, err);
+}
+
+# A new scene from such a text.
+#must_use
+fn joshua_scene_definition_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_scene_begin(&d, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_scene_definition_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# An NPC of a scene as bayan's value, or null for 0. See _joshua_entity_value for 0 as the answer.
+fn _joshua_scene_npc_config_value(d: *JoshuaJson, c: *JoshuaSceneNpcConfig): i64 {
+    if (c == 0) { return bayan_json_v_null_a(d.tree); }
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "personality_prompt", bayan_json_v_str_new_a(d.tree, c.personality_prompt));
+    v = _joshua_json_put(d, v, "perception_radius", _joshua_json_f64(d, "perception_radius", c.perception_radius));
+    v = _joshua_json_put(d, v, "memory_capacity", bayan_json_v_uint_new_a(d.tree, c.memory_capacity));
+    v = _joshua_json_put(d, v, "speed", _joshua_json_f64(d, "speed", c.speed));
+    return _joshua_json_put(d, v, "strategy", _joshua_reasoning_strategy_value(d, c.strategy));
+}
+
+# A template as bayan's value.
+fn _joshua_entity_template_value(d: *JoshuaJson, t: *JoshuaEntityTemplate): i64 {
+    var v = _joshua_entity_put_who(d, bayan_json_v_obj_new_a(d.tree), t.entity);
+    v = _joshua_entity_put_what(d, v, t.entity);
+    return _joshua_json_put(d, v, "npc", _joshua_scene_npc_config_value(d, t.npc));
+}
+
+# An entity of a scene as bayan's value.
+fn _joshua_scene_entity_value(d: *JoshuaJson, s: *JoshuaSceneEntity): i64 {
+    var v = _joshua_entity_put_who(d, bayan_json_v_obj_new_a(d.tree), s.entity);
+    v = _joshua_entity_put_where(d, v, s.entity);
+    v = _joshua_entity_put_what(d, v, s.entity);
+    v = _joshua_json_put(d, v, "npc", _joshua_scene_npc_config_value(d, s.npc));
+    var like = 0;
+    if (s.template == 0) { like = bayan_json_v_null_a(d.tree); } else {
+        like = bayan_json_v_str_new_a(d.tree, s.template);
+    }
+    return _joshua_json_put(d, v, "template", like);
+}
+
+# A scene as bayan's value.
+fn _joshua_scene_definition_value(d: *JoshuaJson, s: *JoshuaSceneDefinition): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "name", bayan_json_v_str_new_a(d.tree, s.name));
+    v = _joshua_json_put(d, v, "description", bayan_json_v_str_new_a(d.tree, s.description));
+    var seed = 0;
+    if (s.has_seed == 0) { seed = bayan_json_v_null_a(d.tree); } else {
+        seed = bayan_json_v_uint_new_a(d.tree, s.seed);
+    }
+    v = _joshua_json_put(d, v, "seed", seed);
+    v = _joshua_json_put(d, v, "templates", _joshua_scene_list_value(d, "templates", s.templates));
+    if (v == 0) { return 0; }
+    return _joshua_json_put(d, v, "entities", _joshua_scene_list_value(d, "entities", s.entities));
+}
+
+# The templates or the entities of a scene as bayan's value.
+fn _joshua_scene_list_value(d: *JoshuaJson, name: cstring, list): i64 {
+    var all = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < vec_len(list) && all != 0; i += 1) {
+        d.around = name;
+        d.around_at = i;
+        var one = 0;
+        if (streq(name, "templates") == 1) { one = _joshua_entity_template_value(d, vec_get(list, i)); } else {
+            one = _joshua_scene_entity_value(d, vec_get(list, i));
+        }
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { return 0; }
+    }
+    return all;
+}
+
+# Makes a new NPC of bayan's value, which is that of the field `key` or the document itself with 0.
+#must_use
+fn _joshua_scene_npc_config_read(d: *JoshuaJson, v, key: cstring): Result {
+    _joshua_json_only(d, v, key, "personality_prompt perception_radius memory_capacity speed strategy")?;
+    var prompt: Str = _joshua_json_need_text(d, v, "personality_prompt")?;
+    var two: f64[2];
+    two[0] = 50.0;
+    two[1] = 3.0;
+    var capacity = 100;
+    if (_joshua_json_left_out(d, v, "perception_radius") == 0) {
+        var x = _joshua_json_need(d, v, "perception_radius")?;
+        two[0] = bayan_json_v_float(x);
+        # In TOML somebody can see as far as there is anything: `inf`.
+        if (bayan_json_v_is_float(x) == false || two[0] != F64_INFINITY) {
+            _joshua_json_need_f64(d, v, "perception_radius", &two)?;
+        }
+    }
+    if (_joshua_json_left_out(d, v, "speed") == 0) { _joshua_json_need_f64(d, v, "speed", &two + 8)?; }
+    if (_joshua_json_left_out(d, v, "memory_capacity") == 0) {
+        capacity = _joshua_json_need_count(d, v, "memory_capacity")?;
+    }
+    var c: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(joshua_scene_npc_config_new(prompt, d.err)?);
+    c.perception_radius = two[0];
+    c.speed = two[1];
+    c.memory_capacity = capacity;
+    if (_joshua_json_left_out(d, v, "strategy") == 1) { return Ok(c); }
+    var t, s = _joshua_json_need(d, v, "strategy");
+    if (t == Ok) { t, s = _joshua_reasoning_strategy_read(d, s, "strategy"); }
+    if (t == Err) {
+        joshua_scene_npc_config_free(c);
+        return Err(s);
+    }
+    joshua_scene_npc_config_set_strategy(c, joshua_reasoning_strategy_of(s));
+    return Ok(c);
+}
+
+# The NPC in the field `npc` of an entity or a template: 0 when it is left out or null.
+#must_use
+fn _joshua_scene_npc_read(d: *JoshuaJson, v): Result {
+    if (_joshua_json_left_out(d, v, "npc") == 1) { return Ok(0); }
+    var x = _joshua_json_need(d, v, "npc")?;
+    if (bayan_json_v_is_null(x) == true) { return Ok(0); }
+    return _joshua_scene_npc_config_read(d, x, "npc");
+}
+
+# Makes a new template of bayan's value. In CYML it has one word more.
+#must_use
+fn _joshua_entity_template_read(d: *JoshuaJson, v, cyml): Result {
+    var words = "name kind tags properties npc";
+    if (cyml == 1) { words = "entry name kind tags properties npc"; }
+    _joshua_json_only(d, v, 0, words)?;
+    var e: *JoshuaEntity = joshua_entity_of(_joshua_scene_entity_body_read(d, v)?);
+    var t, npc = _joshua_scene_npc_read(d, v);
+    if (t == Err) {
+        joshua_entity_free(e);
+        return Err(npc);
+    }
+    return _joshua_entity_template_make(e, npc, d.err);
+}
+
+# Makes a new entity of a scene of bayan's value.
+#must_use
+fn _joshua_scene_entity_read(d: *JoshuaJson, v, cyml): Result {
+    var words = "name kind position rotation active tags properties npc template";
+    if (cyml == 1) { words = "entry name kind position rotation active tags properties npc template"; }
+    _joshua_json_only(d, v, 0, words)?;
+    var like = 0;
+    if (_joshua_json_left_out(d, v, "template") == 0
+      && bayan_json_v_is_null(_joshua_json_need(d, v, "template")?) == false) {
+        like = _joshua_json_need_text(d, v, "template")?;
+    }
+    var e: *JoshuaEntity = joshua_entity_of(_joshua_scene_entity_body_read(d, v)?);
+    var t, npc = _joshua_scene_npc_read(d, v);
+    if (t == Err) {
+        joshua_entity_free(e);
+        return Err(npc);
+    }
+    return _joshua_scene_entity_make(e, npc, like, d.err);
+}
+
+# The entity in one of the two, without an ID.
+#must_use
+fn _joshua_scene_entity_body_read(d: *JoshuaJson, v): Result {
+    var none: JoshuaEntityId;
+    memset(&none, 0, sizeof(JoshuaEntityId));
+    return _joshua_entity_read_as(d, v, &none);
+}
+
+# Makes a new scene of bayan's value.
+#must_use
+fn _joshua_scene_definition_read(d: *JoshuaJson, v): Result {
+    _joshua_json_only(d, v, 0, "name description seed templates entities")?;
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(_joshua_scene_head_read(d, v)?);
+    var t, bad = _joshua_scene_list_read(d, v, "templates", s, 1);
+    if (t == Ok) { t, bad = _joshua_scene_list_read(d, v, "entities", s, 0); }
+    if (t == Ok) { return Ok(s); }
+    joshua_scene_definition_free(s);
+    return Err(bad);
+}
+
+# Makes a new scene of its name, its description and its seed.
+#must_use
+fn _joshua_scene_head_read(d: *JoshuaJson, v): Result {
+    var name: Str = _joshua_json_need_text(d, v, "name")?;
+    var description = 0;
+    if (_joshua_json_left_out(d, v, "description") == 1) { description = str_from_a(d.tree, ""); } else {
+        description = _joshua_json_need_text(d, v, "description")?;
+    }
+    if (description == 0) { return _joshua_json_no_memory(d); }
+    var has_seed = 0;
+    var seed = 0;
+    if (_joshua_json_left_out(d, v, "seed") == 0
+      && bayan_json_v_is_null(_joshua_json_need(d, v, "seed")?) == false) {
+        seed = _joshua_json_need_whole(d, v, "seed")?;
+        has_seed = 1;
+    }
+    var made = _joshua_scene_definition_make(name, description, d.err)?;
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(made);
+    s.has_seed = has_seed;
+    s.seed = seed;
+    return Ok(s);
+}
+
+# Adds all templates or all entities of a field to the scene.
+#must_use
+fn _joshua_scene_list_read(d: *JoshuaJson, v, key: cstring, s: *JoshuaSceneDefinition, template): Result {
+    if (_joshua_json_left_out(d, v, key) == 1) { return Ok(0); }
+    var all = _joshua_json_need_list(d, v, key)?;
+    for (var i = 0; i < bayan_json_v_arr_len(all); i += 1) {
+        d.around = key;
+        d.around_at = i;
+        _joshua_scene_take(d, bayan_json_v_arr_get(all, i), s, template, 0)?;
+    }
+    d.around = 0;
+    return Ok(0);
+}
+
+# Adds the template or the entity that a value says to the scene.
+#must_use
+fn _joshua_scene_take(d: *JoshuaJson, v, s: *JoshuaSceneDefinition, template, cyml): Result {
+    if (template == 1) {
+        var one: *JoshuaEntityTemplate = joshua_entity_template_of(_joshua_entity_template_read(d, v, cyml)?);
+        var t, bad = joshua_scene_definition_add_template(s, one, d.err);
+        if (t == Ok) { return Ok(0); }
+        joshua_entity_template_free(one);
+        return Err(bad);
+    }
+    var e: *JoshuaSceneEntity = joshua_scene_entity_of(_joshua_scene_entity_read(d, v, cyml)?);
+    var t, bad = joshua_scene_definition_add_entity(s, e, d.err);
+    if (t == Ok) { return Ok(0); }
+    joshua_scene_entity_free(e);
+    return Err(bad);
 }

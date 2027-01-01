@@ -65,6 +65,12 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 48 | `NpcMemory::iter` and `recent` give iterators and lists, `perceive` the entities with their names | `joshua_npc_memory_entry` and `_recent` give one by its number. `joshua_npc_perceive` gives copies, which the caller gives back | Cyrius has no iterators and no destructors | phase 4.1 |
 | 49 | The way around obstacles is found by a closure | By a function with a `ctx` of its own, which adds places with `joshua_route_add` | Cyrius functions have no surroundings of their own | phase 4.1 |
 | 50 | `priority` and `speed` may be missing in JSON | Every field has to be there. Scenes, which people write, may leave them out (4.2) | A field that is missing in a saved file is a mistake | phase 4.1 |
+| 51 | A word in a scene that there isn't is passed over | The scene is refused: `entities[1]: there is no such word: postion`. So is a scene as JSON, but for that the rules are the same as in TOML | A mistake in what people write by hand would go unseen | C32 |
+| 52 | `inf` and `nan` in a scene are read, and found by `validate`; in `properties` they become `null` | Both are refused when the scene is read, but for a radius of `inf` | Neither can be saved (C21) | D17 |
+| 53 | A date in `properties` becomes an object with a name that is private to the crate `toml` | Its text, as it is written | That is what a game can use | phase 4.2 |
+| 54 | – | Refused in a scene in CYML: a text for an entry without an `npc`, a personality both as the text and in `personality_prompt`, and a text below the head without any entry | Each would say something that nobody hears | C33, D17 |
+| 55 | `SceneEntity` and `EntityTemplate` have fields of their own for tags, properties, kind and place | Both have a `JoshuaEntity` in them, for which there are functions already | One way to tag and to set instead of three | phase 4.2 |
+| 56 | `SceneDefinition::to_toml` | Not there yet: a scene is saved as JSON until the pin moves to a cyrius whose bayan writes TOML | joshua writes none of its own ([0005](0005-bayan-reads-and-writes-json.md)) | K12, phase 4.3 |
 
 ## Consequences
 

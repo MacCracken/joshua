@@ -1,0 +1,100 @@
+# scene.bcyr — what scenes cost: the benchmark of 0.2.0, loading into a simulation, and reading the files.
+
+var scene = 0;
+var npcs_scene = 0;
+var toml = 0;
+var cyml = 0;
+var json = 0;
+
+# A scene with 100 props.
+fn props(): *JoshuaSceneDefinition {
+    var t, s = joshua_scene_definition_new("bench", 0);
+    for (var i = 0; i < 100; i += 1) {
+        var u, e = joshua_scene_entity_new("prop", JOSHUA_ENTITY_PROP, 0, 0);
+        hvec3d_set(joshua_entity_position(joshua_scene_entity_of(e).entity), f64_from(i), 0.0, 0.0);
+        u, e = joshua_scene_definition_add_entity(s, e, 0);
+    }
+    return joshua_scene_definition_of(s);
+}
+
+# A scene with 100 guards of one template, as TOML or as CYML.
+fn guards(list: cstring, like: cstring): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"bench\"\n\n");
+    str_builder_add_cstr(sb, like);
+    for (var i = 0; i < 100; i += 1) {
+        str_builder_add_cstr(sb, list);
+        str_builder_add_cstr(sb, "name = \"guard ");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\"\nkind = \"Npc\"\ntemplate = \"guard\"\ntags = [\"patrol\"]\nposition = [");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, ".5, 0.0, 0.25]\nproperties = { rank = \"sergeant\", armor = 3 }\n\n");
+    }
+    return str_builder_build(sb);
+}
+
+# rust benches/benchmarks.rs: scene_spawn_100
+fn spawn() {
+    var t, w = joshua_world_new(0);
+    var u, list = joshua_scene_definition_spawn_into(scene, w, 0);
+    joshua_scene_spawned_free(list);
+    joshua_world_free(w);
+    return u;
+}
+# 100 NPCs into a simulation.
+fn load() {
+    var t, sim = joshua_simulation_new(0, 0);
+    var u, npcs = joshua_simulation_load_scene(sim, npcs_scene, 0);
+    joshua_npcs_free(npcs);
+    joshua_simulation_free(sim);
+    return u;
+}
+# Reading the same scene: from TOML,
+fn read_toml() {
+    var t, s = joshua_scene_definition_from_toml(toml, 0);
+    joshua_scene_definition_free(s);
+    return t;
+}
+# from CYML,
+fn read_cyml() {
+    var t, s = joshua_scene_definition_from_cyml(cyml, 0);
+    joshua_scene_definition_free(s);
+    return t;
+}
+# and from JSON.
+fn read_json() {
+    var t, s = joshua_scene_definition_from_json(json, 0);
+    joshua_scene_definition_free(s);
+    return t;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times, rounds) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    scene = props();
+    toml = guards("[[entities]]\n",
+      "[[templates]]\nname = \"guard\"\nkind = \"Npc\"\nnpc = { personality_prompt = \"p\" }\n");
+    cyml = guards("[[entries]]\n",
+      "[[entries]]\nentry = \"template\"\nname = \"guard\"\nkind = \"Npc\"\nnpc = {}\n---\np\n\n");
+    var t, v = joshua_scene_definition_from_toml(toml, 0);
+    npcs_scene = v;
+    t, v = joshua_scene_definition_to_json(npcs_scene, default_alloc(), 0);
+    json = v;
+    measure("scene_spawn_100", &spawn, 20, 50);
+    measure("scene/load 100 NPCs of a template", &load, 10, 40);
+    measure("scene/read 100 entities from TOML", &read_toml, 2, 30);
+    measure("scene/read 100 entities from CYML", &read_cyml, 2, 30);
+    measure("scene/read 100 entities from JSON", &read_json, 2, 30);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

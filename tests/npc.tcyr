@@ -393,7 +393,7 @@ fn test_strategy_json() {
     refused(t, "invalid parameter: actions[1]: this has to be an object with one name");
     t, v = joshua_reasoning_strategy_from_json("{\"RuleBased\":{\"rules\":[{\"condition\":\"a\",\"action\":\"Wait\","
       + "\"priority\":18446744073709551615}]}}", err);
-    refused(t, "invalid parameter: a priority has to be from -2147483648 to 2147483647");
+    refused(t, "invalid parameter: rules[0]: `priority` has to be from -2147483648 to 2147483647");
     t, v = joshua_npc_rule_from_json("{\"condition\":\"a\",\"action\":\"Wait\",\"priority\":1.5}", err);
     refused(t, "invalid parameter: `priority` has to be a whole number");
     t, v = joshua_npc_rule_from_json("{\"condition\":\"a\",\"action\":\"Wait\",\"priority\":2}", err);

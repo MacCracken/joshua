@@ -137,6 +137,56 @@ fn joshua_reasoning_strategy_free(s: *JoshuaReasoningStrategy): i64 {
     return free_via(fl_allocator(), s);
 }
 
+# A second strategy like this one.
+#must_use
+fn joshua_reasoning_strategy_copy(s: *JoshuaReasoningStrategy, err: *JoshuaError): Result {
+    var made = _joshua_reasoning_strategy_make(s.kind, s.model, err)?;
+    var c: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(made);
+    var t = Ok;
+    var v = 0;
+    if (s.actions != 0) {
+        for (var i = 0; i < vec_len(s.actions) && t == Ok; i += 1) {
+            t, v = joshua_npc_action_copy(vec_get(s.actions, i), err);
+            if (t == Ok) { t, v = _joshua_strategy_take_action(c, v, err); }
+        }
+    }
+    if (s.rules != 0) {
+        for (var i = 0; i < vec_len(s.rules) && t == Ok; i += 1) {
+            var r: *JoshuaNpcRule = joshua_npc_rule_of(vec_get(s.rules, i));
+            t, v = joshua_npc_action_copy(r.action, err);
+            if (t == Ok) { t, v = _joshua_strategy_take_rule(c, r.condition, v, r.priority, err); }
+        }
+    }
+    if (t == Ok) { return Ok(c); }
+    joshua_reasoning_strategy_free(c);
+    return Err(v);
+}
+
+# Adds an action, or gives it back when that fails.
+#must_use
+fn _joshua_strategy_take_action(s: *JoshuaReasoningStrategy, a: *JoshuaNpcAction, err: *JoshuaError): Result {
+    var t, bad = joshua_reasoning_strategy_add_action(s, a, err);
+    if (t == Ok) { return Ok(0); }
+    joshua_npc_action_free(a);
+    return Err(bad);
+}
+
+# Adds a rule with this action, or gives the action back when that fails.
+#must_use
+fn _joshua_strategy_take_rule(s: *JoshuaReasoningStrategy, condition: Str, a: *JoshuaNpcAction, priority,
+  err: *JoshuaError): Result {
+    var t, r = joshua_npc_rule_new(condition, a, priority, err);
+    if (t == Err) {
+        joshua_npc_action_free(a);
+        return Err(r);
+    }
+    var bad = 0;
+    t, bad = joshua_reasoning_strategy_add_rule(s, joshua_npc_rule_of(r), err);
+    if (t == Ok) { return Ok(0); }
+    joshua_npc_rule_free(joshua_npc_rule_of(r));
+    return Err(bad);
+}
+
 # Adds an action to the end of a script, which owns it from then on, but not after an `Err`.
 #must_use
 fn joshua_reasoning_strategy_add_action(s: *JoshuaReasoningStrategy, a: *JoshuaNpcAction, err: *JoshuaError): Result {
@@ -220,16 +270,24 @@ fn _joshua_npc_rule_value(d: *JoshuaJson, r: *JoshuaNpcRule): i64 {
 # Makes a new rule of bayan's value.
 #must_use
 fn _joshua_npc_rule_read(d: *JoshuaJson, v): Result {
+    _joshua_json_only(d, v, 0, "condition action priority")?;
     var condition: Str = _joshua_json_need_text(d, v, "condition")?;
-    var priority = _joshua_json_need(d, v, "priority")?;
+    var priority = bayan_json_v_int_new_a(d.tree, 0);      # for people who leave it out
+    if (_joshua_json_left_out(d, v, "priority") == 0) { priority = _joshua_json_need(d, v, "priority")?; }
+    if (priority == 0) { return _joshua_json_no_memory(d); }
     if (bayan_json_v_is_int(priority) == false && bayan_json_v_is_uint(priority) == false) {
         return _joshua_json_wrong(d, "priority", "has to be a whole number");
     }
-    var action = _joshua_npc_action_read(d, _joshua_json_need(d, v, "action")?, "action")?;
     var many = bayan_json_v_int(priority);
-    # From 2^63 on it is no priority, whatever its bits say.
-    if (bayan_json_v_is_uint(priority) == true) { many = bayan_json_v_uint(priority); }
-    if (bayan_json_v_is_uint(priority) == true && many < 0) { many = 0x7FFFFFFFFFFFFFFF; }
+    var above = 0;                                         # 2^63 or more, whose bits are those of a negative number
+    if (bayan_json_v_is_uint(priority) == true) {
+        many = bayan_json_v_uint(priority);
+        above = many < 0;
+    }
+    if (above == 1 || many < -2147483648 || many > 2147483647) {
+        return _joshua_json_wrong(d, "priority", "has to be from -2147483648 to 2147483647");
+    }
+    var action = _joshua_npc_action_read(d, _joshua_json_need(d, v, "action")?, "action")?;
     var t, r = joshua_npc_rule_new(condition, joshua_npc_action_of(action), many, d.err);
     if (t == Ok) { return Ok(r); }
     joshua_npc_action_free(joshua_npc_action_of(action));
@@ -278,7 +336,11 @@ fn _joshua_reasoning_strategy_read(d: *JoshuaJson, v, key: cstring): Result {
     }
     var inner = _joshua_json_need_one(d, v, key)?;
     var name: Str = bayan_json_v_obj_key(v, 0);
+    # In TOML it can be a table like the others: `[entities.npc.strategy]` and `Random = []`.
+    if (d.by_hand == 1 && str_eq_cstr(name, "Random") == 1 && bayan_json_v_is_arr(inner) == true
+      && bayan_json_v_arr_len(inner) == 0) { return joshua_reasoning_strategy_random(d.err); }
     if (str_eq_cstr(name, "AiDriven") == 1) {
+        _joshua_json_only(d, inner, "AiDriven", "model")?;
         return joshua_reasoning_strategy_ai_driven(_joshua_json_need_text(d, inner, "model")?, d.err);
     }
     var kind = JOSHUA_REASONING_SCRIPTED;
@@ -289,6 +351,9 @@ fn _joshua_reasoning_strategy_read(d: *JoshuaJson, v, key: cstring): Result {
     } elif (str_eq_cstr(name, "Scripted") == 0) {
         return _joshua_json_wrong(d, key, "has to be Random, Scripted, RuleBased or AiDriven");
     }
+    var kindly = "Scripted";
+    if (kind == JOSHUA_REASONING_RULE_BASED) { kindly = "RuleBased"; }
+    _joshua_json_only(d, inner, kindly, field)?;
     var all = _joshua_json_need_list(d, inner, field)?;
     var s: *JoshuaReasoningStrategy = joshua_reasoning_strategy_of(_joshua_reasoning_strategy_make(kind, 0, d.err)?);
     for (var i = 0; i < bayan_json_v_arr_len(all); i += 1) {
@@ -308,11 +373,7 @@ fn _joshua_reasoning_strategy_read(d: *JoshuaJson, v, key: cstring): Result {
 #must_use
 fn _joshua_strategy_read_one(d: *JoshuaJson, v, s: *JoshuaReasoningStrategy): Result {
     if (s.kind == JOSHUA_REASONING_SCRIPTED) {
-        var a: *JoshuaNpcAction = joshua_npc_action_of(_joshua_npc_action_read(d, v, 0)?);
-        var t, bad = joshua_reasoning_strategy_add_action(s, a, d.err);
-        if (t == Ok) { return Ok(0); }
-        joshua_npc_action_free(a);
-        return Err(bad);
+        return _joshua_strategy_take_action(s, joshua_npc_action_of(_joshua_npc_action_read(d, v, 0)?), d.err);
     }
     var r: *JoshuaNpcRule = joshua_npc_rule_of(_joshua_npc_rule_read(d, v)?);
     var t, bad = joshua_reasoning_strategy_add_rule(s, r, d.err);

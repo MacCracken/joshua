@@ -1,0 +1,436 @@
+# scene.fcyr — makes random scenes and writes each as JSON, TOML and CYML, which have to mean the same. What is there
+# after spawning is compared with what the simplest rules say. Files with a few bytes changed are read as well, which
+# gives a scene that can be saved and loaded, or an error with words, and never takes anything with it.
+
+const ROUNDS = 1500;
+
+var r = 0;
+var al = 0;                                                # for texts
+var err = 0;
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# A word of a few characters, some of which have to be escaped. With `plain` none has to.
+fn word(plain): Str {
+    var sb = str_builder_new_a(al);
+    for (var i = below(5) + plain; i > 0; i = i - 1) {
+        var c = below(12);
+        if (plain == 1 || c < 8) { str_builder_putc(sb, 97 + below(4)); }
+        elif (c == 8) { str_builder_putc(sb, 34); }
+        elif (c == 9) { str_builder_putc(sb, 92); }
+        elif (c == 10) { str_builder_putc(sb, 10); } else { str_builder_add_cstr(sb, "é"); }
+    }
+    return str_builder_build_a(al, sb);
+}
+
+# Adds a text as JSON and TOML both write it.
+fn add_text(sb, s: Str): i64 {
+    str_builder_putc(sb, 34);
+    for (var i = 0; i < str_len(s); i += 1) {
+        var c = load8(str_data(s) + i);
+        if (c == 34 || c == 92) { str_builder_putc(sb, 92); }
+        if (c == 10) { str_builder_add_cstr(sb, "\\n"); } else { str_builder_putc(sb, c); }
+    }
+    return str_builder_putc(sb, 34);
+}
+
+# A number with a few digits behind the point.
+fn part(): f64 { return f64_from(below(2000) - 1000) / 8.0; }
+
+# Who somebody is: 0 in most cases.
+fn somebody(): *JoshuaSceneNpcConfig {
+    if (below(3) != 0) { return joshua_scene_npc_config_of(0); }
+    var t, v = joshua_scene_npc_config_new(word(1), err);
+    var c: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(v);
+    c.perception_radius = f64_from(below(100)) / 4.0;
+    c.speed = f64_from(below(100)) / 4.0;
+    c.memory_capacity = below(50);
+    if (below(2) == 0) {
+        t, v = joshua_reasoning_strategy_scripted(err);
+        var s = v;
+        for (var i = below(3); i > 0; i = i - 1) {
+            t, v = joshua_npc_action_speak(word(0), err);
+            t, v = joshua_reasoning_strategy_add_action(s, v, err);
+        }
+        joshua_scene_npc_config_set_strategy(c, s);
+    }
+    return c;
+}
+
+# Tags and properties for an entity.
+fn furnish(e: *JoshuaEntity): i64 {
+    for (var i = below(3); i > 0; i = i - 1) { var t, v = joshua_entity_tag(e, word(0), err); }
+    for (var i = below(4); i > 0; i = i - 1) {
+        var t, v = joshua_entity_set(e, word(0), bayan_json_v_int_new_a(al, below(9)), err);
+    }
+    return 0;
+}
+
+# A random scene. Its templates are `t0`, `t1` and so on.
+fn scene(): *JoshuaSceneDefinition {
+    var t, v = joshua_scene_definition_new(word(0), err);
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(v);
+    if (below(2) == 0) { joshua_scene_definition_set_seed(s, joshua_rng_u32(r)); }
+    t, v = joshua_scene_definition_describe(s, word(0), err);
+    for (var i = below(4); i > 0; i = i - 1) {
+        t, v = joshua_entity_template_new(name_of(vec_len(s.templates)), below(5), 0, err);
+        furnish(joshua_entity_template_of(v).entity);
+        joshua_entity_template_set_npc(v, somebody());
+        t, v = joshua_scene_definition_add_template(s, v, err);
+    }
+    for (var i = below(6); i > 0; i = i - 1) {
+        var custom: Str = 0;
+        var kind = below(6);
+        if (kind == JOSHUA_ENTITY_CUSTOM) { custom = word(0); }
+        t, v = joshua_scene_entity_new(word(0), kind, custom, err);
+        var e: *JoshuaSceneEntity = joshua_scene_entity_of(v);
+        furnish(e.entity);
+        hvec3d_set(joshua_entity_position(e.entity), part(), part(), part());
+        hvec3d_set(joshua_entity_rotation(e.entity), part(), part(), part());
+        e.entity.active = below(4) != 0;
+        joshua_scene_entity_set_npc(e, somebody());
+        if (vec_len(s.templates) > 0 && below(2) == 0) {
+            t, v = joshua_scene_entity_set_template(e, name_of(below(vec_len(s.templates))), err);
+        }
+        t, v = joshua_scene_definition_add_entity(s, e, err);
+    }
+    return s;
+}
+
+# `t` and a number.
+fn name_of(i): Str {
+    var sb = str_builder_new_a(al);
+    str_builder_add_cstr(sb, "t");
+    str_builder_add_int(sb, i);
+    return str_builder_build_a(al, sb);
+}
+
+# A scene as JSON.
+fn json(s: *JoshuaSceneDefinition): Str {
+    var t, text = joshua_scene_definition_to_json(s, al, err);
+    if (t == Ok) { return text; }
+    println(joshua_error_text(err));
+    return str_from_a(al, "");
+}
+
+# ── the fuzzer's own writer of TOML ────────────────────
+
+# `key = ` and a text.
+fn line_text(sb, key: cstring, s: Str): i64 {
+    str_builder_add_cstr(sb, key);
+    str_builder_add_cstr(sb, " = ");
+    add_text(sb, s);
+    return str_builder_putc(sb, 10);
+}
+
+# `key = ` and three numbers.
+fn line_three(sb, key: cstring, x: *f64): i64 {
+    str_builder_add_cstr(sb, key);
+    for (var i = 0; i < 3; i += 1) {
+        if (i == 0) { str_builder_add_cstr(sb, " = ["); } else { str_builder_add_cstr(sb, ", "); }
+        add_f64(sb, x[i]);
+    }
+    return str_builder_add_cstr(sb, "]\n");
+}
+
+# A number of eighths.
+fn add_f64(sb, x: f64): i64 {
+    var b: u8[64];
+    var n = fmt_float_fixed_buf(x, &b, 3);
+    return str_builder_add(sb, str_new_a(al, &b, n));
+}
+
+# An entity or a template as the lines of a table. Half of what has its default is left out.
+fn lines(sb, e: *JoshuaEntity, where): i64 {
+    line_text(sb, "name", e.name);
+    if (e.kind == JOSHUA_ENTITY_CUSTOM) {
+        str_builder_add_cstr(sb, "kind = { Custom = ");
+        add_text(sb, e.custom);
+        str_builder_add_cstr(sb, " }\n");
+    } else { line_text(sb, "kind", str_from_a(al, joshua_entity_kind_name(e))); }
+    if (where == 1) {
+        line_three(sb, "position", joshua_entity_position(e));
+        line_three(sb, "rotation", joshua_entity_rotation(e));
+        if (e.active == 0) { str_builder_add_cstr(sb, "active = false\n"); } elif (below(2) == 0) {
+            str_builder_add_cstr(sb, "active = true\n");
+        }
+    }
+    if (vec_len(e.tags) > 0 || below(2) == 0) {
+        str_builder_add_cstr(sb, "tags = [");
+        for (var i = 0; i < vec_len(e.tags); i += 1) {
+            add_text(sb, vec_get(e.tags, i));
+            str_builder_add_cstr(sb, ", ");
+        }
+        str_builder_add_cstr(sb, "]\n");
+    }
+    if (vec_len(e.properties) == 0 && below(2) == 0) { return 0; }
+    str_builder_add_cstr(sb, "properties = { ");
+    for (var i = vec_len(e.properties) - 2; i >= 0; i = i - 2) {
+        add_text(sb, vec_get(e.properties, i));
+        str_builder_add_cstr(sb, " = ");
+        str_builder_add(sb, vec_get(e.properties, i + 1));
+        if (i > 0) { str_builder_add_cstr(sb, ", "); }
+    }
+    return str_builder_add_cstr(sb, " }\n");
+}
+
+# An NPC in one line. Without `prompt` that is missing: it is the text below.
+fn line_npc(sb, c: *JoshuaSceneNpcConfig, prompt): i64 {
+    if (c == 0) { return 0; }
+    str_builder_add_cstr(sb, "npc = { perception_radius = ");
+    add_f64(sb, c.perception_radius);
+    str_builder_add_cstr(sb, ", speed = ");
+    add_f64(sb, c.speed);
+    str_builder_add_cstr(sb, ", memory_capacity = ");
+    str_builder_add_int(sb, c.memory_capacity);
+    if (prompt == 1) {
+        str_builder_add_cstr(sb, ", personality_prompt = ");
+        add_text(sb, c.personality_prompt);
+    }
+    if (c.strategy.kind == JOSHUA_REASONING_SCRIPTED) {
+        str_builder_add_cstr(sb, ", strategy = { Scripted = { actions = [");
+        for (var i = 0; i < vec_len(c.strategy.actions); i += 1) {
+            str_builder_add_cstr(sb, "{ Speak = { message = ");
+            add_text(sb, joshua_npc_action_of(vec_get(c.strategy.actions, i)).text);
+            str_builder_add_cstr(sb, " } }, ");
+        }
+        str_builder_add_cstr(sb, "] } }");
+    } elif (below(2) == 0) { str_builder_add_cstr(sb, ", strategy = { Random = [] }"); }
+    return str_builder_add_cstr(sb, " }\n");
+}
+
+# The head of a scene.
+fn head(sb, s: *JoshuaSceneDefinition): i64 {
+    line_text(sb, "name", s.name);
+    line_text(sb, "description", s.description);
+    if (s.has_seed == 0) { return 0; }
+    str_builder_add_cstr(sb, "seed = ");
+    str_builder_add_int(sb, s.seed);
+    return str_builder_putc(sb, 10);
+}
+
+# A scene as TOML.
+fn toml(s: *JoshuaSceneDefinition): Str {
+    var sb = str_builder_new_a(al);
+    head(sb, s);
+    for (var i = 0; i < vec_len(s.templates); i += 1) {
+        var like: *JoshuaEntityTemplate = joshua_entity_template_of(vec_get(s.templates, i));
+        str_builder_add_cstr(sb, "[[templates]]\n");
+        lines(sb, like.entity, 0);
+        line_npc(sb, like.npc, 1);
+    }
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        str_builder_add_cstr(sb, "[[entities]]\n");
+        entity_lines(sb, joshua_scene_entity_of(vec_get(s.entities, i)), 1);
+    }
+    return str_builder_build_a(al, sb);
+}
+
+# The lines of an entity.
+fn entity_lines(sb, e: *JoshuaSceneEntity, prompt): i64 {
+    lines(sb, e.entity, 1);
+    if (e.template != 0) { line_text(sb, "template", e.template); }
+    return line_npc(sb, e.npc, prompt);
+}
+
+# A scene as CYML, the templates somewhere among the entities, each list in its order.
+fn cyml(s: *JoshuaSceneDefinition): Str {
+    var sb = str_builder_new_a(al);
+    head(sb, s);
+    var i = 0;
+    var k = 0;
+    while (i < vec_len(s.templates) || k < vec_len(s.entities)) {
+        str_builder_add_cstr(sb, "\n[[entries]]\n");
+        var npc: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(0);
+        var below_ = below(2);
+        if (k == vec_len(s.entities) || (i < vec_len(s.templates) && below(2) == 0)) {
+            var like: *JoshuaEntityTemplate = joshua_entity_template_of(vec_get(s.templates, i));
+            i = i + 1;
+            npc = like.npc;
+            str_builder_add_cstr(sb, "entry = \"template\"\n");
+            lines(sb, like.entity, 0);
+            line_npc(sb, npc, below_);
+        } else {
+            var e: *JoshuaSceneEntity = joshua_scene_entity_of(vec_get(s.entities, k));
+            k = k + 1;
+            npc = e.npc;
+            if (below(2) == 0) { str_builder_add_cstr(sb, "entry = \"entity\"\n"); }
+            entity_lines(sb, e, below_);
+        }
+        if (npc == 0 || below_ == 1) { continue; }
+        str_builder_add_cstr(sb, "---\n");
+        str_builder_add(sb, npc.personality_prompt);
+        str_builder_putc(sb, 10);
+    }
+    return str_builder_build_a(al, sb);
+}
+
+# ── what is checked ────────────────────
+
+# Reads a text in one of the three formats.
+fn read(how, text: Str): Result {
+    if (how == 0) { return joshua_scene_definition_from_json(text, err); }
+    if (how == 1) { return joshua_scene_definition_from_toml(text, err); }
+    return joshua_scene_definition_from_cyml(text, err);
+}
+
+# A scene in one of them.
+fn written(how, s: *JoshuaSceneDefinition): Str {
+    if (how == 0) { return json(s); }
+    if (how == 1) { return toml(s); }
+    return cyml(s);
+}
+
+# Whether a text is read as the scene that it was written from.
+fn means(how, text: Str, same: Str): i64 {
+    var t, v = read(how, text);
+    if (t == Err) {
+        println(joshua_error_text(err));
+        str_println(text);
+        return 0;
+    }
+    var fine = str_eq(json(v), same);
+    joshua_scene_definition_free(joshua_scene_definition_of(v));
+    return fine;
+}
+
+# Changes some bytes of a text and reads it. What is read is saved and loaded as the same.
+fn damaged(how, text: Str): i64 {
+    var n = str_len(text);
+    var p = alloc_via(al, n);                              # in a block of its own, so that a byte too far is seen
+    memcpy(p, str_data(text), n);
+    for (var i = 1 + below(3); i > 0; i = i - 1) {
+        var c = below(256);
+        if (below(2) == 0) { c = load8("[]{}=\"'\n-,.# " + below(13)); }
+        store8(p + below(n), c);
+    }
+    if (below(8) == 0) { n = below(n); }
+    var live = fl_live_count();
+    var t, v = read(how, str_new_a(al, p, n));
+    if (t == Err) { return strlen(joshua_error_text(err)) > 20 && fl_live_count() == live; }
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(v);
+    var x, text2 = joshua_scene_definition_to_json(s, al, err);
+    var fine = x == Err || means(0, text2, text2) == 1;    # an infinite radius can't be saved
+    var u, w = joshua_world_new(err);
+    var y, list = joshua_scene_definition_spawn_into(s, w, err);
+    if (y == Ok) {
+        fine = fine && joshua_world_count(w) == vec_len(s.entities);
+        joshua_scene_spawned_free(list);
+    } else { fine = fine && joshua_world_count(w) == 0; }
+    joshua_world_free(w);
+    joshua_scene_definition_free(s);
+    return fine && fl_live_count() == live;
+}
+
+# The property of an entity as the scene says it: its own, or else that of its template. 0 when neither has it.
+fn property(e: *JoshuaSceneEntity, like: *JoshuaEntityTemplate, name: Str): Str {
+    var own: Str = joshua_entity_get(e.entity, name);
+    if (own != 0 || like == 0) { return own; }
+    return joshua_entity_get(like.entity, name);
+}
+
+# Whether a spawned entity has what it should: each of its properties, and no others.
+fn right(e: *JoshuaEntity, d: *JoshuaSceneEntity, like: *JoshuaEntityTemplate): i64 {
+    var n = joshua_entity_property_count(d.entity);
+    var tags = 0;
+    if (like != 0) {
+        tags = vec_len(like.entity.tags);
+        for (var i = 0; i < joshua_entity_property_count(like.entity); i += 1) {
+            n = n + (joshua_entity_get(d.entity, joshua_entity_property_name(like.entity, i)) == 0);
+        }
+    }
+    if (joshua_entity_property_count(e) != n || vec_len(e.tags) != tags + vec_len(d.entity.tags)) { return 0; }
+    for (var i = 0; i < n; i += 1) {
+        var name: Str = joshua_entity_property_name(e, i);
+        var said: Str = property(d, like, name);
+        if (said == 0 || str_eq(said, joshua_entity_get(e, name)) == 0) { return 0; }
+        if (i > 0 && _joshua_str_order(joshua_entity_property_name(e, i - 1), name) >= 0) { return 0; }
+    }
+    for (var i = 0; i < vec_len(e.tags); i += 1) {
+        var tag: Str = vec_get(e.tags, i);
+        if (i < tags && str_eq(tag, vec_get(like.entity.tags, i)) == 0) { return 0; }
+        if (i >= tags && str_eq(tag, vec_get(d.entity.tags, i - tags)) == 0) { return 0; }
+    }
+    var kind: *JoshuaEntity = d.entity;
+    if (like != 0) { kind = like.entity; }
+    return e.kind == kind.kind && str_eq(e.name, d.entity.name) == 1 && e.active == d.entity.active
+    && e.position.y == d.entity.position.y && e.rotation.z == d.entity.rotation.z;
+}
+
+# Whether a simulation has all of a scene, in its order, and the NPCs that it should.
+fn loaded(s: *JoshuaSceneDefinition): i64 {
+    var t, v = joshua_simulation_new(0, err);
+    var sim: *JoshuaSimulation = joshua_simulation_of(v);
+    var npcs = 0;
+    t, npcs = joshua_simulation_load_scene(sim, s, err);
+    if (t == Err) { return 0; }
+    var at = 0;
+    var who = 0;
+    var fine = joshua_world_count(sim.world) == vec_len(s.entities);
+    for (var i = 0; i < vec_len(s.entities) && fine; i += 1) {
+        var d: *JoshuaSceneEntity = joshua_scene_entity_of(vec_get(s.entities, i));
+        var like: *JoshuaEntityTemplate = joshua_entity_template_of(0);
+        if (d.template != 0) { like = joshua_scene_definition_find_template(s, d.template); }
+        var e: *JoshuaEntity = joshua_world_next(sim.world, &at);
+        fine = right(e, d, like);
+        var npc: *JoshuaSceneNpcConfig = d.npc;
+        if (npc == 0 && like != 0) { npc = like.npc; }
+        if (npc == 0) { continue; }
+        fine = fine && who < vec_len(npcs);
+        if (fine == 0) { break; }
+        var n: *JoshuaNpc = joshua_npc_of(vec_get(npcs, who));
+        who = who + 1;
+        fine = joshua_entity_id_same(joshua_npc_entity_id(n), joshua_entity_id(e)) == 1
+        && str_eq(n.config.personality_prompt, npc.personality_prompt) == 1 && n.config.speed == npc.speed
+        && n.strategy.kind == npc.strategy.kind;
+    }
+    fine = fine && who == vec_len(npcs);
+    joshua_npcs_free(npcs);
+    joshua_simulation_free(sim);
+    return fine;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    r = alloc(sizeof(JoshuaRng));
+    err = alloc(sizeof(JoshuaError));
+    al = arena_allocator_growable(65536);
+    joshua_rng_init(r, 1983, 42);
+    var live = fl_live_count();
+    var wrong = 0;
+    for (var i = 0; i < ROUNDS && wrong < 5; i += 1) {
+        reset_via(al);
+        var s: *JoshuaSceneDefinition = scene();
+        var same: Str = json(s);
+        for (var how = 0; how < 3; how += 1) {
+            var text: Str = written(how, s);
+            if (means(how, text, same) == 0) {
+                wrong = wrong + 1;
+                fmt_int(how);
+                println(" is read as another scene");
+            }
+            for (var k = 0; k < 4; k += 1) {
+                if (damaged(how, text) == 1) { continue; }
+                wrong = wrong + 1;
+                fmt_int(how);
+                println(" goes wrong when it is damaged");
+            }
+        }
+        if (loaded(s) == 0) {
+            wrong = wrong + 1;
+            println("it is spawned wrong");
+        }
+        joshua_scene_definition_free(s);
+    }
+    assert_eq(wrong, 0, "a scene means the same in all formats, and is spawned as it says");
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

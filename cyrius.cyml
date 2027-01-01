@@ -35,6 +35,7 @@ modules = [
     "src/memory.cyr",
     "src/strategy.cyr",
     "src/npc.cyr",
+    "src/scene.cyr",
 ]
 
 # The stdlib modules, vendored into lib/ by `cyrius deps` and put in front of every compile. A module joins with its first
@@ -43,9 +44,9 @@ modules = [
 #   ganita      hisab and abaco need it
 #   float_text  src/setting.cyr: the digits of an f64
 #   random      src/ids.cyr: IDs that differ in every run
-#   bayan       src/json.cyr: reads and writes JSON; it needs io, slice and hashseed. TOML and CYML follow in phase 4.2
+#   bayan       src/json.cyr, src/scene.cyr: reads and writes JSON, and reads TOML and CYML; it needs io, slice and hashseed
 #   freelist    src/text.cyr, src/entity.cyr, src/world.cyr: memory that a world gives back
-#   hashmap     src/world.cyr: entities by their IDs
+#   hashmap     src/world.cyr, src/scene.cyr: entities by their IDs, templates by their names
 #   sort        src/json.cyr, src/world.cyr: names in order, and who was found
 #   unicode/utf8 src/entity.cyr: whether a text can be saved
 #   atomic, overflow  hisab and abaco need them
@@ -98,6 +99,7 @@ modules = [
     "src/memory.cyr",
     "src/strategy.cyr",
     "src/npc.cyr",
+    "src/scene.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

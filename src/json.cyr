@@ -2,6 +2,9 @@
 # did in 0.2.0: every field of a type is there, once, and of its kind, or the text is refused. Names that the type
 # doesn't have are passed over.
 #
+# Scenes are written by people, in TOML too, which bayan reads into the same tree. There `by_hand` is 1: what has a
+# default can be left out, and a name that the type doesn't have is a mistake (C32).
+#
 #     var d: JoshuaJson;
 #     _joshua_json_begin(&d, JOSHUA_ERR_REPLAY, err)?;
 #     var t, v = _joshua_json_parse(&d, text);             # bayan's tree, in memory of its own
@@ -13,6 +16,7 @@
 struct JoshuaJson {
     tree;
     code;
+    by_hand;
     err: *JoshuaError;
     around: cstring;
     around_at;
@@ -53,16 +57,33 @@ fn _joshua_json_no_memory(d: *JoshuaJson): Result {
 # ── reading ────────────────────
 
 # Has bayan read a text: `Ok` with its value. A name that stands twice and a number past the largest f64 are kept, so
-# that they are refused where joshua reads them, and passed over elsewhere, as serde does it.
+# that they are refused where joshua reads them, and passed over elsewhere, as serde does it. Where nothing is passed
+# over, such a number is refused at once.
 #must_use
 fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
     var state = alloc_via(d.tree, bayan_json_parse_state_size());
     if (state == 0) { return _joshua_json_no_memory(d); }
-    var v = bayan_json_v_parse_opts_a(d.tree, state, str_data(text), str_len(text),
-      JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE, _JOSHUA_JSON_DEEP);
+    var how = JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE;
+    if (d.by_hand == 1) { how = JSON_OPT_KEEP_DUPLICATES; }
+    var v = bayan_json_v_parse_opts_a(d.tree, state, str_data(text), str_len(text), how, _JOSHUA_JSON_DEEP);
     if (v != 0) { return Ok(v); }
+    return _joshua_json_fail_at(d, text, bayan_json_state_error_pos(state), bayan_json_state_error(state));
+}
+
+# Has bayan read `n` bytes at `from` in a text as TOML.
+#must_use
+fn _joshua_json_parse_toml(d: *JoshuaJson, text: Str, from, n): Result {
+    var state = alloc_via(d.tree, bayan_json_parse_state_size());
+    if (state == 0) { return _joshua_json_no_memory(d); }
+    var v = bayan_toml_v_parse_ctx_a(d.tree, state, str_data(text) + from, n);
+    if (v != 0) { return Ok(v); }
+    return _joshua_json_fail_at(d, text, from + bayan_toml_v_state_error_pos(state), bayan_toml_v_state_error(state));
+}
+
+# Fails over the byte `at` of a text: "line 3, column 7: expected '='".
+#must_use
+fn _joshua_json_fail_at(d: *JoshuaJson, text: Str, at, why: cstring): Result {
     if (d.err != 0) {
-        var at = bayan_json_state_error_pos(state);
         var line = 1;
         var column = 1;                                    # both count from 1, and a column is a character
         for (var i = 0; i < at && i < str_len(text); i += 1) {
@@ -80,7 +101,7 @@ fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
         _joshua_text_cstr(&t, ", column ");
         _joshua_text_int(&t, column);
         _joshua_text_cstr(&t, ": ");
-        _joshua_text_cstr(&t, bayan_json_state_error(state));
+        _joshua_text_cstr(&t, why);
     }
     return Err(d.code);
 }
@@ -91,20 +112,7 @@ fn _joshua_json_parse(d: *JoshuaJson, text: Str): Result {
 fn _joshua_json_wrong(d: *JoshuaJson, key: cstring, what: cstring): Result {
     if (d.err != 0) {
         var t: JoshuaText;
-        _joshua_error_begin(d.err, d.code, &t);
-        if (d.around != 0) {
-            _joshua_text_cstr(&t, d.around);
-            _joshua_text_cstr(&t, "[");
-            _joshua_text_int(&t, d.around_at);
-            _joshua_text_cstr(&t, "]");
-            if (d.list == 0) { _joshua_text_cstr(&t, ": "); } else { _joshua_text_cstr(&t, "."); }
-        }
-        if (d.list != 0) {
-            _joshua_text_cstr(&t, d.list);
-            _joshua_text_cstr(&t, "[");
-            _joshua_text_int(&t, d.at);
-            _joshua_text_cstr(&t, "]: ");
-        }
+        _joshua_json_where(d, &t);
         if (key == 0) { _joshua_text_cstr(&t, "this "); } else {
             _joshua_text_cstr(&t, "`");
             _joshua_text_cstr(&t, key);
@@ -114,6 +122,79 @@ fn _joshua_json_wrong(d: *JoshuaJson, key: cstring, what: cstring): Result {
     }
     return Err(d.code);
 }
+
+# Begins an error with the place in the lists that are being read: "frames[3].events[0]: ".
+fn _joshua_json_where(d: *JoshuaJson, t: *JoshuaText): i64 {
+    _joshua_error_begin(d.err, d.code, t);
+    if (d.around != 0) {
+        _joshua_text_cstr(t, d.around);
+        _joshua_text_cstr(t, "[");
+        _joshua_text_int(t, d.around_at);
+        _joshua_text_cstr(t, "]");
+        if (d.list == 0) { _joshua_text_cstr(t, ": "); } else { _joshua_text_cstr(t, "."); }
+    }
+    if (d.list != 0) {
+        _joshua_text_cstr(t, d.list);
+        _joshua_text_cstr(t, "[");
+        _joshua_text_int(t, d.at);
+        _joshua_text_cstr(t, "]: ");
+    }
+    return 0;
+}
+
+# Refuses names that an object doesn't have, where people write it: "entities[3]: there is no such word: postion".
+# `words` are those that it has, with a space between them, and `key` is the field that it is in, or 0. What is no
+# object is refused as well.
+#must_use
+fn _joshua_json_only(d: *JoshuaJson, v, key: cstring, words: cstring): Result {
+    if (d.by_hand == 0) { return Ok(0); }
+    if (bayan_json_v_is_obj(v) == false) { return _joshua_json_wrong(d, key, "has to be an object"); }
+    for (var i = 0; i < bayan_json_v_obj_len(v); i += 1) {
+        var name: Str = bayan_json_v_obj_key(v, i);
+        if (_joshua_json_among(name, words) == 1) { continue; }
+        if (d.err != 0) {
+            var t: JoshuaText;
+            _joshua_json_where(d, &t);
+            if (key != 0) {
+                _joshua_text_cstr(&t, "`");
+                _joshua_text_cstr(&t, key);
+                _joshua_text_cstr(&t, "`: ");
+            }
+            _joshua_text_cstr(&t, "there is no such word: ");
+            _joshua_text_bytes(&t, str_data(name), str_len(name));
+        }
+        return Err(d.code);
+    }
+    return Ok(0);
+}
+
+# Whether a name is one of some words that have a space between them.
+#must_use
+fn _joshua_json_among(name: Str, words: cstring): i64 {
+    var n = str_len(name);
+    var from = 0;
+    var i = 0;
+    while (1 == 1) {
+        var c = load8(words + i);
+        if (c == 0 || c == 32) {
+            if (n == i - from && memeq(words + from, str_data(name), n) == 1) { return 1; }
+            if (c == 0) { return 0; }
+            from = i + 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Whether a field that has a default was left out. Only people do that.
+#must_use
+fn _joshua_json_left_out(d: *JoshuaJson, v, key: cstring): i64 {
+    return d.by_hand == 1 && bayan_json_v_obj_count_by_cstr(v, key) == 0;
+}
+
+# Whether a value is a text. A date in TOML is none, though bayan has its text.
+#must_use
+fn _joshua_json_is_text(v): i64 { return bayan_json_v_is_str(v) == true && bayan_toml_v_datetime_kind(v) == 0; }
 
 # The value of a field that has to be there, once.
 #must_use
@@ -147,7 +228,7 @@ fn _joshua_json_need_count(d: *JoshuaJson, v, key: cstring): Result {
 #must_use
 fn _joshua_json_need_text(d: *JoshuaJson, v, key: cstring): Result {
     var x = _joshua_json_need(d, v, key)?;
-    if (bayan_json_v_is_str(x) == false) { return _joshua_json_wrong(d, key, "has to be a text"); }
+    if (_joshua_json_is_text(x) == 0) { return _joshua_json_wrong(d, key, "has to be a text"); }
     return Ok(bayan_json_v_str(x));
 }
 
@@ -186,10 +267,17 @@ fn _joshua_json_three_of(d: *JoshuaJson, x, key: cstring, out: *f64): Result {
             return _joshua_json_wrong(d, key, "has to be a list of 3 numbers");
         }
         var n: f64 = bayan_json_v_float(one);
-        if (f64_is_finite(n) == 0) { return _joshua_json_wrong(d, key, "has a number that is too large"); }
+        if (f64_is_finite(n) == 0) { return _joshua_json_too_large(d, key); }
         out[i] = n;
     }
     return Ok(0);
+}
+
+# Fails over a number that is not finite. TOML has words for those, `inf` and `nan`.
+#must_use
+fn _joshua_json_too_large(d: *JoshuaJson, key: cstring): Result {
+    if (d.by_hand == 1) { return _joshua_json_wrong(d, key, "has to be finite"); }
+    return _joshua_json_wrong(d, key, "has a number that is too large");
 }
 
 # The number of a field, the f64 nearest to what is written.
@@ -200,7 +288,7 @@ fn _joshua_json_need_f64(d: *JoshuaJson, v, key: cstring, out: *f64): Result {
         return _joshua_json_wrong(d, key, "has to be a number");
     }
     out[0] = bayan_json_v_float(x);
-    if (f64_is_finite(out[0]) == 0) { return _joshua_json_wrong(d, key, "has a number that is too large"); }
+    if (f64_is_finite(out[0]) == 0) { return _joshua_json_too_large(d, key); }
     return Ok(0);
 }
 

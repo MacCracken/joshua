@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 4.1: **NPCs see, remember, decide, walk and hear**
+**Last updated**: 2027-01-01, after phase 4.2: **a game begins with a scene, in TOML or CYML**
 
 ## Version
 
@@ -24,17 +24,19 @@
 | **3.1** The simulation | **done** 2027-01-01 |
 | **3.2** Recordings and their player | **done** 2027-01-01 |
 | **4.1** NPCs | **done** 2027-01-01 |
-| **4.2** Scenes | next |
-| M5 to M10 | not started |
+| **4.2** Scenes in TOML, CYML and JSON | **done** 2027-01-01 |
+| **4.3** Scenes are written as TOML and CYML | waits for the pin: bayan can do it since 1.11.12 (K12), and the cyrius after 6.8.8 is to have that |
+| **5.1** The editor | next |
+| M6 to M10 | not started |
 
-The [ledger](ledger.md) has 133 of 347 tests, 191 of 542 public items and 13 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
+The [ledger](ledger.md) has 154 of 347 tests, 214 of 542 public items and 14 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
 
 | File in `src/` | What it is |
 |---|---|
 | `text.cyr` | texts of a limited length, without memory of their own |
 | `error.cyr` | `JoshuaError`: a code, and a text that says what is wrong |
 | `setting.cyr` | the decimal that a setting stands for |
-| `json.cyr` | joshua's types as JSON, on bayan: each field is there, once, and of its kind ([0005](../adr/0005-bayan-reads-and-writes-json.md)) |
+| `json.cyr` | joshua's types as JSON, on bayan: each field is there, once, and of its kind ([0005](../adr/0005-bayan-reads-and-writes-json.md)). What people write can leave out what has a default, and no word is passed over |
 | `rng.cyr` | `JoshuaRng`: a stream of tyche's, and what is made of its draws |
 | `ids.cyr` | `JoshuaEntityId` and `JoshuaNpcId` |
 | `log.cyr` | `JOSHUA_LOG`, and what joshua tells, only with `-D JOSHUA_LOGGING` |
@@ -50,13 +52,14 @@ The [ledger](ledger.md) has 133 of 347 tests, 191 of 542 public items and 13 of 
 | `memory.cyr` | `JoshuaNpcMemory` and `JoshuaMemoryEntry`: what an NPC remembers |
 | `strategy.cyr` | `JoshuaReasoningStrategy` and `JoshuaNpcRule`: scripts, rules, and decisions from outside |
 | `npc.cyr` | `JoshuaNpc`: seeing, deciding, acting, and the tick of all NPCs |
+| `scene.cyr` | `JoshuaSceneDefinition`: templates and entities from TOML, CYML or JSON, and spawning them |
 
-## Checks after phase 4.1
+## Checks after phase 4.2
 
 On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0 and tyche 1.2.4:
 
 - `scripts/gates.sh` passes, and nothing is skipped.
-- Seventeen suites with 868 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
+- Twenty suites with 1,150 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
 - The oracle has 31 references, and the port answers 14 of them: 8,700 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 for the time, up to the ends of what an f64 holds, none wrong.
 - A simulation is saved after 150 ticks of chance. The loaded one has the same 200 ticks after that, to the last byte, and so has a copy.
 - 250 simulations are played by calls in any order, and held to the rules of the states. Each is saved now and then, and saved texts with a few wrong bytes are refused, or taken and saved as the same again. This found that a clock with a
@@ -64,10 +67,13 @@ On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0 and tyche 1.2.4:
 - 20,000 walks by hand, from 10⁻³⁰⁰ to 10³⁰⁰ and with many at a tie between two f64s: every place is the nearest one. 200,000 pairs at the edge of a short radius: every decision is the exact one.
 - Eight NPCs are sent around, pushed and given other speeds by chance. Saved and loaded in every tick, they go on as the original, to the last byte. 120 games are played twice, the second time with the list of NPCs turned around: nobody notices.
 - A run of 100 ticks is recorded with its inputs. A new simulation with these inputs gives the same recording, to the last byte. 1,500 recordings by chance, with gaps and with mistakes, are played against a plain list of their ticks.
+- 1,500 scenes by chance are written as JSON, TOML and CYML, and mean the same. Each is spawned as the simplest rules say. Of 18,000 files with a few wrong bytes each is refused with words, or is a scene that can be saved and loaded.
+- A yard with two guards runs 100 ticks with arrows that come and go by chance. Two runs are the same to the last byte, a run that is saved and loaded in the middle as well, and all targets agree on them.
+- The scene in the [guide](../guides/scenes.md), in TOML and in CYML, is read from there and is the same one.
 - All memory is given back, also when any single block is refused, and nothing has changed then.
 - A program in a project of its own uses `dist/joshua.cyr` with hisab, abaco and tyche on all three targets, and on x86_64 with logging.
-- `scripts/gates_faults.py` plants 58 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
-- CI passed on all three targets up to `c1073f0`, which has all of phase 3.2.
+- `scripts/gates_faults.py` plants 63 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
+- CI passed on all three targets up to `d524405`, which has all of phase 4.1.
 
 Programs are built with their dead code until the pin reaches cyrius 6.8.1: 6.7.24 refuses to take it out of one with abaco (`[build] dce`).
 
@@ -86,7 +92,7 @@ for these.
 
 JSON, on bayan: a generator is saved in 2.4 µs and loaded in 3.0, and an ID is loaded in 2.6.
 
-The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`, `tests/npc.bcyr`), the best of three runs, against the last numbers in `rust-old/bench-history.csv`:
+The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`, `tests/npc.bcyr`, `tests/scene.bcyr`), the best of three runs, against the last numbers in `rust-old/bench-history.csv`:
 
 | Benchmark | joshua | Rust | |
 |---|---:|---:|---:|
@@ -102,9 +108,14 @@ The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`, `te
 | `tick_100_npcs` | 1.5 ms | 0.27 ms | × 5.4 |
 | 100 NPCs set off at once | 2.4 ms | | |
 | 100 NPCs that something else moves in every tick | 7.7 ms | | |
+| `scene_spawn_100` | 179 µs | 31 µs | × 5.7 |
+| 100 NPCs of a template come into a simulation | 475 µs | | |
+| reading 100 entities from TOML, CYML, JSON | 1.8, 1.9, 1.9 ms | | |
 
 `tick_100_npcs` is a crowd in which many stand exactly at the edge of each other's sight. An NPC that sets off asks abaco, which takes some 20 µs; the ticks after that don't. One that something else pushes in every tick, such as physics, sets off anew each
 time: for crowds of those, steps with pairs of f64s in ganita (K8) would help.
+
+A scene asks the system once for all its random IDs. One by one they took 100 µs more. More than half of the time of reading a scene is bayan's.
 
 The world against Rust 0.2.0, whose numbers are the last ones in `rust-old/bench-history.csv`, from the same machine. joshua's are the best of three runs while it was very busy (a load of 27 on 16 cores), so they are more on the high side:
 
@@ -121,4 +132,7 @@ The world against Rust 0.2.0, whose numbers are the last ones in `rust-old/bench
 
 ## Waiting for others
 
-K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus. The maintainer says when they are repaired. None holds up M0 to M7. So are K8 in ganita, K9 and K12 in bayan, K10 in hisab, K11 in bhava and K13 and K16 in cyrius. K12 holds up saving scenes (4.2). **Random numbers will come from tyche** (D15): it waits for K14 in tyche and K15 in garjan, both filed. K6 and K8 need a conversation with them first.
+K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus, K10 in hisab, K11 in bhava, K13 and K16 in cyrius, and K17 in kiran. The maintainer says when they are repaired. None holds up M0 to M7.
+
+**Repaired, and to come with the pin**: K8 in ganita 1.6.1, and K9 and K12 in bayan 1.11.12. The cyrius after 6.8.8 is to have both. Then scenes can be written as TOML and CYML (4.3), and an error can say the line of a wrong field. K6 and K8 need a
+conversation with the maintainer before joshua builds on them.

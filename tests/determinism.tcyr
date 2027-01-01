@@ -1,0 +1,243 @@
+# determinism.tcyr — "same seed + same inputs = same outputs", checked on the bytes of all there is about a run: a
+# simulation with a scene in it, its NPCs and the recording.
+
+var err = 0;                                               # a JoshuaError
+
+# A run.
+struct Run { sim: *JoshuaSimulation; npcs; rec: *JoshuaReplayRecorder; }
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# A yard with two guards and a crate.
+fn yard(): *JoshuaSceneDefinition {
+    var t, s = joshua_scene_definition_from_toml("name = \"Yard\"\nseed = 1983\n\n"
+      + "[[templates]]\nname = \"guard\"\nkind = \"Npc\"\ntags = [\"guard\"]\n"
+      + "properties = { armor = 3, speed = 1.5, shift = \"night\", rank = \"sergeant\" }\n\n"
+      + "[templates.npc]\npersonality_prompt = \"You are a guard.\"\nperception_radius = 30.0\n\n"
+      + "[templates.npc.strategy.Scripted]\n"
+      + "actions = [\"Wait\", { Move = { x = 1.0, y = 0.0, z = 2.0 } }, \"Think\"]\n\n"
+      + "[[entities]]\nname = \"alice\"\nkind = \"Npc\"\ntemplate = \"guard\"\n\n"
+      + "[[entities]]\nname = \"bob\"\nkind = \"Npc\"\ntemplate = \"guard\"\nposition = [3.0, 0.0, 4.0]\n\n"
+      + "[[entities]]\nname = \"crate\"\nkind = \"Prop\"\nposition = [5.0, 0.0, 0.0]\n", err);
+    return joshua_scene_definition_of(must(t, s));
+}
+
+# A run that has just been started.
+fn begin(r: *Run) {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = 30;
+    var t, v = joshua_simulation_new(&c, err);
+    r.sim = must(t, v);
+    var s: *JoshuaSceneDefinition = yard();
+    t, v = joshua_simulation_load_scene(r.sim, s, err);
+    r.npcs = must(t, v);
+    joshua_scene_definition_free(s);
+    t, v = joshua_replay_recorder_new(joshua_simulation_seed(r.sim), 30, 1.0, err);
+    r.rec = must(t, v);
+    t, v = joshua_world_snapshot(joshua_simulation_world(r.sim), 0, err);
+    joshua_replay_recorder_set_initial_snapshot(r.rec, joshua_snapshot_of(must(t, v)));
+    t, v = joshua_simulation_start(r.sim, err);
+    return must(t, v);
+}
+
+# Gives a run back.
+fn end(r: *Run) {
+    joshua_simulation_free(r.sim);
+    joshua_npcs_free(r.npcs);
+    return joshua_replay_recorder_free(r.rec);
+}
+
+# An arrow somewhere.
+fn shoot(r: *Run) {
+    var id: JoshuaEntityId;
+    joshua_simulation_next_entity_id(r.sim, &id);
+    var t, v = joshua_entity_new("arrow", JOSHUA_ENTITY_PROJECTILE, err);
+    var arrow: *JoshuaEntity = joshua_entity_of(must(t, v));
+    joshua_entity_set_id(arrow, &id);
+    var x: f64 = joshua_simulation_rand_range(r.sim, -9.0, 9.0);
+    var y: f64 = joshua_simulation_rand_range(r.sim, -9.0, 9.0);
+    var z: f64 = joshua_simulation_rand_range(r.sim, -9.0, 9.0);
+    hvec3d_set(joshua_entity_position(arrow), x, y, z);
+    t, v = joshua_simulation_spawn(r.sim, arrow, err);
+    return must(t, v);
+}
+
+# Takes the oldest arrow away.
+fn pick_up(r: *Run) {
+    var w: *JoshuaWorld = joshua_simulation_world(r.sim);
+    var t, all = joshua_world_query_kind(w, JOSHUA_ENTITY_PROJECTILE, 0, fl_allocator(), err);
+    must(t, all);
+    var gone = 0;
+    t, gone = joshua_simulation_despawn(r.sim, joshua_entity_id(vec_get(all, 0)), err);
+    vec_free_a(fl_allocator(), all);
+    return joshua_entity_free(joshua_entity_of(must(t, gone)));
+}
+
+# A game that uses everything: random movement, spawning, despawning, NPCs that act by themselves and, in every other
+# tick, NPCs that walk.
+fn play(r: *Run, ticks) {
+    for (var k = 0; k < ticks; k += 1) {
+        var tick = joshua_simulation_tick_count(r.sim) + 1;
+        if (tick % 3 == 0) { shoot(r); }
+        if (tick % 5 == 0) { pick_up(r); }
+        for (var i = 0; i < vec_len(r.npcs) && tick % 2 == 1; i += 1) {
+            var n: *JoshuaNpc = joshua_npc_of(vec_get(r.npcs, i));
+            var t, a = joshua_npc_tick(n, joshua_simulation_world(r.sim), tick, err);
+            var e = 0;
+            t, a = joshua_npc_action_copy(joshua_npc_action_of(must(t, a)), err);      # the NPC keeps its own
+            t, e = joshua_tick_event_npc_action(joshua_npc_id(n), joshua_npc_action_of(must(t, a)), err);
+            t, e = joshua_simulation_emit(r.sim, joshua_tick_event_of(must(t, e)), err);
+            must(t, e);
+        }
+        if (tick % 2 == 0) {
+            var t, v = joshua_simulation_tick_npcs(r.sim, r.npcs, err);
+            must(t, v);
+        }
+        var t, v = joshua_simulation_step(r.sim, err);
+        t, v = joshua_frame_record_new(joshua_tick_result_of(must(t, v)), err);
+        t, v = joshua_replay_recorder_record_frame(r.rec, joshua_frame_record_of(must(t, v)), err);
+        must(t, v);
+    }
+    return 0;
+}
+
+# All of it as JSON: a list with the simulation, the recorder and the NPCs.
+fn save(r: *Run) {
+    var list = vec_new();
+    var t, text = joshua_simulation_to_json(r.sim, default_alloc(), err);
+    vec_push(list, must(t, text));
+    t, text = joshua_replay_recorder_to_json(r.rec, default_alloc(), err);
+    vec_push(list, must(t, text));
+    for (var i = 0; i < vec_len(r.npcs); i += 1) {
+        t, text = joshua_npc_to_json(joshua_npc_of(vec_get(r.npcs, i)), default_alloc(), err);
+        vec_push(list, must(t, text));
+    }
+    return list;
+}
+
+# A run from that.
+fn load(r: *Run, list) {
+    var t, v = joshua_simulation_from_json(vec_get(list, 0), err);
+    r.sim = must(t, v);
+    t, v = joshua_replay_recorder_from_json(vec_get(list, 1), err);
+    r.rec = must(t, v);
+    r.npcs = vec_with_capacity_a(fl_allocator(), 2);
+    for (var i = 2; i < vec_len(list); i += 1) {
+        t, v = joshua_npc_from_json(vec_get(list, i), err);
+        vec_push_a(fl_allocator(), r.npcs, must(t, v));
+    }
+    return 0;
+}
+
+# Prints a number that all bytes of a run go into (FNV-1a). The gate `same` holds it against that of the other targets.
+fn fingerprint(r: *Run) {
+    var h = 0xCBF29CE484222325;
+    var all = save(r);
+    for (var i = 0; i < vec_len(all); i += 1) {
+        var text: Str = vec_get(all, i);
+        for (var k = 0; k < str_len(text); k += 1) { h = (h ^ load8(str_data(text) + k)) * 0x100000001B3; }
+    }
+    fmt_int(h);
+    println(" is the run");
+    return 0;
+}
+
+# Whether two runs are the same to the last byte. Tells only where they first differ: they are long.
+fn same(a: *Run, b: *Run, what: cstring) {
+    var one = save(a);
+    var two = save(b);
+    for (var i = 0; i < vec_len(one); i += 1) {
+        var x: Str = vec_get(one, i);
+        var y: Str = vec_get(two, i);
+        if (str_eq(x, y) == 1) { continue; }
+        var at = 0;
+        while (at < str_len(x) && at < str_len(y)
+          && load8(str_data(x) + at) == load8(str_data(y) + at)) { at = at + 1; }
+        var from = at - 40;
+        if (from < 0) { from = 0; }
+        str_println(str_sub(x, from, at - from));
+        return assert_eq(at, -1, what);
+    }
+    return assert_eq(vec_len(one), vec_len(two), what);
+}
+
+# rust tests/determinism.rs: two_runs_are_identical
+fn test_twice() {
+    test_group("two runs");
+    var a: Run;
+    var b: Run;
+    begin(&a);
+    begin(&b);
+    same(&a, &b, "begin alike");
+    play(&a, 100);
+    play(&b, 100);
+    assert_eq(joshua_simulation_tick_count(a.sim), 100, "after 100 ticks");
+    same(&a, &b, "they are the same");
+    fingerprint(&a);
+    end(&a);
+    return end(&b);
+}
+
+# rust tests/determinism.rs: saving_and_loading_makes_no_difference
+fn test_saved() {
+    test_group("saving and loading");
+    var a: Run;
+    var b: Run;
+    begin(&a);
+    play(&a, 50);
+    load(&b, save(&a));
+    same(&a, &b, "what is loaded is what was saved");
+    play(&a, 50);
+    play(&b, 50);
+    same(&a, &b, "and goes on like the original");
+    end(&a);
+    return end(&b);
+}
+
+# rust tests/determinism.rs: recording_of_a_run_plays_back
+fn test_recorded() {
+    test_group("the recording of a run");
+    var r: Run;
+    begin(&r);
+    play(&r, 20);
+    var t, v = joshua_replay_recorder_finish(r.rec, err);
+    var recording: *JoshuaRecording = joshua_recording_of(must(t, v));
+    t, v = joshua_recording_to_json(recording, default_alloc(), err);
+    joshua_recording_free(recording);
+    t, v = joshua_recording_from_json(must(t, v), err);
+    t, v = joshua_replay_player_new(joshua_recording_of(must(t, v)), err);
+    var player: *JoshuaReplayPlayer = joshua_replay_player_of(must(t, v));
+    assert_eq(vec_len(joshua_replay_player_initial_snapshot(player).entities), 3, "the scene is in it");
+    var first: *JoshuaFrameRecord = joshua_replay_player_next_frame(player);
+    assert_eq(vec_len(first.events), 5, "three have come, and two have done something");
+    while (joshua_replay_player_next_frame(player) != 0) {}
+    assert_eq(joshua_replay_player_current_tick(player), 20, "up to its last tick");
+    joshua_replay_player_free(player);
+    return end(&r);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var live = fl_live_count();
+    test_twice();
+    test_saved();
+    test_recorded();
+    assert_eq(fl_live_count(), live, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

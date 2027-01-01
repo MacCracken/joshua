@@ -169,6 +169,7 @@ fn _joshua_npc_action_read(d: *JoshuaJson, v, key: cstring): Result {
     var name: Str = bayan_json_v_obj_key(v, 0);
     if (str_eq_cstr(name, "Move") == 1) {
         var to: f64[3];
+        _joshua_json_only(d, inner, "Move", "x y z")?;
         _joshua_json_need_f64(d, inner, "x", &to)?;
         _joshua_json_need_f64(d, inner, "y", &to + 8)?;
         _joshua_json_need_f64(d, inner, "z", &to + 16)?;
@@ -177,9 +178,11 @@ fn _joshua_npc_action_read(d: *JoshuaJson, v, key: cstring): Result {
         return joshua_npc_action_move_to(&p, d.err);
     }
     if (str_eq_cstr(name, "Speak") == 1) {
+        _joshua_json_only(d, inner, "Speak", "message")?;
         return joshua_npc_action_speak(_joshua_json_need_text(d, inner, "message")?, d.err);
     }
     if (str_eq_cstr(name, "Interact") == 1) {
+        _joshua_json_only(d, inner, "Interact", "target")?;
         return joshua_npc_action_interact(_joshua_json_need_text(d, inner, "target")?, d.err);
     }
     return _joshua_json_wrong(d, key, "has to be Move, Speak, Interact, Wait or Think");

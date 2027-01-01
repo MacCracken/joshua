@@ -1,6 +1,6 @@
 # Getting started with joshua
 
-`main` is being ported from Rust to Cyrius, and has its foundation, the world, the tick loop, recordings and NPCs so far: [state.md](../development/state.md) says how far it is. For a joshua that works,
+`main` is being ported from Rust to Cyrius, and has its foundation, the world, the tick loop, recordings, NPCs and scenes so far: [state.md](../development/state.md) says how far it is. For a joshua that works,
 take the Rust crate at the tag `0.2.0`, as the [README](../../README.md) shows.
 
 ## Build and test
@@ -25,5 +25,6 @@ bash scripts/gates.sh            # every check, on every target that this machin
 ## Use what is there
 
 A program lists hisab, abaco, tyche and the modules that `dist/joshua.deps` names in its `cyrius.cyml`, and includes the four bundles.
-[`src/simulation.cyr`](../../src/simulation.cyr), [`src/world.cyr`](../../src/world.cyr), [`src/npc.cyr`](../../src/npc.cyr) and [`src/replay.cyr`](../../src/replay.cyr) begin with how they are used, and [tests/consumer.cyr](../../tests/consumer.cyr) is a whole program. For logging it is
+[`src/simulation.cyr`](../../src/simulation.cyr), [`src/world.cyr`](../../src/world.cyr), [`src/npc.cyr`](../../src/npc.cyr), [`src/scene.cyr`](../../src/scene.cyr) and [`src/replay.cyr`](../../src/replay.cyr) begin with how they are used,
+[writing scenes](scenes.md) has all that a scene can say, and [tests/consumer.cyr](../../tests/consumer.cyr) is a whole program. For logging it is
 compiled with `-D JOSHUA_LOGGING`, lists `sakshi` and `io` as well, and calls `joshua_log_init()`. Then `JOSHUA_LOG=debug` says how much is told.

@@ -170,10 +170,17 @@ fn _joshua_need_utf8(s: Str, err: *JoshuaError): Result {
 
 # ── what it has ────────────────────
 
-# Its ID. It is not to be changed.
+# Its ID. It is not to be changed in there: see joshua_entity_set_id.
 #must_use
 #inline
 fn joshua_entity_id(e: *JoshuaEntity): *JoshuaEntityId { return e; }
+
+# Gives it another ID, such as that of joshua_simulation_next_entity_id, which is the same in every run. Only for an
+# entity that is in no world: a world finds it by its ID.
+fn joshua_entity_set_id(e: *JoshuaEntity, id: *JoshuaEntityId): i64 {
+    memcpy(joshua_entity_id(e), id, sizeof(JoshuaEntityId));
+    return 0;
+}
 
 # Its place.
 # rust src/world.rs: Entity::position_vec
@@ -388,11 +395,26 @@ fn joshua_entity_from_json(text: Str, err: *JoshuaError): Result {
 fn _joshua_entity_value(d: *JoshuaJson, e: *JoshuaEntity): i64 {
     var v = bayan_json_v_obj_new_a(d.tree);
     v = _joshua_json_put(d, v, "id", _joshua_uuid_value(d, joshua_entity_id(e)));
+    v = _joshua_entity_put_who(d, v, e);
+    v = _joshua_entity_put_where(d, v, e);
+    return _joshua_entity_put_what(d, v, e);
+}
+
+# Its name and kind, into an object. This and the next two return the object, or 0 as above.
+fn _joshua_entity_put_who(d: *JoshuaJson, v, e: *JoshuaEntity): i64 {
     v = _joshua_json_put(d, v, "name", bayan_json_v_str_new_a(d.tree, e.name));
-    v = _joshua_json_put(d, v, "kind", _joshua_entity_kind_value(d, e.kind, e.custom));
+    return _joshua_json_put(d, v, "kind", _joshua_entity_kind_value(d, e.kind, e.custom));
+}
+
+# Its place, its rotation, and whether it is active.
+fn _joshua_entity_put_where(d: *JoshuaJson, v, e: *JoshuaEntity): i64 {
     v = _joshua_json_put(d, v, "position", _joshua_json_three(d, "position", joshua_entity_position(e)));
     v = _joshua_json_put(d, v, "rotation", _joshua_json_three(d, "rotation", joshua_entity_rotation(e)));
-    v = _joshua_json_put(d, v, "active", bayan_json_v_bool_new_a(d.tree, e.active != 0));
+    return _joshua_json_put(d, v, "active", bayan_json_v_bool_new_a(d.tree, e.active != 0));
+}
+
+# Its tags and properties.
+fn _joshua_entity_put_what(d: *JoshuaJson, v, e: *JoshuaEntity): i64 {
     var tags = bayan_json_v_arr_new_a(d.tree);
     for (var i = 0; i < vec_len(e.tags) && tags != 0; i += 1) {
         var tag = bayan_json_v_str_new_a(d.tree, vec_get(e.tags, i));
@@ -419,30 +441,43 @@ fn _joshua_entity_kind_value(d: *JoshuaJson, kind, custom: Str): i64 {
 #must_use
 fn _joshua_entity_read(d: *JoshuaJson, v): Result {
     var id: JoshuaEntityId;
-    var three: f64[6];
     _joshua_uuid_read(d, _joshua_json_need(d, v, "id")?, "id", &id)?;
+    return _joshua_entity_read_as(d, v, &id);
+}
+
+# The same with an ID that there is. People can leave out all but `name` and `kind`: then it is at the origin, active,
+# and has neither tags nor properties.
+#must_use
+fn _joshua_entity_read_as(d: *JoshuaJson, v, id: *JoshuaEntityId): Result {
+    var three: f64[6];
+    memset(&three, 0, 48);
     var name: Str = _joshua_json_need_text(d, v, "name")?;
     var said = _joshua_json_need(d, v, "kind")?;
     var kind = _joshua_entity_read_kind(d, said)?;
     if (kind == JOSHUA_ENTITY_CUSTOM) { said = bayan_json_v_obj_get_by_cstr(said, "Custom"); } else { said = 0; }
     var custom: Str = bayan_json_v_str(said);              # 0 for joshua's own kinds
-    _joshua_json_need_three(d, v, "position", &three)?;
-    _joshua_json_need_three(d, v, "rotation", &three + 24)?;
-    var active = _joshua_json_need_bool(d, v, "active")?;
-    var tags = _joshua_json_need_list(d, v, "tags")?;
+    if (_joshua_json_left_out(d, v, "position") == 0) { _joshua_json_need_three(d, v, "position", &three)?; }
+    if (_joshua_json_left_out(d, v, "rotation") == 0) { _joshua_json_need_three(d, v, "rotation", &three + 24)?; }
+    var active = 1;
+    if (_joshua_json_left_out(d, v, "active") == 0) { active = _joshua_json_need_bool(d, v, "active")?; }
+    var tags = bayan_json_v_arr_new_a(d.tree);
+    if (_joshua_json_left_out(d, v, "tags") == 0) { tags = _joshua_json_need_list(d, v, "tags")?; }
+    if (tags == 0) { return _joshua_json_no_memory(d); }
     for (var i = 0; i < bayan_json_v_arr_len(tags); i += 1) {
-        if (bayan_json_v_is_str(bayan_json_v_arr_get(tags, i)) == false) {
+        if (_joshua_json_is_text(bayan_json_v_arr_get(tags, i)) == 0) {
             return _joshua_json_wrong(d, "tags", "has to be a list of texts");
         }
     }
-    var properties = _joshua_json_need(d, v, "properties")?;
+    var properties = bayan_json_v_obj_new_a(d.tree);
+    if (_joshua_json_left_out(d, v, "properties") == 0) { properties = _joshua_json_need(d, v, "properties")?; }
+    if (properties == 0) { return _joshua_json_no_memory(d); }
     if (bayan_json_v_is_obj(properties) == false) { return _joshua_json_wrong(d, "properties", "has to be an object"); }
     # In the order of their names each goes behind the others. In another order each would move all behind it, and a
     # file of half a megabyte would take half a minute.
     # They are in an object, which is a level more.
     properties = _joshua_json_sorted(d, "properties", properties, _JOSHUA_PROPERTY_DEEP + 1);
     if (properties == 0) { return _joshua_json_build(d, 0, d.tree); }
-    var made = _joshua_entity_with(&id, name, kind, custom, d.err)?;
+    var made = _joshua_entity_with(id, name, kind, custom, d.err)?;
     var e: *JoshuaEntity = joshua_entity_of(made);
     memcpy(joshua_entity_position(e), &three, 24);
     memcpy(joshua_entity_rotation(e), &three + 24, 24);
@@ -472,6 +507,6 @@ fn _joshua_entity_read_kind(d: *JoshuaJson, v): Result {
         }
     }
     if (bayan_json_v_is_obj(v) == true && bayan_json_v_obj_len(v) == 1
-      && bayan_json_v_is_str(bayan_json_v_obj_get_by_cstr(v, "Custom")) == true) { return Ok(JOSHUA_ENTITY_CUSTOM); }
+      && _joshua_json_is_text(bayan_json_v_obj_get_by_cstr(v, "Custom")) == 1) { return Ok(JOSHUA_ENTITY_CUSTOM); }
     return _joshua_json_wrong(d, "kind", "has to be Npc, Prop, Trigger, Player, Projectile or a Custom one");
 }

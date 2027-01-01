@@ -107,12 +107,18 @@ fn _joshua_uuid_set(to, high, low): i64 {
 #must_use
 fn _joshua_uuid_new(to, err: *JoshuaError): Result {
     var b: i64[2];
-    var n = random_bytes(&b, 16);
-    if (n != 16) {
-        if (n >= 0) { n = -5; }                            # EIO: it stopped halfway, and gave no reason
-        return _joshua_fail_io(err, "the system has no random numbers", n);
-    }
+    _joshua_uuid_draw(&b, 1, err)?;
     return Ok(_joshua_uuid_set(to, b[0], b[1]));
+}
+
+# The random bits for so many of them, 16 bytes each. Asking the system once takes as long as setting up the IDs of
+# dozens of entities, so whoever needs many asks for all at once.
+#must_use
+fn _joshua_uuid_draw(bits, count, err: *JoshuaError): Result {
+    var n = random_bytes(bits, 16 * count);
+    if (n == 16 * count) { return Ok(0); }
+    if (n >= 0) { n = -5; }                                # EIO: it stopped halfway, and gave no reason
+    return _joshua_fail_io(err, "the system has no random numbers", n);
 }
 
 # The one of a seed and an index. The upper half depends on the seed alone, and the lower half on the index as well.

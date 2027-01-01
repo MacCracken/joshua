@@ -161,6 +161,13 @@ fn joshua_npc_free(n: *JoshuaNpc): i64 {
     return free_via(fl_allocator(), n);
 }
 
+# Gives a list of NPCs back, which joshua has made, with all of them. 0 is fine.
+fn joshua_npcs_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_npc_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
 # Gives it another strategy, which it owns from then on. A script goes on from the place at which another one would be
 # now: only for a new NPC it begins with its first action.
 fn joshua_npc_set_strategy(n: *JoshuaNpc, s: *JoshuaReasoningStrategy): i64 {

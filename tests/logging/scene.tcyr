@@ -1,0 +1,45 @@
+# scene.tcyr — what is told when a scene is spawned and loaded.
+
+var line: u8[1024];
+var first: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write of a scene, the last line and the first.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (level != SK_DEBUG) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    if (told == 0) { memcpy(&first, &line, msg_len + 1); }
+    told = told + 1;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    var err: JoshuaError;
+    var t, v = joshua_simulation_new(0, &err);
+    var s: *JoshuaSimulation = joshua_simulation_of(v);
+    t, v = joshua_scene_definition_from_toml(
+      "name = 'Gate'\n[[entities]]\nname = 'a'\nkind = 'Prop'\n[[entities]]\nname = 'b'\nkind = 'Npc'\n"
+      + "npc = { personality_prompt = '' }\n", &err);
+    var scene: *JoshuaSceneDefinition = joshua_scene_definition_of(v);
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_DEBUG);
+    test_group("what a scene tells");
+    var npcs = 0;
+    t, npcs = joshua_simulation_load_scene(s, scene, &err);
+    assert_streq(&first, "joshua::scene: spawning scene into world scene=Gate entity_count=2", "before");
+    assert_streq(&line, "joshua::simulation: scene loaded scene=Gate npcs=1", "and after");
+    assert_eq(told, 2, "and no more");
+    joshua_npcs_free(npcs);
+    joshua_scene_definition_free(scene);
+    joshua_simulation_free(s);
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

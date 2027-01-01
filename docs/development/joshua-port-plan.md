@@ -101,7 +101,7 @@ uuid, serde, toml, tracing, chrono and tokio go away. What takes their place is 
 | `EngineBridge`, `PhysicsBridge`, `kiran::System` | `dyn` traits; `kiran_scheduler_add` |
 | `Result<T, JoshuaError>` with 10 variants | `Result` with a joshua error code, and a text that names what is wrong |
 | serde derives on 86 types | bayan reads and writes, and joshua checks the fields of its types ([0005](../adr/0005-bayan-reads-and-writes-json.md)). What the compiler generates can't write IDs and free JSON in serde's shape, and reads a missing action as a walk to (0, 0, 0) ([P5](probes.md#p5--json)) |
-| `toml` | bayan reads TOML and CYML. It doesn't write them yet (K12), and `to_toml` waits for that |
+| `toml` | bayan reads TOML and CYML. Since 1.11.12 it writes them as well (K12), and `to_toml` waits for a cyrius that has it |
 | `Uuid::new_v4`, seeded UUIDs | ours: 16 bytes, their text, and the same seeded ones |
 | tokio, for scripts, models and the network | threads; the clients of hoosh, majra and kavach block |
 | chrono timestamps for bhava | bhava's own time, set from the simulation's |
@@ -212,7 +212,9 @@ joshua can be used without a window.
 
 - [x] **4.1 NPCs** (2027-01-01): what they see, remember and decide, how they walk and hear, and the tick of all of them. After each tick an NPC is at the f64 nearest to the exact place, and one that is
       saved on the way goes on in the same bits. *C1, C12, C15, C16, C18, C29, C30, C31, D17*
-- [ ] **4.2** Scenes in TOML and CYML, templates, `load_scene`.
+- [x] **4.2 Scenes** (2027-01-01) in TOML, CYML and JSON ([guide](../guides/scenes.md)), templates, and `load_scene`, which loads all of a scene or nothing. *C32, C33, D17*
+- [ ] **4.3 Scenes are written as TOML and CYML.** It waits for the pin: bayan 1.11.12 can write both (K12), and the cyrius after 6.8.8 is to have it. A release of bayan by its tag doesn't help, because abaco takes bayan
+      from the toolchain, and that one wins. All suites pass with bayan 1.11.12 in the place of the pinned one. Nothing else waits for this.
 
 ### M5 — Editor (530 lines, 20 tests)
 
@@ -282,11 +284,11 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K5 | drishti, tarang | drishti 1.0.0, then the port of tarang | video, after v1 (D1) |
 | K6 | impetus | A public call for the contacts of a step. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-where-do-two-bodies-touch.md) | nothing: joshua reads the internal list, as kiran does |
 | K7 | impetus | A hull lies 32 mm deep in the floor, and a box of the same size 10. [Filed](https://github.com/MacCracken/impetus/blob/main/docs/development/issues/2027-01-01-joshua-a-hull-lies-deeper-than-a-box.md) | nothing |
-| K8 | ganita | Public names for its steps with two and three f64s. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. **joshua calls none of them any more** (3.1): products are exact by the stdlib's public `f64_fma`, and normal numbers are tyche's. The request stays useful for kiran, and for NPCs that something pushes in every tick (4.1): each of them asks abaco anew, some 40 to 80 µs, which steps with pairs of f64s would do in one | nothing |
-| K9 | bayan | The position of every value in the JSON tree, and not of numbers alone. Filed in bayan's `docs/development/issues/`, `2027-01-01-json-tree-keeps-a-position-for-numbers-only.md` | nothing: an error names the field, and no line |
+| K8 | ganita | **Repaired in 1.6.1** (2027-01-01), which comes with the cyrius after 6.8.8. Public names for its steps with two and three f64s. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. **joshua calls none of them any more** (3.1): products are exact by the stdlib's public `f64_fma`, and normal numbers are tyche's. The request stays useful for kiran, and for NPCs that something pushes in every tick (4.1): each of them asks abaco anew, some 40 to 80 µs, which steps with pairs of f64s would do in one | nothing |
+| K9 | bayan | **Repaired in 1.11.12** (2027-01-01), which comes with the cyrius after 6.8.8. The position of every value in the JSON tree, and not of numbers alone. Filed in bayan's `docs/development/issues/`, `2027-01-01-json-tree-keeps-a-position-for-numbers-only.md` | nothing: an error names the field, and no line |
 | K10 | hisab | PCG32 with a stream, in memory of the caller's. Filed: `2027-01-01-pcg32-has-one-stream.md`. joshua doesn't need it any more (D15); the maintainer keeps the request for hisab to review | nothing |
 | K11 | bhava | `apply_decay` loses what is below a microsecond at every call. Filed: `2027-01-01-decay-loses-what-is-below-a-microsecond.md` | nothing: joshua hands it whole microseconds |
-| K12 | bayan | Calls that write TOML and CYML. Filed: `2027-01-01-toml-and-cyml-are-read-and-not-written.md` | **saving scenes, 4.2**: joshua writes none of its own |
+| K12 | bayan | Calls that write TOML and CYML. **Repaired in 1.11.12** (2027-01-01): `bayan_toml_v_build` and `bayan_cyml_doc_build`. It comes with the cyrius after 6.8.8 | **writing scenes, 4.3**: the pin has to move, which the maintainer says |
 | K13 | cyrius | A strict form of the JSON readers that `#derive` generates. Filed: `2027-01-01-generated-json-readers-have-no-strict-form.md` | nothing: joshua checks the fields of its types on bayan's tree |
 | K14 | tyche | A stream of the caller's own. **Repaired in 1.2.4** (2027-01-01), at the maintainer's word: `rng_stream_seed`, `rng_stream_u64`, `rng_stream_uniform` and `rng_stream_normal` on eight bytes of the caller's | nothing: joshua uses it since 3.1 |
 | K15 | garjan | Another name for `rng_seed`, which is tyche's as well. **Repaired in 2.9.3** (2027-01-01): it is `rng_reseed` | games with kiran's sound, until kiran moves its garjan (K17) |

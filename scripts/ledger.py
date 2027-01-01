@@ -46,6 +46,7 @@ PHASES = [
     ("src/npc.rs", r"Npc::(with_emotional|with_decay|apply_mood|stimulate|mood|record_interaction|relationship_to|allies|rivals)|apply_mood_contagion", "6.1"),
     ("src/npc.rs", r"npc_(emotional|relationships|stimulate|has_emotional|apply_mood|tick_with)|mood_|emotions_|extreme_ticks", "6.1"),
     ("src/npc.rs", r"", "4.1"),
+    ("src/scene.rs", r"SceneDefinition::to_toml|scene_definition_to_toml", "4.3"),  # waits for a cyrius with bayan 1.11.12 (K12)
     ("src/scene.rs", r"", "4.2"), ("src/lib.rs", r"", "4.2"),
     ("src/editor.rs", r"", "5.1"), ("src/editor/", r"", "5.1"),
     ("src/creature.rs", r"", "6.2"), ("src/navigation.rs", r"", "6.3"),
