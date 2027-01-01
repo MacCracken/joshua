@@ -1,0 +1,398 @@
+# event.cyr — what happens in a tick: somebody comes or goes, an NPC begins something, two bodies meet, or whatever a
+# game wants to tell.
+#
+#     var t, e = joshua_tick_event_custom("score", bayan_json_v_int_new(3), &err);
+#     if (t == Ok) { t, e = joshua_simulation_emit(sim, joshua_tick_event_of(e), &err); }
+
+# ── physics ────────────────────
+
+# The kinds of what happens in physics. They are never renumbered.
+# rust src/physics.rs: PhysicsEvent
+enum JoshuaPhysicsEventKind {
+    # Two entities have begun to touch.
+    JOSHUA_COLLISION_STARTED = 0;
+    # They don't touch any more.
+    JOSHUA_COLLISION_ENDED = 1;
+}
+
+# Two entities that touch, or have stopped. When they have begun to, `point` is where in the world, and `normal` the
+# direction from the first to the second. Otherwise both are 0.
+struct JoshuaPhysicsEvent { kind; a: JoshuaEntityId; b: JoshuaEntityId; point: HVec3d; normal: HVec3d; }
+
+# ── ticks ────────────────────
+
+# The kinds of what happens in a tick. They are never renumbered.
+# rust src/simulation.rs: TickEvent
+enum JoshuaTickEventKind {
+    # An entity has come: `entity`.
+    JOSHUA_TICK_SPAWNED = 0;
+    # An entity has gone: `entity`.
+    JOSHUA_TICK_DESPAWNED = 1;
+    # An NPC has begun something: `npc` and `action`.
+    JOSHUA_TICK_NPC_ACTION = 2;
+    # Something in physics: `physics`.
+    JOSHUA_TICK_PHYSICS = 3;
+    # Something of the game's own: `name`, and `payload` as JSON, which bayan reads.
+    JOSHUA_TICK_CUSTOM = 4;
+}
+
+# An event. What its kind doesn't have is 0.
+struct JoshuaTickEvent {
+    kind;
+    entity: JoshuaEntityId;
+    npc: JoshuaNpcId;
+    action: *JoshuaNpcAction;
+    physics: *JoshuaPhysicsEvent;
+    name: Str;
+    payload: Str;
+}
+
+# What an address of an event is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_tick_event_of(p): *JoshuaTickEvent { return p; }
+
+# The ID of the entity that has come or gone.
+#must_use
+fn joshua_tick_event_entity(e: *JoshuaTickEvent): *JoshuaEntityId {
+    var p = e;
+    return p + offsetof(JoshuaTickEvent, entity);
+}
+
+# The ID of the NPC that has begun something.
+#must_use
+fn joshua_tick_event_npc(e: *JoshuaTickEvent): *JoshuaNpcId {
+    var p = e;
+    return p + offsetof(JoshuaTickEvent, npc);
+}
+
+# An entity has come.
+#must_use
+fn joshua_tick_event_spawned(id: *JoshuaEntityId, err: *JoshuaError): Result {
+    return _joshua_tick_event_about(JOSHUA_TICK_SPAWNED, id, err);
+}
+
+# An entity has gone.
+#must_use
+fn joshua_tick_event_despawned(id: *JoshuaEntityId, err: *JoshuaError): Result {
+    return _joshua_tick_event_about(JOSHUA_TICK_DESPAWNED, id, err);
+}
+
+# See the two above.
+#must_use
+fn _joshua_tick_event_about(kind, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(kind, err)?);
+    e.entity = *id;
+    return Ok(e);
+}
+
+# An NPC has begun something. The event owns the action from then on, but not after an `Err`.
+#must_use
+fn joshua_tick_event_npc_action(npc: *JoshuaNpcId, action: *JoshuaNpcAction, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(JOSHUA_TICK_NPC_ACTION, err)?);
+    e.npc = *npc;
+    e.action = action;
+    return Ok(e);
+}
+
+# Something has happened in physics, which the event copies.
+#must_use
+fn joshua_tick_event_physics(what: *JoshuaPhysicsEvent, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(JOSHUA_TICK_PHYSICS, err)?);
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaPhysicsEvent));
+    if (own == 0) {
+        joshua_tick_event_free(e);
+        return _joshua_tick_event_no_memory(err);
+    }
+    memcpy(own, what, sizeof(JoshuaPhysicsEvent));
+    e.physics = own;
+    return Ok(e);
+}
+
+# Something of the game's own: a name for its kind, and a value of bayan's, which it copies. `Err` without memory, for a
+# name that is no UTF-8, and for a value as joshua_entity_set refuses it.
+#must_use
+fn joshua_tick_event_custom(name: Str, payload, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_need_utf8(name, err)?;
+    if (payload == 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "an event needs a payload"); }
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_tick_event_custom(&d, name, payload);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# The same with a document that is there.
+#must_use
+fn _joshua_tick_event_custom(d: *JoshuaJson, name: Str, payload): Result {
+    var sorted = _joshua_json_sorted(d, "payload", payload, _JOSHUA_PROPERTY_DEEP);
+    var text: Str = _joshua_json_build(d, sorted, fl_allocator())?;
+    var t, v = _joshua_tick_event_make(JOSHUA_TICK_CUSTOM, d.err);
+    if (t == Err) {
+        _joshua_give_back(text);
+        return Err(v);
+    }
+    var e: *JoshuaTickEvent = joshua_tick_event_of(v);
+    e.payload = text;
+    e.name = _joshua_keep(name);
+    if (e.name == 0) {
+        joshua_tick_event_free(e);
+        return _joshua_tick_event_no_memory(d.err);
+    }
+    return Ok(e);
+}
+
+# An event of a kind with nothing in it yet.
+#must_use
+fn _joshua_tick_event_make(kind, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(alloc_via(fl_allocator(), sizeof(JoshuaTickEvent)));
+    if (e == 0) { return _joshua_tick_event_no_memory(err); }
+    memset(e, 0, sizeof(JoshuaTickEvent));
+    e.kind = kind;
+    return Ok(e);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_tick_event_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for an event");
+}
+
+# Gives an event back with all that belongs to it. 0 is fine.
+fn joshua_tick_event_free(e: *JoshuaTickEvent): i64 {
+    if (e == 0) { return 0; }
+    joshua_npc_action_free(e.action);
+    if (e.physics != 0) { free_via(fl_allocator(), e.physics); }
+    _joshua_give_back(e.name);
+    _joshua_give_back(e.payload);
+    return free_via(fl_allocator(), e);
+}
+
+# A second event like this one.
+#must_use
+fn joshua_tick_event_copy(e: *JoshuaTickEvent, err: *JoshuaError): Result {
+    var c: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(e.kind, err)?);
+    c.entity = e.entity;
+    c.npc = e.npc;
+    var t = Ok;
+    var v = 0;
+    if (e.action != 0) {
+        t, v = joshua_npc_action_copy(e.action, err);
+        if (t == Ok) { c.action = v; }
+    }
+    if (e.physics != 0) {
+        v = alloc_via(fl_allocator(), sizeof(JoshuaPhysicsEvent));
+        if (v != 0) { memcpy(v, e.physics, sizeof(JoshuaPhysicsEvent)); }
+        c.physics = v;
+    }
+    if (e.name != 0) { c.name = _joshua_keep(e.name); }
+    if (e.payload != 0) { c.payload = _joshua_keep(e.payload); }
+    if ((e.action != 0 && c.action == 0) || (e.physics != 0 && c.physics == 0) || (e.name != 0 && c.name == 0)
+      || (e.payload != 0 && c.payload == 0)) {
+        joshua_tick_event_free(c);
+        return _joshua_tick_event_no_memory(err);
+    }
+    return Ok(c);
+}
+
+# ── lists of them ────────────────────
+
+# Gives a list of events back with the events. 0 is fine.
+fn _joshua_tick_events_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_tick_event_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# A second list with copies of the events. `Ok` with 0 for 0.
+#must_use
+fn _joshua_tick_events_copy(list, err: *JoshuaError): Result {
+    if (list == 0) { return Ok(0); }
+    var c = vec_with_capacity_a(fl_allocator(), vec_len(list));
+    if (c == 0) { return _joshua_tick_event_no_memory(err); }
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var t, e = joshua_tick_event_copy(vec_get(list, i), err);
+        if (t == Err) {
+            _joshua_tick_events_free(c);
+            return Err(e);
+        }
+        vec_push_a(fl_allocator(), c, e);
+    }
+    return Ok(c);
+}
+
+# ── JSON ────────────────────
+
+# Something in physics as JSON, in the shape of 0.2.0. `Ok` with a Str in the memory of `al`. `Err` when a number of it
+# is infinite or none (C21).
+# rust src/physics.rs: PhysicsEvent::json
+#must_use
+fn joshua_physics_event_to_json(e: *JoshuaPhysicsEvent, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_physics_event_value, e, al, err);
+}
+
+# Takes it from such a text. What is wrong with that is an error, and `e` then stays as it is.
+#must_use
+fn joshua_physics_event_from_json(e: *JoshuaPhysicsEvent, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    var read: JoshuaPhysicsEvent;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_physics_event_read(&d, v, 0, &read); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    *e = read;
+    return Ok(0);
+}
+
+# An event as JSON, in the shape of 0.2.0: `{"EntitySpawned":{"entity_id":"…"}}`. See joshua_physics_event_to_json.
+# rust src/simulation.rs: TickEvent::json
+#must_use
+fn joshua_tick_event_to_json(e: *JoshuaTickEvent, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_tick_event_value, e, al, err);
+}
+
+# A new event from such a text.
+#must_use
+fn joshua_tick_event_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_tick_event_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# Something in physics as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_physics_event_value(d: *JoshuaJson, e: *JoshuaPhysicsEvent): i64 {
+    var p = e;
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "entity_a", _joshua_uuid_value(d, p + offsetof(JoshuaPhysicsEvent, a)));
+    v = _joshua_json_put(d, v, "entity_b", _joshua_uuid_value(d, p + offsetof(JoshuaPhysicsEvent, b)));
+    var out = bayan_json_v_obj_new_a(d.tree);
+    if (e.kind == JOSHUA_COLLISION_ENDED) { return _joshua_json_put(d, out, "CollisionEnded", v); }
+    var point = _joshua_json_three(d, "contact_point", p + offsetof(JoshuaPhysicsEvent, point));
+    v = _joshua_json_put(d, v, "contact_point", point);
+    v = _joshua_json_put(d, v, "normal", _joshua_json_three(d, "normal", p + offsetof(JoshuaPhysicsEvent, normal)));
+    return _joshua_json_put(d, out, "CollisionStarted", v);
+}
+
+# Reads it from bayan's value, which is that of the field `key` or the document itself with 0.
+#must_use
+fn _joshua_physics_event_read(d: *JoshuaJson, v, key: cstring, e: *JoshuaPhysicsEvent): Result {
+    var inner = _joshua_json_need_one(d, v, key)?;
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    var p = e;
+    memset(p, 0, sizeof(JoshuaPhysicsEvent));
+    if (str_eq_cstr(name, "CollisionEnded") == 1) { e.kind = JOSHUA_COLLISION_ENDED; }
+    elif (str_eq_cstr(name, "CollisionStarted") == 0) {
+        return _joshua_json_wrong(d, key, "has to be CollisionStarted or CollisionEnded");
+    }
+    _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_a")?, "entity_a", p + offsetof(JoshuaPhysicsEvent, a))?;
+    _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_b")?, "entity_b", p + offsetof(JoshuaPhysicsEvent, b))?;
+    if (e.kind == JOSHUA_COLLISION_ENDED) { return Ok(0); }
+    _joshua_json_need_three(d, inner, "contact_point", p + offsetof(JoshuaPhysicsEvent, point))?;
+    return _joshua_json_need_three(d, inner, "normal", p + offsetof(JoshuaPhysicsEvent, normal));
+}
+
+# An event as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_tick_event_value(d: *JoshuaJson, e: *JoshuaTickEvent): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var out = bayan_json_v_obj_new_a(d.tree);
+    match e.kind {
+        JOSHUA_TICK_SPAWNED => {
+            v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, joshua_tick_event_entity(e)));
+            return _joshua_json_put(d, out, "EntitySpawned", v);
+        }
+        JOSHUA_TICK_DESPAWNED => {
+            v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, joshua_tick_event_entity(e)));
+            return _joshua_json_put(d, out, "EntityDespawned", v);
+        }
+        JOSHUA_TICK_NPC_ACTION => {
+            v = _joshua_json_put(d, v, "npc_id", _joshua_uuid_value(d, joshua_tick_event_npc(e)));
+            v = _joshua_json_put(d, v, "action", _joshua_npc_action_value(d, e.action));
+            return _joshua_json_put(d, out, "NpcAction", v);
+        }
+        JOSHUA_TICK_PHYSICS => {
+            v = _joshua_json_put(d, v, "event", _joshua_physics_event_value(d, e.physics));
+            return _joshua_json_put(d, out, "Physics", v);
+        }
+        _ => {
+            v = _joshua_json_put(d, v, "kind", bayan_json_v_str_new_a(d.tree, e.name));
+            v = _joshua_json_put(d, v, "payload", bayan_json_v_parse_a(d.tree, e.payload));
+            return _joshua_json_put(d, out, "Custom", v);
+        }
+    }
+    return 0;
+}
+
+# Makes a new event of bayan's value.
+#must_use
+fn _joshua_tick_event_read(d: *JoshuaJson, v): Result {
+    var inner = _joshua_json_need_one(d, v, 0)?;
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    var id: i64[2];
+    if (str_eq_cstr(name, "EntitySpawned") == 1) {
+        _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_id")?, "entity_id", &id)?;
+        return joshua_tick_event_spawned(&id, d.err);
+    }
+    if (str_eq_cstr(name, "EntityDespawned") == 1) {
+        _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_id")?, "entity_id", &id)?;
+        return joshua_tick_event_despawned(&id, d.err);
+    }
+    if (str_eq_cstr(name, "NpcAction") == 1) {
+        _joshua_uuid_read(d, _joshua_json_need(d, inner, "npc_id")?, "npc_id", &id)?;
+        var action = _joshua_npc_action_read(d, _joshua_json_need(d, inner, "action")?, "action")?;
+        var t, e = joshua_tick_event_npc_action(&id, action, d.err);
+        if (t == Ok) { return Ok(e); }
+        joshua_npc_action_free(action);
+        return Err(e);
+    }
+    if (str_eq_cstr(name, "Physics") == 1) {
+        var what: JoshuaPhysicsEvent;
+        _joshua_physics_event_read(d, _joshua_json_need(d, inner, "event")?, "event", &what)?;
+        return joshua_tick_event_physics(&what, d.err);
+    }
+    if (str_eq_cstr(name, "Custom") == 1) {
+        var kind: Str = _joshua_json_need_text(d, inner, "kind")?;
+        return _joshua_tick_event_custom(d, kind, _joshua_json_need(d, inner, "payload")?);
+    }
+    return _joshua_json_wrong(d, 0, "has to be EntitySpawned, EntityDespawned, NpcAction, Physics or Custom");
+}
+
+# The events of a list, which is 0 for none, as bayan's value. `key` is the field that it stands in.
+fn _joshua_tick_events_value(d: *JoshuaJson, key: cstring, list): i64 {
+    var v = bayan_json_v_arr_new_a(d.tree);
+    if (list == 0) { return v; }
+    for (var i = 0; i < vec_len(list) && v != 0; i += 1) {
+        d.list = key;
+        d.at = i;
+        var one = _joshua_tick_event_value(d, vec_get(list, i));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, v, one) != 0) { return 0; }
+    }
+    d.list = 0;
+    return v;
+}
+
+# The events of a field: `Ok` with a new list, which whoever has it gives back.
+#must_use
+fn _joshua_tick_events_read(d: *JoshuaJson, v, key: cstring): Result {
+    var all = _joshua_json_need_list(d, v, key)?;
+    var n = bayan_json_v_arr_len(all);
+    var list = vec_with_capacity_a(fl_allocator(), n);
+    if (list == 0) { return _joshua_tick_event_no_memory(d.err); }
+    for (var i = 0; i < n; i += 1) {
+        d.list = key;
+        d.at = i;
+        var t, e = _joshua_tick_event_read(d, bayan_json_v_arr_get(all, i));
+        if (t == Err) {
+            _joshua_tick_events_free(list);
+            return Err(e);
+        }
+        vec_push_a(fl_allocator(), list, e);
+    }
+    d.list = 0;
+    return Ok(list);
+}

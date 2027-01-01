@@ -17,7 +17,7 @@ whose function the ledger says is ported."""
 import collections, os, random, subprocess, sys
 from fractions import Fraction as Q
 
-from cross import CASES, EDGES, draw, rate
+from cross import CASES, EDGES, rate, word
 from exact import F32, F64, _exactly
 from refs import REFS, kinds, results
 
@@ -36,13 +36,14 @@ def positive(n):
 
 def cancelling():
     """A range and a draw that meet next to 0, where nearly all digits cancel out."""
-    high, d = positive(1)[0], random.choice((draw(), random.randrange(1, 9), (1 << 32) - random.randrange(1, 9))) or 1
-    low = F64.nearest(-F64.value(high) * Q(d, (1 << 32) - d))
-    return [low + random.randint(-2, 2), high, d] if F64.finite(low + 2) else [F64.sign | high, high, d]
+    all_ = 1 << 52
+    high, d = positive(1)[0], random.choice((random.getrandbits(52), random.randrange(1, 9), all_ - random.randrange(1, 9))) or 1
+    low, drawn = F64.nearest(-F64.value(high) * Q(d, all_ - d)), d << 12 | random.getrandbits(12)
+    return [low + random.randint(-2, 2), high, drawn] if F64.finite(low + 2) else [F64.sign | high, high, drawn]
 
 
 RANGE = {
-    "rng.range": lambda: random.choice((cancelling, lambda: sorted(wild(2), key=F64.value) + [draw()]))(), "setting.written": lambda: wild(1), "sim.dt": lambda: [rate()] + positive(1),
+    "rng.range": lambda: random.choice((cancelling, lambda: sorted(wild(2), key=F64.value) + [word()]))(), "setting.written": lambda: wild(1), "sim.dt": lambda: [rate()] + positive(1),
     "sim.time": lambda: [random.getrandbits(53), rate()] + positive(1),
     "world.distance": lambda: wild(6), "world.within": lambda: wild(6) + wild(1), "editor.snap": lambda: wild(1) + positive(1),
     "nav.cell": lambda: wild(4) + positive(1), "nav.length": lambda: wild(9), "nav.reached": lambda: wild(5),

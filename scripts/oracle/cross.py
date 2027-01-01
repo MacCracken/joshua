@@ -20,6 +20,10 @@ def draw():
     return random.getrandbits(32)
 
 
+def word():
+    return random.getrandbits(64)
+
+
 def number(size):
     """An f64 up to a size, as a game has them: sometimes whole, sometimes with a few digits, sometimes with all."""
     return F64.nearest(random.choice((Q(random.randint(-size, size)), Q(random.randint(-size * 1000, size * 1000), 1000), Q(random.uniform(-size, size)))))
@@ -74,8 +78,8 @@ def quaternion():
 FELT = "0.4 -0.4 -0.3 0.2 0.05 0.1 -0.1 0.02".split()
 CASES = {
     "rng.draw": lambda: [random.getrandbits(64), random.choice((0, random.getrandbits(63), random.randrange(9999))), random.randint(1, 300)],
-    "rng.f64": lambda: [draw()], "rng.f32": lambda: [draw()],
-    "rng.range": lambda: sorted(some(2), key=F64.value) + [draw()], "rng.normal": lambda: [draw(), draw()],
+    "rng.f64": lambda: [word()], "rng.f32": lambda: [word()],
+    "rng.range": lambda: sorted(some(2), key=F64.value) + [word()], "rng.normal": lambda: [word()],
     "ids.entity": lambda: [random.getrandbits(64), random.randrange(10 ** random.randint(1, 18))],
     "ids.npc": lambda: [random.getrandbits(64), random.randrange(10 ** random.randint(1, 18))],
     "setting.written": lambda: [random.choice((number(100), above(10), random.getrandbits(64) & ~(1 << 62)))],
@@ -100,16 +104,21 @@ ONE, NONE, HALF = D("1"), D("0"), D("0.5")
 AT = [ONE, D("2"), D("3")]
 UP = F64.nearest(Q(1, 60))
 EDGES = [
-    ("rng.draw", [0, 0, 1]), ("rng.draw", [TOP, TOP >> 1, 1]), ("rng.draw", [42, 54, 6]),
-    ("rng.f64", [0]), ("rng.f64", [0xFFFFFFFF]), ("rng.f32", [0]), ("rng.f32", [0xFFFFFFFF]), ("rng.f32", [255]),
-    ("rng.range", [D("10"), F64.nearest(10 + Q(1, 1 << 20)), 0xFFFFFFFF]), ("rng.range", [NONE, ONE, 0]), ("rng.range", [AT[0], AT[0], 7]),
-    ("rng.normal", [0, 0]), ("rng.normal", [0, 1 << 31]), ("rng.normal", [1, 0]), ("rng.normal", [0xFFFFFFFF, 1 << 31]), ("rng.normal", [1, 1 << 30]), ("rng.normal", [1, 3 << 30]), ("rng.normal", [1 << 31, 1]), ("rng.normal", [0xFFFFFFFF, (1 << 30) + 1]), ("rng.normal", [7, (3 << 30) - 1]), ("rng.normal", [7, 1 << 29]), ("rng.normal", [7, 7 << 29]),
+    ("rng.draw", [0, 0, 1]), ("rng.draw", [TOP, TOP, 1]), ("rng.draw", [42, 54, 6]), ("rng.draw", [0x61C8864680B583EB, 0, 1]),
+    ("rng.draw", [42, 0x425e8b40fcc94881, 1]),                                                # a stream that would begin at 0
+    # The states before the draws 2^64 - 1, 2^11 and 2^11 - 1: the largest number, the smallest, and 0
+    ("rng.f64", [0]), ("rng.f64", [0x6a2b51650bc99dc4]), ("rng.f64", [0x220b1451b0a94cd9]), ("rng.f64", [0x74225d2a67aeb98c]),
+    ("rng.f32", [0]), ("rng.f32", [TOP]), ("rng.f32", [(1 << 40) - 1]),
+    ("rng.range", [D("10"), F64.nearest(10 + Q(1, 1 << 20)), TOP]), ("rng.range", [NONE, ONE, 0]), ("rng.range", [AT[0], AT[0], 7 << 50]),
+    # A state of 0, one that draws the middle first, and one whose first point is in a corner, outside of the circle
+    ("rng.normal", [0]), ("rng.normal", [1]), ("rng.normal", [0xf9f3c78e1c306081]), ("rng.normal", [0x59e0cb0b426cfebd]),
     ("ids.entity", [0, 0]), ("ids.entity", [TOP, 1]), ("ids.entity", [1983, (1 << 62) - 1]), ("ids.npc", [0, 0]), ("ids.npc", [TOP, 0]),
-    ("rng.range", [D("-1"), ONE, 1 << 31]), ("rng.range", [D("-1"), ONE, (1 << 31) + 1]), ("rng.range", [D("3"), ONE, 0xFFFFFFFF]), ("rng.range", [D("-1e-300"), NONE, 0xFFFFFFFF]),
-    ("rng.range", [D("-1e308"), D("1e308"), 1 << 31]), ("rng.range", [1 << 63 | F64.infinity - 1, F64.infinity - 1, 0xFFFFFFFF]), ("rng.range", [1, 2, 0xFFFFFFFF]), ("rng.range", [1, F64.infinity - 1, 0]), ("rng.range", [1 << 63 | 1, NONE, 1]),
+    ("rng.range", [D("-1"), ONE, 1 << 63]), ("rng.range", [D("-1"), ONE, (1 << 63) + (1 << 12)]), ("rng.range", [D("3"), ONE, TOP]), ("rng.range", [D("-1e-300"), NONE, TOP]),
+    ("rng.range", [D("-1e308"), D("1e308"), 1 << 63]), ("rng.range", [1 << 63 | F64.infinity - 1, F64.infinity - 1, TOP]), ("rng.range", [1, 2, TOP]), ("rng.range", [1, F64.infinity - 1, 0]), ("rng.range", [1 << 63 | 1, NONE, 1 << 12]),
+    ("rng.range", [D("-1e308"), 1, TOP]), ("rng.range", [D("-1e308"), D("3e-310"), TOP]),      # a huge end and a tiny one
     ("setting.written", [NONE]), ("setting.written", [1 << 63]), ("setting.written", [D("0.1")]), ("setting.written", [D("-300")]), ("setting.written", [1]), ("setting.written", [F64.infinity - 1]), ("setting.written", [D("1e23")]),
     ("setting.written", [F64.nearest(Q(1, 1 << 44))]), ("setting.written", [F64.nearest(Q(1, 1 << 25))]), ("setting.written", [F64.nearest(Q(1 << 53) + 2)]), ("setting.written", [UP]),     # where one of the neighbours is nearer, and between two decimals
-    ("sim.dt", [1, ONE]), ("sim.dt", [60, D("0.1")]), ("sim.time", [0, 60, ONE]), ("sim.time", [3, 20, ONE]), ("sim.time", [1 << 53, 60, ONE]),
+    ("sim.dt", [1, ONE]), ("sim.dt", [60, D("0.1")]), ("sim.time", [0, 60, ONE]), ("sim.time", [0, 60, F64.nearest(Q(1, 3))]), ("sim.time", [3, 20, ONE]), ("sim.time", [1 << 53, 60, ONE]),
     ("world.distance", AT + AT), ("world.distance", [D("3"), NONE, NONE, NONE, D("4"), NONE]),
     ("world.within", [D("3"), NONE, NONE, NONE, D("4"), NONE, D("5")]),                        # exactly at the edge
     ("world.within", [D("0.1")] + [NONE] * 5 + [D("0.1")]), ("world.within", [D("4.8"), D("1.6"), D("-2.4")] + [NONE] * 3 + [D("5.6")]), ("world.within", AT + AT + [NONE]), ("world.within", AT + AT + [D("-1")]),

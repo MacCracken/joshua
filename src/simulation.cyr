@@ -1,0 +1,793 @@
+# simulation.cyr — the tick loop: a world, a clock and random numbers, which go on tick by tick and are the same in
+# every run with the same seed and the same calls.
+#
+#     var c: JoshuaSimulationConfig;
+#     joshua_simulation_config_init(&c);
+#     c.seed = 42;
+#     c.max_ticks = 600;
+#     var t, v = joshua_simulation_new(&c, &err);
+#     var sim: *JoshuaSimulation = joshua_simulation_of(v);
+#     t, v = joshua_simulation_start(sim, &err);
+#     while (joshua_simulation_state(sim) == JOSHUA_SIMULATION_RUNNING) {
+#         t, v = joshua_simulation_step(sim, &err);
+#         if (t == Err) { break; }
+#         joshua_tick_result_free(joshua_tick_result_of(v));
+#     }
+#     joshua_simulation_free(sim);
+#
+# It can be saved at any time. Who loads it goes on exactly as the original would: what it has drawn, which IDs it has
+# given out and what is still to be told are all part of it.
+
+# ── configuration ────────────────────
+
+# For `max_ticks`: it goes on until somebody stops it.
+const JOSHUA_NO_LIMIT = -1;
+
+# How a simulation runs. Whoever wants something else than joshua_simulation_config_init sets the field.
+#
+# `tick_rate_hz` is how many ticks a second has, and `max_ticks` after how many it is complete, or JOSHUA_NO_LIMIT.
+# `headless` says that nobody looks on, as in training or a CI. `seed` is for the random numbers and the IDs. A second
+# of the simulation lasts `time_scale` times as long: 2.0 is twice as fast.
+# rust src/simulation.rs: SimulationConfig, SimulationConfig::with_tick_rate_hz, SimulationConfig::with_max_ticks
+# rust src/simulation.rs: SimulationConfig::with_headless, SimulationConfig::with_seed
+# rust src/simulation.rs: SimulationConfig::with_time_scale
+struct JoshuaSimulationConfig { tick_rate_hz; max_ticks; headless; seed; time_scale: f64; }
+
+# 60 ticks a second in real time, without a limit, not headless, and the seed 0.
+# rust src/simulation.rs: SimulationConfig::new, SimulationConfig::default
+fn joshua_simulation_config_init(c: *JoshuaSimulationConfig): i64 {
+    c.tick_rate_hz = 60;
+    c.max_ticks = JOSHUA_NO_LIMIT;
+    c.headless = 0;
+    c.seed = 0;
+    c.time_scale = 1.0;
+    return 0;
+}
+
+# `Err` when a simulation can't run like this.
+# rust src/simulation.rs: SimulationConfig::validate
+#must_use
+fn joshua_simulation_config_validate(c: *JoshuaSimulationConfig, err: *JoshuaError): Result {
+    var what = 0;
+    if (c.tick_rate_hz < 1 || c.tick_rate_hz > 0xFFFFFFFF) { what = "`tick_rate_hz` has to be from 1 to 4294967295"; }
+    elif (f64_is_finite(c.time_scale) == 0 || c.time_scale <= 0.0) { what = "`time_scale` has to be a number above 0"; }
+    elif (c.max_ticks < JOSHUA_NO_LIMIT) { what = "`max_ticks` has to be 0 or more, or JOSHUA_NO_LIMIT"; }
+    if (what == 0) { return Ok(0); }
+    return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, what);
+}
+
+# The length of a tick in seconds: `time_scale` / `tick_rate_hz`, the nearest f64. 1 when it is in `out`, and 0 when a
+# simulation can't run like this, or without memory, which only a scale with many digits needs.
+# rust src/simulation.rs: SimulationConfig::dt
+#must_use
+fn joshua_simulation_config_dt(c: *JoshuaSimulationConfig, out: *f64): i64 {
+    var clock: JoshuaClock;
+    var t, bad = joshua_simulation_config_validate(c, 0);
+    if (t == Err) { return 0; }
+    _joshua_clock_init(&clock, c.tick_rate_hz, c.time_scale);
+    return _joshua_clock_time(&clock, 1, out);
+}
+
+# ── states ────────────────────
+
+# What a simulation is doing. They are never renumbered.
+# rust src/simulation.rs: SimulationState
+enum JoshuaSimulationState {
+    # It was not started yet.
+    JOSHUA_SIMULATION_IDLE = 0;
+    # It goes on with each step.
+    JOSHUA_SIMULATION_RUNNING = 1;
+    # It waits to be resumed.
+    JOSHUA_SIMULATION_PAUSED = 2;
+    # It has had its last tick, or was stopped.
+    JOSHUA_SIMULATION_COMPLETE = 3;
+}
+
+# The name of a state.
+#must_use
+fn joshua_simulation_state_name(state): cstring {
+    match state {
+        JOSHUA_SIMULATION_IDLE => { return "Idle"; }
+        JOSHUA_SIMULATION_RUNNING => { return "Running"; }
+        JOSHUA_SIMULATION_PAUSED => { return "Paused"; }
+        _ => { return "Complete"; }
+    }
+    return "Complete";
+}
+
+# ── results ────────────────────
+
+# What a tick has brought: its number, counted from 1, the time after it in seconds, and the events since the tick
+# before, in their order. See joshua_simulation_emit.
+# rust src/simulation.rs: TickResult
+struct JoshuaTickResult { tick; sim_time: f64; events; }
+
+# What an address of a result is, for whoever got it from a Result or a list.
+#must_use
+#inline
+fn joshua_tick_result_of(p): *JoshuaTickResult { return p; }
+
+# How many events there were.
+#must_use
+fn joshua_tick_result_event_count(r: *JoshuaTickResult): i64 {
+    if (r.events == 0) { return 0; }
+    return vec_len(r.events);
+}
+
+# The i-th of them, counted from 0. It belongs to the result.
+#must_use
+fn joshua_tick_result_event(r: *JoshuaTickResult, i): *JoshuaTickEvent {
+    return joshua_tick_event_of(vec_get(r.events, i));
+}
+
+# Gives a result back with its events. 0 is fine.
+fn joshua_tick_result_free(r: *JoshuaTickResult): i64 {
+    if (r == 0) { return 0; }
+    _joshua_tick_events_free(r.events);
+    return free_via(fl_allocator(), r);
+}
+
+# Gives a list of results back, as joshua_simulation_run_ticks returns it. 0 is fine.
+fn joshua_tick_results_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_tick_result_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# How a simulation stands: ticks, seconds, entities, and NPCs that are active.
+# rust src/simulation.rs: SimulationMetrics
+struct JoshuaSimulationMetrics { tick_count; elapsed_secs: f64; entity_count; npc_count; }
+
+# ── the simulation ────────────────────
+
+# A simulation. Its world is for everybody to change; all else has functions. `ids_issued` counts the IDs that
+# joshua_simulation_next_entity_id has looked at, and `events` are those for the next tick, or 0.
+# rust src/simulation.rs: Simulation
+struct JoshuaSimulation {
+    config: JoshuaSimulationConfig;
+    clock: JoshuaClock;
+    state;
+    world: *JoshuaWorld;
+    tick_count;
+    sim_time: f64;
+    rng: JoshuaRng;
+    ids_issued;
+    events;
+}
+
+# What an address of a simulation is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_simulation_of(p): *JoshuaSimulation { return p; }
+
+# A new simulation with an empty world, not started yet. `config` is copied; 0 stands for what
+# joshua_simulation_config_init sets. `Err` when it can't run like that, and without memory.
+# rust src/simulation.rs: Simulation::new, Simulation::with_defaults
+#must_use
+fn joshua_simulation_new(config: *JoshuaSimulationConfig, err: *JoshuaError): Result {
+    var plain: JoshuaSimulationConfig;
+    if (config == 0) {
+        joshua_simulation_config_init(&plain);
+        config = &plain;
+    }
+    joshua_simulation_config_validate(config, err)?;
+    var s: *JoshuaSimulation = joshua_simulation_of(alloc_via(fl_allocator(), sizeof(JoshuaSimulation)));
+    if (s == 0) { return _joshua_simulation_no_memory(err); }
+    memset(s, 0, sizeof(JoshuaSimulation));
+    s.config = *config;
+    _joshua_clock_init(_joshua_simulation_clock(s), config.tick_rate_hz, config.time_scale);
+    joshua_rng_init(joshua_simulation_rng(s), config.seed, 0);
+    var t, w = joshua_world_new(err);
+    if (t == Err) {
+        joshua_simulation_free(s);
+        return Err(w);
+    }
+    s.world = w;
+    return Ok(s);
+}
+
+# Gives a simulation back with its world and its events. 0 is fine.
+fn joshua_simulation_free(s: *JoshuaSimulation): i64 {
+    if (s == 0) { return 0; }
+    joshua_world_free(s.world);
+    _joshua_tick_events_free(s.events);
+    return free_via(fl_allocator(), s);
+}
+
+# A second simulation that stands where this one does. Both go on alike, and apart.
+#must_use
+fn joshua_simulation_copy(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    var c: *JoshuaSimulation = joshua_simulation_of(joshua_simulation_new(joshua_simulation_config(s), err)?);
+    var events = 0;
+    var t, v = _joshua_tick_events_copy(s.events, err);
+    if (t == Ok) {
+        events = v;
+        v = _joshua_world_copies(s.world.slots);
+        if (v == 0) { t, v = _joshua_world_no_memory(err); } else { t, v = _joshua_world_take(c.world, v, err); }
+    }
+    if (t == Err) {
+        _joshua_tick_events_free(events);
+        joshua_simulation_free(c);
+        return Err(v);
+    }
+    c.events = events;
+    c.state = s.state;
+    c.tick_count = s.tick_count;
+    c.sim_time = s.sim_time;
+    c.rng = s.rng;
+    c.ids_issued = s.ids_issued;
+    return Ok(c);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_simulation_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for the simulation");
+}
+
+# Fails because of its state: "cannot step in state Idle".
+#must_use
+fn _joshua_simulation_cannot(s: *JoshuaSimulation, what: cstring, err: *JoshuaError): Result {
+    var name = joshua_simulation_state_name(s.state);
+    return _joshua_fail_about(err, JOSHUA_ERR_SIMULATION, what, name, strlen(name));
+}
+
+# ── what it has ────────────────────
+
+# Its configuration, which is for looking at.
+# rust src/simulation.rs: Simulation::config
+#must_use
+fn joshua_simulation_config(s: *JoshuaSimulation): *JoshuaSimulationConfig {
+    var p = s;
+    return p + offsetof(JoshuaSimulation, config);
+}
+
+# Its clock.
+#must_use
+fn _joshua_simulation_clock(s: *JoshuaSimulation): *JoshuaClock {
+    var p = s;
+    return p + offsetof(JoshuaSimulation, clock);
+}
+
+# What it is doing, a JoshuaSimulationState.
+# rust src/simulation.rs: Simulation::state
+#must_use
+fn joshua_simulation_state(s: *JoshuaSimulation): i64 { return s.state; }
+
+# How many ticks it has had.
+# rust src/simulation.rs: Simulation::tick_count
+#must_use
+fn joshua_simulation_tick_count(s: *JoshuaSimulation): i64 { return s.tick_count; }
+
+# The time in seconds: the number of ticks times the exact length of one, to the nearest f64 (C8).
+# rust src/simulation.rs: Simulation::sim_time
+#must_use
+fn joshua_simulation_sim_time(s: *JoshuaSimulation): f64 { return s.sim_time; }
+
+# Its seed.
+# rust src/simulation.rs: Simulation::seed
+#must_use
+fn joshua_simulation_seed(s: *JoshuaSimulation): i64 { return s.config.seed; }
+
+# Whether nobody looks on.
+# rust src/simulation.rs: Simulation::is_headless
+#must_use
+fn joshua_simulation_is_headless(s: *JoshuaSimulation): i64 { return s.config.headless != 0; }
+
+# Its world. What is changed there emits no events: for entities that should be in the results of the ticks there are
+# joshua_simulation_spawn and joshua_simulation_despawn.
+# rust src/simulation.rs: Simulation::world, Simulation::world_mut
+#must_use
+fn joshua_simulation_world(s: *JoshuaSimulation): *JoshuaWorld { return s.world; }
+
+# How it stands.
+# rust src/simulation.rs: Simulation::metrics
+fn joshua_simulation_metrics(s: *JoshuaSimulation, out: *JoshuaSimulationMetrics): i64 {
+    out.tick_count = s.tick_count;
+    out.elapsed_secs = s.sim_time;
+    out.entity_count = joshua_world_count(s.world);
+    out.npc_count = 0;
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next(s.world, &at);
+    while (e != 0) {
+        out.npc_count = out.npc_count + (e.kind == JOSHUA_ENTITY_NPC && e.active != 0);
+        e = joshua_world_next(s.world, &at);
+    }
+    return 0;
+}
+
+# ── random numbers ────────────────────
+
+# Its random numbers. Whatever is random in a simulation comes from here, or a replay is another run.
+# rust src/simulation.rs: Simulation::rng
+#must_use
+fn joshua_simulation_rng(s: *JoshuaSimulation): *JoshuaRng {
+    var p = s;
+    return p + offsetof(JoshuaSimulation, rng);
+}
+
+# Begins the random numbers anew, on a stream of their own for the current tick. There is no need for it after loading:
+# the state of the generator is saved.
+# rust src/simulation.rs: Simulation::reseed_rng
+fn joshua_simulation_reseed_rng(s: *JoshuaSimulation): i64 {
+    return joshua_rng_init(joshua_simulation_rng(s), s.config.seed, s.tick_count);
+}
+
+# A number from 0 to below 1.
+# rust src/simulation.rs: Simulation::rand_f64
+fn joshua_simulation_rand_f64(s: *JoshuaSimulation): f64 { return joshua_rng_f64(joshua_simulation_rng(s)); }
+
+# A number from `low` to below `high`.
+# rust src/simulation.rs: Simulation::rand_range
+fn joshua_simulation_rand_range(s: *JoshuaSimulation, low: f64, high: f64): f64 {
+    return joshua_rng_range(joshua_simulation_rng(s), low, high);
+}
+
+# A whole number from 0 to 2^32 - 1.
+# rust src/simulation.rs: Simulation::rand_u32
+fn joshua_simulation_rand_u32(s: *JoshuaSimulation): i64 { return joshua_rng_u32(joshua_simulation_rng(s)); }
+
+# ── who is there, and what happens ────────────────────
+
+# An ID that is the same in every run with this seed and these calls, and that nobody in the world has. It draws no
+# random number.
+# rust src/simulation.rs: Simulation::next_entity_id
+fn joshua_simulation_next_entity_id(s: *JoshuaSimulation, id: *JoshuaEntityId): i64 {
+    while (1 == 1) {
+        joshua_entity_id_from_seed(id, s.config.seed, s.ids_issued);
+        s.ids_issued = s.ids_issued + 1;
+        if (joshua_world_get(s.world, id) == 0) { return 0; }
+    }
+    return 0;
+}
+
+# Makes room for one more event: 1, or 0 without memory. After that, joining the list can't fail.
+#must_use
+fn _joshua_simulation_room(s: *JoshuaSimulation): i64 {
+    if (s.events == 0) { s.events = vec_with_capacity_a(fl_allocator(), 0); }
+    return s.events != 0 && _joshua_room(s.events, 1) == 0;
+}
+
+# Adds an event to the result of the next tick. The simulation owns it from then on, but not after an `Err`.
+# rust src/simulation.rs: Simulation::emit
+#must_use
+fn joshua_simulation_emit(s: *JoshuaSimulation, e: *JoshuaTickEvent, err: *JoshuaError): Result {
+    if (_joshua_simulation_room(s) == 0) { return _joshua_simulation_no_memory(err); }
+    vec_push_a(fl_allocator(), s.events, e);
+    return Ok(0);
+}
+
+# Puts an entity into the world, as joshua_world_spawn does, and emits that it has come. `Ok` with the entity. After an
+# `Err` nothing has happened, and the entity still belongs to the caller.
+# rust src/simulation.rs: Simulation::spawn
+#must_use
+fn joshua_simulation_spawn(s: *JoshuaSimulation, e: *JoshuaEntity, err: *JoshuaError): Result {
+    var event = joshua_tick_event_spawned(joshua_entity_id(e), err)?;
+    var t = Err;
+    var v = 0;
+    if (_joshua_simulation_room(s) == 1) { t, v = joshua_world_spawn(s.world, e, err); } else {
+        t, v = _joshua_simulation_no_memory(err);
+    }
+    if (t == Err) {
+        joshua_tick_event_free(joshua_tick_event_of(event));
+        return Err(v);
+    }
+    vec_push_a(fl_allocator(), s.events, event);
+    return Ok(v);
+}
+
+# Takes an entity out of the world and emits that it has gone. `Ok` with the entity, which belongs to the caller then,
+# or with 0 when there is none with this ID. After an `Err`, which there is only without memory, it is still there.
+# rust src/simulation.rs: Simulation::despawn
+#must_use
+fn joshua_simulation_despawn(s: *JoshuaSimulation, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    if (joshua_world_get(s.world, id) == 0) { return Ok(0); }
+    var event = joshua_tick_event_despawned(id, err)?;
+    if (_joshua_simulation_room(s) == 0) {
+        joshua_tick_event_free(joshua_tick_event_of(event));
+        return _joshua_simulation_no_memory(err);
+    }
+    vec_push_a(fl_allocator(), s.events, event);
+    return Ok(joshua_world_despawn(s.world, id));
+}
+
+# ── from state to state ────────────────────
+
+# Starts it: from Idle to Running, or right on to Complete when `max_ticks` is 0.
+# rust src/simulation.rs: Simulation::start
+#must_use
+fn joshua_simulation_start(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_IDLE) { return _joshua_simulation_cannot(s, "cannot start from state ", err); }
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::simulation", "simulation started");
+    _joshua_event_int(&event, "seed", s.config.seed);
+    _joshua_event_int(&event, "tick_rate_hz", s.config.tick_rate_hz);
+    _joshua_event_int(&event, "headless", s.config.headless);
+    _joshua_event_end(&event);
+    #endif
+    s.state = JOSHUA_SIMULATION_RUNNING;
+    _joshua_simulation_end_at_limit(s);
+    return Ok(0);
+}
+
+# Pauses it: from Running to Paused.
+# rust src/simulation.rs: Simulation::pause
+#must_use
+fn joshua_simulation_pause(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING) { return _joshua_simulation_cannot(s, "cannot pause from state ", err); }
+    s.state = JOSHUA_SIMULATION_PAUSED;
+    return Ok(0);
+}
+
+# Goes on: from Paused to Running.
+# rust src/simulation.rs: Simulation::resume
+#must_use
+fn joshua_simulation_resume(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_PAUSED) { return _joshua_simulation_cannot(s, "cannot resume from state ", err); }
+    s.state = JOSHUA_SIMULATION_RUNNING;
+    return Ok(0);
+}
+
+# Ends it: from Running or Paused to Complete.
+# rust src/simulation.rs: Simulation::stop
+#must_use
+fn joshua_simulation_stop(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING && s.state != JOSHUA_SIMULATION_PAUSED) {
+        return _joshua_simulation_cannot(s, "cannot stop from state ", err);
+    }
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::simulation", "simulation stopped");
+    _joshua_event_int(&event, "tick_count", s.tick_count);
+    _joshua_event_end(&event);
+    #endif
+    s.state = JOSHUA_SIMULATION_COMPLETE;
+    return Ok(0);
+}
+
+# Back to Idle and tick 0. The random numbers and the IDs begin anew, and events that were not told yet are gone. The
+# world stays as it is.
+# rust src/simulation.rs: Simulation::reset
+fn joshua_simulation_reset(s: *JoshuaSimulation): i64 {
+    s.state = JOSHUA_SIMULATION_IDLE;
+    s.tick_count = 0;
+    s.sim_time = 0.0;
+    s.ids_issued = 0;
+    _joshua_tick_events_free(s.events);
+    s.events = 0;
+    return joshua_simulation_reseed_rng(s);
+}
+
+# Whether it has had all of its ticks.
+#must_use
+fn _joshua_simulation_at_limit(s: *JoshuaSimulation): i64 {
+    return s.config.max_ticks != JOSHUA_NO_LIMIT && s.tick_count >= s.config.max_ticks;
+}
+
+# Completes it then.
+fn _joshua_simulation_end_at_limit(s: *JoshuaSimulation): i64 {
+    if (_joshua_simulation_at_limit(s) == 1) { s.state = JOSHUA_SIMULATION_COMPLETE; }
+    return 0;
+}
+
+# ── ticks ────────────────────
+
+# One tick, which only a running simulation has. `Ok` with a JoshuaTickResult, which the caller gives back with
+# joshua_tick_result_free. With the last tick of `max_ticks` the simulation is complete. After an `Err` there was no
+# tick.
+# rust src/simulation.rs: Simulation::step
+#must_use
+fn joshua_simulation_step(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING) { return _joshua_simulation_cannot(s, "cannot step in state ", err); }
+    var tick = s.tick_count + 1;
+    if (tick < 0) { return joshua_fail(err, JOSHUA_ERR_SIMULATION, "there are no more ticks after 2^63 - 1"); }
+    var time: f64[1];
+    var r: *JoshuaTickResult = joshua_tick_result_of(alloc_via(fl_allocator(), sizeof(JoshuaTickResult)));
+    if (r == 0) { return _joshua_simulation_no_memory(err); }
+    if (_joshua_clock_time(_joshua_simulation_clock(s), tick, &time) == 0) {
+        free_via(fl_allocator(), r);
+        return _joshua_simulation_no_memory(err);
+    }
+    s.tick_count = tick;
+    s.sim_time = time[0];
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_TRACE, "joshua::simulation", "tick");
+    _joshua_event_int(&event, "tick", tick);
+    _joshua_event_f64(&event, "sim_time", s.sim_time);
+    _joshua_event_end(&event);
+    #endif
+    r.tick = tick;
+    r.sim_time = s.sim_time;
+    r.events = s.events;
+    s.events = 0;
+    _joshua_simulation_end_at_limit(s);
+    return Ok(r);
+}
+
+# At most `n` ticks: fewer when it is complete before, and none when it is already. `Ok` with a vec of results, which
+# the caller gives back with joshua_tick_results_free. `Err` when it was not started or is paused, also for 0 ticks
+# (C25). Without memory it stops in the middle, and the results of the ticks that it has had are lost.
+# rust src/simulation.rs: Simulation::run_ticks
+#must_use
+fn joshua_simulation_run_ticks(s: *JoshuaSimulation, n, err: *JoshuaError): Result {
+    if (n < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a count of ticks can't be below 0"); }
+    if (s.state != JOSHUA_SIMULATION_RUNNING && s.state != JOSHUA_SIMULATION_COMPLETE) {
+        return _joshua_simulation_cannot(s, "cannot step in state ", err);
+    }
+    var results = vec_with_capacity_a(fl_allocator(), 0);
+    if (results == 0) { return _joshua_simulation_no_memory(err); }
+    for (var i = 0; i < n && s.state == JOSHUA_SIMULATION_RUNNING; i += 1) {
+        var t = Err;
+        var r = 0;
+        if (_joshua_room(results, 1) == 0) { t, r = joshua_simulation_step(s, err); } else {
+            t, r = _joshua_simulation_no_memory(err);
+        }
+        if (t == Err) {
+            joshua_tick_results_free(results);
+            return Err(r);
+        }
+        vec_push_a(fl_allocator(), results, r);
+    }
+    return Ok(results);
+}
+
+# All ticks that are left until it is complete, as joshua_simulation_run_ticks. `Err` without `max_ticks`, too: it would
+# go on for ever.
+# rust src/simulation.rs: Simulation::run_to_completion
+#must_use
+fn joshua_simulation_run_to_completion(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.config.max_ticks == JOSHUA_NO_LIMIT) {
+        return joshua_fail(err, JOSHUA_ERR_SIMULATION, "cannot run to completion without max_ticks");
+    }
+    var left = s.config.max_ticks - s.tick_count;
+    if (left < 0) { left = 0; }
+    return joshua_simulation_run_ticks(s, left, err);
+}
+
+# ── JSON ────────────────────
+
+# A configuration as JSON, in the shape of 0.2.0; `max_ticks` is `null` without a limit. `Ok` with a Str in the memory
+# of `al`.
+# rust src/simulation.rs: SimulationConfig::json
+#must_use
+fn joshua_simulation_config_to_json(c: *JoshuaSimulationConfig, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_config_value, c, al, err);
+}
+
+# Takes it from such a text, if a simulation can run like that. Otherwise that is an error, and `c` stays as it is.
+#must_use
+fn joshua_simulation_config_from_json(c: *JoshuaSimulationConfig, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    var read: JoshuaSimulationConfig;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_config_read(&d, v, &read); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    *c = read;
+    return Ok(0);
+}
+
+# A state as JSON: its name in quotes.
+# rust src/simulation.rs: SimulationState::json
+#must_use
+fn joshua_simulation_state_to_json(state, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_state_value, state, al, err);
+}
+
+# `Ok` with the state that such a text names.
+#must_use
+fn joshua_simulation_state_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_state_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# How a simulation stands, as JSON.
+# rust src/simulation.rs: SimulationMetrics::json
+#must_use
+fn joshua_simulation_metrics_to_json(m: *JoshuaSimulationMetrics, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_metrics_value, m, al, err);
+}
+
+# Takes it from such a text. What is wrong with that is an error, and `m` then stays as it is.
+#must_use
+fn joshua_simulation_metrics_from_json(m: *JoshuaSimulationMetrics, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    var read: JoshuaSimulationMetrics;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_metrics_read(&d, v, &read); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    *m = read;
+    return Ok(0);
+}
+
+# A result as JSON: `{"tick":42,"sim_time":0.7,"events":[…]}`.
+# rust src/simulation.rs: TickResult::json
+#must_use
+fn joshua_tick_result_to_json(r: *JoshuaTickResult, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_tick_result_value, r, al, err);
+}
+
+# A new result from such a text.
+#must_use
+fn joshua_tick_result_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_tick_result_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A whole simulation as JSON, in the shape of 0.2.0, but for the random numbers, which are tyche's. `Err` without
+# memory, and when something in it is infinite or no number (C21).
+# rust src/simulation.rs: Simulation::json
+#must_use
+fn joshua_simulation_to_json(s: *JoshuaSimulation, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_value, s, al, err);
+}
+
+# A new simulation from such a text, which goes on where the saved one stood.
+#must_use
+fn joshua_simulation_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A configuration as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_simulation_config_value(d: *JoshuaJson, c: *JoshuaSimulationConfig): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, c.tick_rate_hz));
+    var most = 0;
+    if (c.max_ticks == JOSHUA_NO_LIMIT) { most = bayan_json_v_null_a(d.tree); } else {
+        most = bayan_json_v_uint_new_a(d.tree, c.max_ticks);
+    }
+    v = _joshua_json_put(d, v, "max_ticks", most);
+    v = _joshua_json_put(d, v, "headless", bayan_json_v_bool_new_a(d.tree, c.headless != 0));
+    v = _joshua_json_put(d, v, "seed", bayan_json_v_uint_new_a(d.tree, c.seed));
+    return _joshua_json_put(d, v, "time_scale", _joshua_json_f64(d, "time_scale", c.time_scale));
+}
+
+# Reads one from bayan's value.
+#must_use
+fn _joshua_simulation_config_read(d: *JoshuaJson, v, c: *JoshuaSimulationConfig): Result {
+    var scale: f64[1];
+    c.tick_rate_hz = _joshua_json_need_whole(d, v, "tick_rate_hz")?;
+    c.max_ticks = JOSHUA_NO_LIMIT;
+    if (bayan_json_v_is_null(_joshua_json_need(d, v, "max_ticks")?) == false) {
+        c.max_ticks = _joshua_json_need_count(d, v, "max_ticks")?;
+    }
+    c.headless = _joshua_json_need_bool(d, v, "headless")?;
+    c.seed = _joshua_json_need_whole(d, v, "seed")?;
+    _joshua_json_need_f64(d, v, "time_scale", &scale)?;
+    c.time_scale = scale[0];
+    return joshua_simulation_config_validate(c, d.err);
+}
+
+# A state as bayan's value.
+fn _joshua_simulation_state_value(d: *JoshuaJson, state): i64 {
+    return _joshua_json_cstr(d, joshua_simulation_state_name(state));
+}
+
+# The state of bayan's value, which is that of the field `key` or the document itself with 0.
+#must_use
+fn _joshua_simulation_state_read(d: *JoshuaJson, v, key: cstring): Result {
+    if (bayan_json_v_is_str(v) == true) {
+        for (var state = JOSHUA_SIMULATION_IDLE; state <= JOSHUA_SIMULATION_COMPLETE; state += 1) {
+            if (str_eq_cstr(bayan_json_v_str(v), joshua_simulation_state_name(state)) == 1) { return Ok(state); }
+        }
+    }
+    return _joshua_json_wrong(d, key, "has to be Idle, Running, Paused or Complete");
+}
+
+# How a simulation stands, as bayan's value.
+fn _joshua_simulation_metrics_value(d: *JoshuaJson, m: *JoshuaSimulationMetrics): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick_count", bayan_json_v_uint_new_a(d.tree, m.tick_count));
+    v = _joshua_json_put(d, v, "elapsed_secs", _joshua_json_f64(d, "elapsed_secs", m.elapsed_secs));
+    v = _joshua_json_put(d, v, "entity_count", bayan_json_v_uint_new_a(d.tree, m.entity_count));
+    return _joshua_json_put(d, v, "npc_count", bayan_json_v_uint_new_a(d.tree, m.npc_count));
+}
+
+# Reads it from bayan's value.
+#must_use
+fn _joshua_simulation_metrics_read(d: *JoshuaJson, v, m: *JoshuaSimulationMetrics): Result {
+    var time: f64[1];
+    m.tick_count = _joshua_json_need_count(d, v, "tick_count")?;
+    _joshua_json_need_f64(d, v, "elapsed_secs", &time)?;
+    m.elapsed_secs = time[0];
+    m.entity_count = _joshua_json_need_count(d, v, "entity_count")?;
+    m.npc_count = _joshua_json_need_count(d, v, "npc_count")?;
+    return Ok(0);
+}
+
+# A result as bayan's value.
+fn _joshua_tick_result_value(d: *JoshuaJson, r: *JoshuaTickResult): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick", bayan_json_v_uint_new_a(d.tree, r.tick));
+    v = _joshua_json_put(d, v, "sim_time", _joshua_json_f64(d, "sim_time", r.sim_time));
+    return _joshua_json_put(d, v, "events", _joshua_tick_events_value(d, "events", r.events));
+}
+
+# Makes a new result of bayan's value.
+#must_use
+fn _joshua_tick_result_read(d: *JoshuaJson, v): Result {
+    var time: f64[1];
+    var tick = _joshua_json_need_count(d, v, "tick")?;
+    _joshua_json_need_f64(d, v, "sim_time", &time)?;
+    var events = _joshua_tick_events_read(d, v, "events")?;
+    var r: *JoshuaTickResult = joshua_tick_result_of(alloc_via(fl_allocator(), sizeof(JoshuaTickResult)));
+    if (r == 0) {
+        _joshua_tick_events_free(events);
+        return _joshua_simulation_no_memory(d.err);
+    }
+    r.tick = tick;
+    r.sim_time = time[0];
+    r.events = events;
+    return Ok(r);
+}
+
+# A simulation as bayan's value. 0.2.0 has the fields in this order.
+fn _joshua_simulation_value(d: *JoshuaJson, s: *JoshuaSimulation): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "config", _joshua_simulation_config_value(d, joshua_simulation_config(s)));
+    v = _joshua_json_put(d, v, "state", _joshua_simulation_state_value(d, s.state));
+    v = _joshua_json_put(d, v, "world", _joshua_world_value(d, s.world));
+    v = _joshua_json_put(d, v, "tick_count", bayan_json_v_uint_new_a(d.tree, s.tick_count));
+    v = _joshua_json_put(d, v, "sim_time", _joshua_json_f64(d, "sim_time", s.sim_time));
+    v = _joshua_json_put(d, v, "rng", _joshua_rng_value(d, joshua_simulation_rng(s)));
+    v = _joshua_json_put(d, v, "ids_issued", bayan_json_v_uint_new_a(d.tree, s.ids_issued));
+    return _joshua_json_put(d, v, "pending_events", _joshua_tick_events_value(d, "pending_events", s.events));
+}
+
+# Makes a new simulation of bayan's value.
+#must_use
+fn _joshua_simulation_read(d: *JoshuaJson, v): Result {
+    var config: JoshuaSimulationConfig;
+    _joshua_simulation_config_read(d, _joshua_json_need(d, v, "config")?, &config)?;
+    var s: *JoshuaSimulation = joshua_simulation_of(joshua_simulation_new(&config, d.err)?);
+    var t, bad = _joshua_simulation_fill(d, v, s);
+    if (t == Ok) { return Ok(s); }
+    joshua_simulation_free(s);
+    return Err(bad);
+}
+
+# Gives a new simulation all but the configuration, which it has. `sim_time` has to be there, but is worked out from
+# the ticks, as in 0.2.0.
+#must_use
+fn _joshua_simulation_fill(d: *JoshuaJson, v, s: *JoshuaSimulation): Result {
+    var time: f64[1];
+    s.state = _joshua_simulation_state_read(d, _joshua_json_need(d, v, "state")?, "state")?;
+    s.tick_count = _joshua_json_need_count(d, v, "tick_count")?;
+    # joshua writes no such simulation, and it would have a tick more than it may (C24).
+    if (_joshua_simulation_at_limit(s) == 1
+      && (s.state == JOSHUA_SIMULATION_RUNNING || s.state == JOSHUA_SIMULATION_PAUSED)) {
+        return _joshua_json_wrong(d, "state", "has to be Complete after the last tick of `max_ticks`");
+    }
+    _joshua_json_need_f64(d, v, "sim_time", &time)?;
+    _joshua_rng_read(d, _joshua_json_need(d, v, "rng")?, joshua_simulation_rng(s))?;
+    s.ids_issued = _joshua_json_need_whole(d, v, "ids_issued")?;
+    s.events = _joshua_tick_events_read(d, v, "pending_events")?;
+    var entities = _joshua_world_read(d, _joshua_json_need(d, v, "world")?)?;
+    _joshua_world_take(s.world, entities, d.err)?;
+    if (_joshua_clock_time(_joshua_simulation_clock(s), s.tick_count, &time) == 0) {
+        return _joshua_simulation_no_memory(d.err);
+    }
+    s.sim_time = time[0];
+    return Ok(0);
+}

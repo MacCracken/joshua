@@ -23,7 +23,7 @@ raised.** It is kiran's.
 - *1 ulp* is the distance between the two neighbouring numbers of that format around the exact result.
 - **State counts, too.** The time, a position on the way or a drive is within the limit after any number of ticks, not only after one.
 - **A decision is the one that the exact value gives**: whether an NPC has arrived, whether somebody is in sight, in which cell a place is, how many steps of physics are due.
-- **Whole numbers are exact**, and so are the random numbers, which are made of them.
+- **Whole numbers are exact**, and so are random draws and what is made of one of them. A normal number is the one that tyche defines, operation for operation (D15): what counts there is how they are spread, and that every target has the same bits.
 - A function that can't meet the limit is not shipped.
 
 **What the limit doesn't cover**: how good a model is, and the steps of impetus. joshua's own part of a step is exact: which bodies, which forces, in which order, and what is

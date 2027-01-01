@@ -24,13 +24,18 @@ modules = [
     "src/ids.cyr",
     "src/log.cyr",
     "src/reach.cyr",
+    "src/clock.cyr",
     "src/entity.cyr",
     "src/world.cyr",
+    "src/action.cyr",
+    "src/event.cyr",
+    "src/simulation.cyr",
 ]
 
 # The stdlib modules, vendored into lib/ by `cyrius deps` and put in front of every compile. A module joins with its first
 # caller, so the list never names one that nothing uses. Besides what every program needs:
-#   ganita      src/rng.cyr: normal numbers
+#   math        src/rng.cyr: f64_fma
+#   ganita      hisab and abaco need it
 #   float_text  src/setting.cyr: the digits of an f64
 #   random      src/ids.cyr: IDs that differ in every run
 #   bayan       src/json.cyr: reads and writes JSON; it needs io, slice and hashseed. TOML and CYML follow in phase 4.2
@@ -59,6 +64,12 @@ git = "https://github.com/MacCracken/abaco.git"
 tag = "2.11.0"
 modules = ["dist/abaco.cyr"]
 
+# The random numbers of simulations, as streams of tyche's (D15).
+[deps.tyche]
+git = "https://github.com/MacCracken/tyche.git"
+tag = "1.2.4"
+modules = ["dist/tyche.cyr"]
+
 # dist/joshua.cyr, which is what a game takes: the modules in the order in which they need each other, and no src/ file
 # includes another. `cyrius distlib` writes it. The other bundles of §4 follow as [lib.<name>] with their milestones.
 [lib]
@@ -71,8 +82,12 @@ modules = [
     "src/ids.cyr",
     "src/log.cyr",
     "src/reach.cyr",
+    "src/clock.cyr",
     "src/entity.cyr",
     "src/world.cyr",
+    "src/action.cyr",
+    "src/event.cyr",
+    "src/simulation.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

@@ -1,0 +1,83 @@
+# simulation.bcyr — what a tick costs: the benchmarks of 0.2.0, and those of a scale with many digits, of events and of
+# saving.
+
+var s = 0;                                                 # the simulation that is measured
+var al = 0;
+
+# A simulation that is running.
+fn running(most, scale: f64): *JoshuaSimulation {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.max_ticks = most;
+    c.time_scale = scale;
+    var t, v = joshua_simulation_new(&c, 0);
+    var u, x = joshua_simulation_start(v, 0);
+    return joshua_simulation_of(v);
+}
+
+# rust benches/benchmarks.rs: simulation_step
+fn step() {
+    var t, r = joshua_simulation_step(s, 0);
+    joshua_tick_result_free(r);
+    return t;
+}
+# rust benches/benchmarks.rs: simulation_100_ticks
+fn hundred() {
+    var one: *JoshuaSimulation = running(100, 1.0);
+    var t, list = joshua_simulation_run_to_completion(one, 0);
+    joshua_tick_results_free(list);
+    joshua_simulation_free(one);
+    return t;
+}
+# A tick in which somebody comes and goes.
+fn busy() {
+    var id: JoshuaEntityId;
+    joshua_simulation_next_entity_id(s, &id);
+    var t, e = _joshua_entity_with(&id, "e", JOSHUA_ENTITY_PROP, 0, 0);
+    t, e = joshua_simulation_spawn(s, e, 0);
+    t, e = joshua_simulation_despawn(s, &id, 0);
+    joshua_entity_free(e);
+    return step();
+}
+# Saving and loading one with 500 entities.
+fn save() {
+    reset_via(al);
+    var t, text = joshua_simulation_to_json(s, al, 0);
+    var u, back = joshua_simulation_from_json(text, 0);
+    joshua_simulation_free(back);
+    return u;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 50);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    al = arena_allocator_growable(65536);
+    s = running(JOSHUA_NO_LIMIT, 1.0);
+    measure("simulation_step", &step, 2000);
+    measure("simulation/a tick with two events", &busy, 200);
+    measure("simulation_100_ticks", &hundred, 20);
+    joshua_simulation_free(s);
+    s = running(JOSHUA_NO_LIMIT, 0.3333333333333333);
+    measure("simulation/a tick at a third of the speed", &step, 20);
+    joshua_simulation_free(s);
+    s = running(JOSHUA_NO_LIMIT, 1.0);
+    for (var i = 0; i < 500; i += 1) {
+        var t, e = joshua_entity_new("e", JOSHUA_ENTITY_NPC, 0);
+        t, e = joshua_simulation_spawn(s, e, 0);
+    }
+    step();
+    measure("simulation/saving and loading 500", &save, 1);
+    joshua_simulation_free(s);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

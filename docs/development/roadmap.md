@@ -19,7 +19,7 @@
 - [x] Tracing instrumentation — simulation start/stop/step, world spawn/despawn, NPC tick/action, scene spawn, replay
 - [x] Audit round — #[non_exhaustive] on all public structs, #[must_use] audit, select_action optimization, full cleanliness pass
 - [x] Benchmark suite — 19 benchmarks covering world, simulation, NPC, replay, scene operations
-- [x] Deterministic RNG — `SimRng` (PCG32), saved with the simulation
+- [x] Deterministic RNG — `SimRng` (PCG32 in 0.2.0, tyche's in the port), saved with the simulation
 - [x] World spatial index — k-d tree, same results as the scan
 - [x] jantu integration, first part — instincts and survival state (`CreatureState`)
 - [x] CI pipeline — GitHub Actions for fmt, clippy, test, MSRV, audit, deny, doc, coverage

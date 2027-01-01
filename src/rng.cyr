@@ -1,72 +1,61 @@
 # rng.cyr — the random numbers of a simulation: the same ones for the same seed, in every run and on every target.
 #
 #     var r: JoshuaRng;
-#     joshua_rng_init(&r, 42, 0);                          # a seed, and one of 2^63 streams
+#     joshua_rng_init(&r, 42, 0);                          # a seed, and the number of a stream
 #     var gold: f64 = joshua_rng_range(&r, 10.0, 20.0);    # from 10 to below 20
 #
-# The generator is PCG32 (M. O'Neill, HMC-CS-2014-0905: pcg32_srandom_r and pcg32_random_r, XSH RR 64/32). hisab has the
-# same one with a single stream. What is made of a draw is within 1 ulp of the exact result (ADR 0003).
-#
-# UPSTREAM(K8) — ganita's steps with two and three f64s have only private names, `_gcr_`. kiran calls them as well.
+# They come from tyche, as one of its streams (D15): xorshift64, G. Marsaglia, Xorshift RNGs, J. Stat. Soft. 8(14),
+# 2003. Nobody else who draws from tyche changes them. They are for games and not for secrets: whoever sees one of them
+# can work out all others.
 
-# The whole state of a generator. Who saves both numbers goes on later with the draws that would have come.
+# The whole state of a generator, a stream of tyche's. Who saves it goes on later with the draws that would have come.
 # rust src/rng.rs: SimRng
-struct JoshuaRng { state; inc; }
+struct JoshuaRng { state; }
 
-# Begins the numbers of a seed. Different streams give unrelated ones for the same seed; the highest bit of `stream`
-# does not count.
+# Begins the numbers of a seed. Different streams give unrelated ones for the same seed.
+#
+# tyche has them under ~stream. Its stream 0 of a seed begins at the word that the entity IDs of that seed are made of
+# (src/ids.cyr), and whoever reads an ID would know all draws to come.
 # rust src/rng.rs: SimRng::new
-fn joshua_rng_init(r: *JoshuaRng, seed, stream): i64 {
-    r.inc = (stream << 1) | 1;
-    r.state = (r.inc + seed) * 6364136223846793005 + r.inc;
-    return 0;
-}
+fn joshua_rng_init(r: *JoshuaRng, seed, stream): i64 { return rng_stream_seed(r, seed, ~stream); }
 
 # The next draw, from 0 to 2^32 - 1.
 # rust src/rng.rs: SimRng::next_u32
-fn joshua_rng_u32(r: *JoshuaRng): i64 {
-    var s = r.state;
-    r.state = s * 6364136223846793005 + r.inc;
-    var word = (((s >> 18) ^ s) >> 27) & 0xFFFFFFFF;
-    var turn = s >> 59;
-    return ((word >> turn) | (word << (32 - turn))) & 0xFFFFFFFF;
-}
+fn joshua_rng_u32(r: *JoshuaRng): i64 { return rng_stream_u64(r) >> 32; }
 
-# A number from 0 to below 1, one of 2^32.
+# A number from 0 to below 1, one of 2^53.
 # rust src/rng.rs: SimRng::next_f64
-fn joshua_rng_f64(r: *JoshuaRng): f64 { return _joshua_draw_f64(joshua_rng_u32(r)); }
+fn joshua_rng_f64(r: *JoshuaRng): f64 {
+    var x: f64 = rng_stream_uniform(r);
+    return x;
+}
 
 # The same as an f32, one of 2^24: more of them could round up to 1.
 # rust src/rng.rs: SimRng::next_f32
-fn joshua_rng_f32(r: *JoshuaRng): f32 { return _joshua_draw_f32(joshua_rng_u32(r)); }
+fn joshua_rng_f32(r: *JoshuaRng): f32 { return _joshua_draw_f32(rng_stream_u64(r)); }
 
-# A number from `low` to below `high`. With both the same it is that one; with `high` below `low` it lies between them.
-# What is infinite or a NaN gives what the formula low + (high - low) · u does.
+# A number from `low` to below `high`, at one of 2^52 places. With both the same it is that one; with `high` below `low`
+# it lies between them. What is infinite or a NaN gives what the formula low + (high - low) · u does.
 # rust src/rng.rs: SimRng::next_f64_range
 fn joshua_rng_range(r: *JoshuaRng, low: f64, high: f64): f64 {
-    return _joshua_draw_range(low, high, joshua_rng_u32(r));
+    return _joshua_draw_range(low, high, rng_stream_u64(r));
 }
 
-# A number from the normal distribution with the mean 0 and the standard deviation 1. It takes two draws, and is at most
-# 6.764 away from 0.
+# A number from the normal distribution with the mean 0 and the standard deviation 1. It is tyche's, by G. Marsaglia's
+# polar method, and takes two draws or more. tyche defines it bit for bit.
 # rust src/rng.rs: SimRng::next_normal
 fn joshua_rng_normal(r: *JoshuaRng): f64 {
-    var first = joshua_rng_u32(r);
-    return _joshua_draw_normal(first, joshua_rng_u32(r));
+    var x: f64 = rng_stream_normal(r);
+    return x;
 }
 
 # ── JSON ────────────────────
 
-# The state as JSON: `{"state":8042143123,"inc":1}`. `Ok` with a Str in the memory of `al`.
+# The state as JSON: `{"state":8042143123}`. `Ok` with a Str in the memory of `al`.
 # rust src/rng.rs: SimRng::json
 #must_use
 fn joshua_rng_to_json(r: *JoshuaRng, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_rng_value(&d, r), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_rng_value, r, al, err);
 }
 
 # Takes the state from such a text: the draws go on where they were. What is wrong with it is an error, and `r` then
@@ -86,50 +75,41 @@ fn joshua_rng_from_json(r: *JoshuaRng, text: Str, err: *JoshuaError): Result {
 
 # A generator as bayan's value, here or in the simulation that has it. 0 without memory.
 fn _joshua_rng_value(d: *JoshuaJson, r: *JoshuaRng): i64 {
-    var v = bayan_json_v_obj_new_a(d.tree);
-    v = _joshua_json_put(d, v, "state", bayan_json_v_uint_new_a(d.tree, r.state));
-    return _joshua_json_put(d, v, "inc", bayan_json_v_uint_new_a(d.tree, r.inc));
+    return _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "state", bayan_json_v_uint_new_a(d.tree, r.state));
 }
 
-# Reads one from bayan's value.
+# Reads one from bayan's value. 0.2.0 had PCG32, whose state is `state` and `inc`. Taken as tyche's it would go on with
+# other numbers than the run that was saved, and nobody would notice.
 #must_use
 fn _joshua_rng_read(d: *JoshuaJson, v, r: *JoshuaRng): Result {
+    if (bayan_json_v_is_obj(v) == true && bayan_json_v_obj_count_by_cstr(v, "inc") > 0) {
+        return _joshua_json_wrong(d, "inc", "is of the random numbers of 0.2.0, which joshua doesn't have any more");
+    }
     r.state = _joshua_json_need_whole(d, v, "state")?;
-    r.inc = _joshua_json_need_whole(d, v, "inc")?;
     return Ok(0);
 }
 
-# ── what is made of a draw ────────────────────
+# ── what is made of a draw of 64 bits ────────────────────
 
-# 2^-32, which a draw is a multiple of.
-const _JOSHUA_DRAW = 0x3DF0000000000000;
-
-# The draw in 2^32 equal parts of 1. Nothing is rounded.
-#must_use
-#inline
-fn _joshua_draw_f64(draw): f64 {
-    var part: f64 = _JOSHUA_DRAW;
-    return f64_from(draw) * part;
-}
-
-# The upper 24 bits of the draw, which are what an f32 can hold.
+# Its upper 24 bits, which are what an f32 can hold.
 #must_use
 fn _joshua_draw_f32(draw): f32 {
     var part: f64 = 0x3E70000000000000;                    # 2^-24
-    return f32_from(f64_from(draw >> 8) * part);
+    return f32_from(f64_from(draw >> 40) * part);
 }
 
-# low · (1 - u) + high · u, rounded once. Where that gives the upper end itself, the number below it is taken: it is as
-# near as is allowed, and the end is excluded (C3).
+# low · (1 - u) + high · u, rounded once, for u from the upper 52 bits. Where that gives the upper end itself, the
+# number below it is taken: it is as near as is allowed, and the end is excluded (C3).
 #must_use
 fn _joshua_draw_range(low: f64, high: f64, draw): f64 {
-    var u: f64 = _joshua_draw_f64(draw);
+    var part: f64 = 0x3CB0000000000000;                    # 2^-52
+    var u: f64 = f64_from(draw >> 12) * part;
     if (f64_is_finite(low) == 0 || f64_is_finite(high) == 0) {
         var plain: f64 = low + (high - low) * u;
         if (plain != plain) { return F64_NAN; }            # processors differ in the sign of theirs
         return plain;
     }
-    if (draw == 0) { return low + 0.0; }                   # a zero without a sign
+    if (u == 0.0) { return low + 0.0; }                    # a zero without a sign
     # The products are exact as long as they are neither huge nor tiny.
     var size: f64 = f64_abs(low);
     if (f64_abs(high) > size) { size = f64_abs(high); }
@@ -144,13 +124,24 @@ fn _joshua_draw_range(low: f64, high: f64, draw): f64 {
         by = 0x4C70000000000000;                           # 2^200
         back = 0x3370000000000000;                         # 2^-200
     }
-    var a, a2 = _gcr_two_prod(low * by, 1.0 - u);
-    var b, b2 = _gcr_two_prod(high * by, u);
-    # When a and b nearly cancel out, their sum is exact. So is that of a2 and b2: a product of 53 and 33 bits leaves
-    # none below 2^-85 of itself, and both are below 2^-53. Otherwise what is rounded here is below 2^-104 of x.
-    var sum, rest = _gcr_two_sum(a, b);
-    var x: f64 = sum + (rest + (a2 + b2));
-    x = x * back + 0.0;
+    # Each product, and what it is off by. 1 - u is exact.
+    var v: f64 = 1.0 - u;
+    var from: f64 = low * by;
+    var to: f64 = high * by;
+    var a: f64 = from * v;
+    var a2: f64 = f64_fma(from, v, -a);
+    var b: f64 = to * u;
+    var b2: f64 = f64_fma(to, u, -b);
+    if (f64_abs(a) < f64_abs(b)) {
+        v = a;
+        a = b;
+        b = v;
+    }
+    var sum: f64 = a + b;
+    var rest: f64 = b - (sum - a);                         # what the sum is off by, as a is the larger one
+    # When a and b nearly cancel out, `sum` is exact. So is a2 + b2: both are whole multiples of 2^-53 of the last place
+    # of a, for u has 52 bits, and no more than 2^53 of them. Otherwise what is rounded in it is below 2^-104 of x.
+    var x: f64 = (sum + (rest + (a2 + b2))) * back + 0.0;
     if (x >= high && low < high) { return _joshua_below(high); }
     return x;
 }
@@ -162,34 +153,4 @@ fn _joshua_below(x: f64): f64 {
     if (x == 0.0) { bits = 0x8000000000000001; } elif (x < 0.0) { bits = bits + 1; } else { bits = bits - 1; }
     var out: f64 = bits;
     return out;
-}
-
-# √(-2 ln u) · cos 2πv, for u and v in [0, 1) from two draws: G. Box and M. Muller, A Note on the Generation of Random
-# Normal Deviates, Ann. Math. Statist. 29 (1958). A first draw of 0 stands for all from 0 to 2^-32, and is taken as the
-# middle of them, 2^-33 (C4).
-#
-# It is worked out in pairs of f64s, whose sum is good to 2^-64 of the result, and rounded in the last step.
-#must_use
-fn _joshua_draw_normal(first, second): f64 {
-    var u: f64 = 0x3DE0000000000000;                       # 2^-33
-    if (first != 0) { u = _joshua_draw_f64(first); }
-    var ln, ln2, room = _gcr_ln_core(load64(&u), 0);
-    var w, w2 = _gcr_fast_two_sum(-2.0 * ln, -2.0 * ln2);
-    # The root, and what is missing to it.
-    var s: f64 = f64_sqrt(w);
-    var q, q2 = _gcr_two_prod(s, s);
-    var s2: f64 = (((w - q) - q2) + w2) / (2.0 * s);
-    # The angle is so many quarters of a turn, and what is left of it, at most an eighth. Both are exact before π is
-    # multiplied, so that a cosine near 0 has all of its digits.
-    var quarter = (second + 0x20000000) >> 30;
-    var left: f64 = f64_from(second - (quarter << 30));
-    var half: f64 = 0x3E00000000000000;                    # 2^-31: an angle of 2π is 2^32
-    var pi: f64 = 0x400921FB54442D18;
-    var pi2: f64 = 0x3CA1A62633145C07;
-    var t, t2 = _gcr_two_prod(left * half, pi);
-    var x, x2 = _gcr_fast_two_sum(t, t2 + left * half * pi2);
-    var c, c2, room2 = _gcr_sc_eval((quarter + 1) & 3, x, x2, 0.0);
-    var p, p2 = _gcr_two_prod(s, c);
-    var out: f64 = p + (p2 + (s * c2 + s2 * c));
-    return out + 0.0;                                      # a zero without a sign
 }

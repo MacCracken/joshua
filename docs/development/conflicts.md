@@ -7,7 +7,7 @@ not only digits, needs the maintainer's word before it is built.
 
 **State, 2027-01-01**: the sweep of phase 0.5 is done. The maintainer has accepted section A as it was proposed ("Accept all"); the others follow from the rule that was accepted with the plan (D6). New rows are added in the phase that finds them. None waits for an answer.
 
-**Built so far**: C3, C4 and C6, and how a setting is read (phase 1.1); C5, C19, C20, C21 and C23 (phase 2.1).
+**Built so far**: C3 and C6, and how a setting is read (phase 1.1); C5, C19, C20, C21 and C23 (phase 2.1); C8, C24 and C25 (phase 3.1). C4 and C22 are gone with PCG32: random numbers are tyche's since 3.1 (D15).
 
 ## A. What a game does changes: decided by the maintainer, 2027-01-01
 
@@ -58,7 +58,7 @@ the simulation"). Drives go by time as well ("drives grow with time and not with
 | # | Call | Rust 0.2.0 | Decided |
 |---|---|---|---|
 | **C3** | `rand_range(10, 10 + 2⁻²⁰)`, the largest draw | the upper end, which the documentation excludes | the largest number below it. Ranges such as 0 to 1, 0 to 2π or −100 to 100 never reach their end, and don't change |
-| **C4** | `next_normal`, a first draw of 0 | 37.17. The next smallest draw gives at most 6.66 | 6.76: a draw of 0 stands for everything from 0 to 2⁻³², and its middle is taken. It happens once in 4 billion draws |
+| **C4** | `next_normal`, a first draw of 0 | 37.17. The next smallest draw gives at most 6.66 | 6.76: a draw of 0 stands for everything from 0 to 2⁻³², and its middle is taken. It happens once in 4 billion draws. **Gone with 3.1**: tyche's normal numbers come from a point in a circle, and none is further than 12.01 from 0 |
 | **C6** | `rand_range(-1e308, 1e308)` | infinite | the number in between |
 
 ## B. The same answer, more exactly (D6)
@@ -112,5 +112,7 @@ Without any difference: the random numbers themselves, `next_f64`, `next_f32`, t
 | # | Case | Rust 0.2.0 | joshua 1.0.0 |
 |---|---|---|---|
 | **C21** | Something whose place is no number, or infinite, is saved | It is saved as `null`, without a word. Loading it then fails: "invalid type: null, expected f64". bayan writes `null` as well, as serde_json does | **Decided by the maintainer, 2027-01-01**: saving it is an error that says so, before bayan gets to write it. A game hears of it at once, and gets no file. It is built with the first type that has a place (2.1), and holds for every f64 that is saved |
-| **C22** | A saved generator whose `inc` is even, which none that joshua has made can be. PCG needs an odd one: with an even one the draws repeat much sooner | It is loaded, and gives bad numbers | As in 0.2.0, until tyche's generator takes its place (D15), which has no `inc` |
+| **C22** | A saved generator whose `inc` is even, which none that joshua has made can be. PCG needs an odd one: with an even one the draws repeat much sooner | It is loaded, and gives bad numbers | **Gone with 3.1**: tyche's generator has no `inc`. A file that has one is from 0.2.0, and refused: its `state` would be taken for tyche's, and the run would go on with other numbers |
 | **C23** | A property whose value is nested so deep that nobody can load it again. A document may have 127 levels, for serde_json and for joshua. Around a property a world puts 4 of them, a recording and a simulation 5, and a message with a snapshot 6 | It is saved or sent, and can't be read: "recursion limit exceeded" | **Decided by the maintainer, 2027-01-01**: an error when the property is set, as in C21. The most is 121 levels, which can be read wherever joshua writes them, and holds for loading an entity as well. A world of 0.2.0's with a property of 122 or 123 levels, which 0.2.0 itself could still load, is refused |
+| **C24** | A saved simulation that is running or paused, although it has had its last tick, such as 100 of at most 100. joshua never writes one | It is loaded, and runs one tick more than it may | **Decided by the maintainer, 2027-01-01**: loading it is an error that says so |
+| **C25** | `run_ticks(0)`, and `run_to_completion` with a limit of 0 ticks, while the simulation isn't started or is paused. The documentation calls that an error | An empty list | **Decided by the maintainer, 2027-01-01**: an error, as documented |

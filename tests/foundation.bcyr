@@ -109,7 +109,7 @@ fn main() {
     measure("errors/with a text", &fail, 1000);
     measure("errors/without", &fail_silently, 10000);
     arena = arena_allocator(65536);
-    rng_text = str_from("{\"state\":14044296223396623496,\"inc\":7}");
+    rng_text = str_from("{\"state\":14044296223396623496}");
     id_text = str_from("\"a1865103-f158-4212-974a-59cd15caa5f8\"");
     measure("json/a generator is saved", &saved, 1000);
     measure("json/a generator is loaded", &loaded, 1000);

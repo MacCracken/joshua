@@ -11,11 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **bundle** — `dist/joshua.cyr`, the Cyrius library in one file. So far it has what follows here; the rest of 0.2.0 comes phase by phase.
 - **errors** — `JoshuaError`: a code and a text that says what is wrong, in a record that takes no memory of its own. The ten kinds of 0.2.0, and one for when there is no memory.
 - **ids** — `JoshuaEntityId` and `JoshuaNpcId`, random ones and those of a seed, which are the same as in 0.2.0.
-- **rng** — `JoshuaRng`, with the same draws as `SimRng`. What is made of them is now the same on every platform, and within 1 ulp of the exact result. A range never returns its upper end, and a normal number is at most 6.76 away from 0.
+- **rng** — `JoshuaRng`, a stream of tyche's. Whatever is made of its draws is the same on every platform, and a range never returns its upper end. The numbers of a seed are others than those of `SimRng`.
 - **settings** — a setting such as a cell of 0.1 is read as the decimal that is written.
 - **logging** — `joshua_log_init` and `JOSHUA_LOG`, in programs that are compiled with `-D JOSHUA_LOGGING`.
-- **json** — IDs and generators are saved and loaded in the shape of 0.2.0: `joshua_rng_to_json`, `joshua_rng_from_json`, and the same for `joshua_entity_id_` and `joshua_npc_id_`. bayan reads and writes the JSON. A field that is missing, there twice or of another kind is refused by its name.
+- **json** — IDs are saved and loaded in the shape of 0.2.0, and generators as their one number: `joshua_rng_to_json`, `joshua_rng_from_json`, and the same for `joshua_entity_id_` and `joshua_npc_id_`. bayan reads and writes the JSON. A field that is missing, there twice or of another kind is refused by its name.
 - **world** — entities with their kinds, places, tags and properties; the world that keeps them in the order of spawning; who is within a radius, with hisab's k-d tree and without; snapshots; and all of it as JSON in the shape of 0.2.0. A radius is the decimal that is written: who stands 5.6 away is within 5.6. Saving a place that is no number is an error, and so is a property nested more than 121 levels deep, which could be saved and not loaded.
+- **simulation** — `JoshuaSimulation`: the tick loop with its states, the time, the events of each tick, IDs and random numbers of a seed, and metrics. The time is the nearest f64 to the exact one after any number of ticks. A simulation that is saved in the middle goes on to the same bytes as the original, on every target.
+- **events** — `JoshuaTickEvent` for who comes and goes, what an NPC begins (`JoshuaNpcAction`), what happens in physics (`JoshuaPhysicsEvent`), and what a game wants to tell. All are JSON in the shape of 0.2.0.
 
 ### Changed
 

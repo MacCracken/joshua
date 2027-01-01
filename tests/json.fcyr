@@ -26,14 +26,14 @@ fn one(): i64 {
     var t, v = joshua_rng_to_json(&g, al, 0);
     if (t == Err) { return 0; }
     var text: Str = v;
-    var back = JoshuaRng { 8, 9 };
+    var back = JoshuaRng { 8 };
     t, v = joshua_rng_from_json(&back, nearly(str_data(text), str_len(text)), 0);
-    if (t == Err && (back.state != 8 || back.inc != 9)) { return 0; }
+    if (t == Err && back.state != 8) { return 0; }
     if (t == Ok) {
         var again: JoshuaRng;
         t, v = joshua_rng_to_json(&back, al, 0);
         if (t == Ok) { t, v = joshua_rng_from_json(&again, v, 0); }
-        if (t == Err || again.state != back.state || again.inc != back.inc) { return 0; }
+        if (t == Err || again.state != back.state) { return 0; }
     }
     var id: JoshuaEntityId;
     var other = JoshuaEntityId { 8, 9 };

@@ -43,34 +43,8 @@ def minus(a, b): return [x - y for x, y in zip(a, b)]
 def triples(n): return [list(n[i:i + 3]) for i in range(0, len(n), 3)]
 
 
-@old("rng.draw")
-def _(seed, stream, nth):
-    return REFS["rng.draw"].work(seed, stream, nth)            # whole numbers, as PCG has them: tests of 0.2.0 hold it to hisab's
-
-
-@old("rng.f64")
-def _(u): return [float(u) / (4294967295.0 + 1.0)]
-
-
-@old("rng.f32")
-def _(u): return [float(u >> 8) / 16777216.0]
-
-
-
-
-def between(low, high, u): return low + (high - low) * (float(u) / 4294967296.0)
-
-
-@old("rng.range")
-def _(low, high, u):
-    x = between(low, high, u)
-    return [x, int(x < high)]
-
-
-@old("rng.normal")
-def _(a, b):
-    u = max(float(a) / 4294967296.0, 1e-300)
-    return [math.sqrt(-2.0 * math.log(u)) * math.cos(math.tau * (float(b) / 4294967296.0))]
+# Random numbers are tyche's since 3.1 (D15), and the references know those. What 0.2.0 made of PCG32's draws of 32 bits was compared in phase
+# 0.5, and is in the register: C3, C4 and C6.
 
 
 for _name in ("ids.entity", "ids.npc"):

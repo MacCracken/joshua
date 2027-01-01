@@ -79,53 +79,69 @@ def turned(part):
 
 # ── random numbers and IDs: src/rng.rs, src/world.rs ─────────────────────────────────────────────────────────────────────────
 
-@ref("rng.draw", "rng.rs: SimRng, SimRng::new, SimRng::next_u32; simulation.rs: Simulation::rand_u32, Simulation::reseed_rng", "3i", "i")
+def mix(z):
+    """An output of SplitMix64: G. Steele, D. Lea and C. Flood, Fast Splittable Pseudorandom Number Generators, OOPSLA 2014."""
+    z = (z + 0x9E3779B97F4A7C15) & M64
+    z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9 & M64
+    z = (z ^ z >> 27) * 0x94D049BB133111EB & M64
+    return z ^ z >> 31
+
+
+def step(x):
+    """The next state of xorshift64, which is the draw as well: G. Marsaglia, Xorshift RNGs, J. Stat. Soft. 8(14), 2003, with the shifts 13, 7
+    and 17. A state of 0 counts as 1 (tyche's docs/api.md)."""
+    x = x or 1
+    x ^= x << 13 & M64
+    x ^= x >> 7
+    return x ^ x << 17 & M64
+
+
+@ref("rng.draw", "rng.rs: SimRng, SimRng::new, SimRng::next_u32; simulation.rs: Simulation::rand_u32, Simulation::reseed_rng", "3i", "2i")
 def _(seed, stream, nth):
-    """The nth number, counted from 1, of PCG32: pcg32_srandom_r and pcg32_random_r (XSH RR 64/32) of M. O'Neill, PCG: A Family of Simple
-    Fast Space-Efficient Statistically Good Algorithms for Random Number Generation, HMC-CS-2014-0905, and its pcg_basic.c."""
-    inc, state = (stream << 1 | 1) & M64, 0
-    step = lambda s: (s * 6364136223846793005 + inc) & M64
-    state = step(state)
-    state = step((state + seed) & M64)
-    for _ in range(nth - 1):
+    """The nth number, counted from 1, and the state after it: the upper half of the draw of a stream of tyche's (its ADR 0002), which begins
+    at an output of SplitMix64. joshua's stream n is tyche's number -1 - n."""
+    state = mix(mix(seed) + (M64 - stream) * 0x9E3779B97F4A7C15 & M64) or 1
+    for _ in range(nth):
         state = step(state)
-    word, turn = ((state >> 18 ^ state) >> 27) & 0xFFFFFFFF, state >> 59
-    return [(word >> turn | word << (-turn & 31)) & 0xFFFFFFFF]
+    return [state >> 32, state]
 
 
 @ref("rng.f64", "rng.rs: SimRng::next_f64; simulation.rs: Simulation::rand_f64", "i", "d")
-def _(draw):
-    """In [0, 1): the draw in 2^32 equal parts."""
-    return [Q(draw, 1 << 32)]
+def _(state):
+    """In [0, 1): the upper 53 bits of the next draw, in 2^53 equal parts."""
+    return [Q(step(state) >> 11, 1 << 53)]
 
 
 @ref("rng.f32", "rng.rs: SimRng::next_f32", "i", "f")
 def _(draw):
     """In [0, 1): the upper 24 bits of the draw, which an f32 can hold."""
-    return [Q(draw >> 8, 1 << 24)]
+    return [Q(draw >> 40, 1 << 24)]
 
 
 @ref("rng.range", "rng.rs: SimRng::next_f64_range; simulation.rs: Simulation::rand_range", "2di", "di")
 def _(low, high, draw):
     """In [low, high), and whether it is below the upper end: where the nearest number is the end itself, the one below it is right (C3)."""
-    return [low + (high - low) * Q(draw, 1 << 32), int(low < high)]
+    return [low + (high - low) * Q(draw >> 12, 1 << 52), int(low < high)]
 
 
-@ref("rng.normal", "rng.rs: SimRng::next_normal", "2i", "d")
-def _(first, second):
-    """N(0, 1) from two draws: G. Box and M. Muller, A Note on the Generation of Random Normal Deviates, Ann. Math. Statist. 29 (1958).
-    A first draw of 0 stands for all from 0 to 2^-32, and is taken as the middle of them (C4)."""
-    return [sqrt(-2 * ln(Q(first, 1 << 32) if first else Q(1, 1 << 33))) * turned(Q(second, 1 << 32))[0]]
+@ref("rng.normal", "rng.rs: SimRng::next_normal", "i", "di")
+def _(state):
+    """N(0, 1) from the state before it, and the state after: G. Marsaglia and T. Bray, A Convenient Method for Generating Normal Variables,
+    SIAM Review 6(3), 1964. tyche defines the number as v·√(-2 ln s / s) in binary64, each operation rounded (docs/api.md), so the rounding is
+    part of it. Its logarithm is the nearest f64 but for one draw in ten million, which is the next one to it."""
+    near = lambda x: F64.value(F64.nearest(x))
+    while True:
+        point = []
+        for _ in range(2):
+            state = step(state)
+            point.append(Q(state >> 11, 1 << 52) - 1)
+        s = near(near(point[0] ** 2) + near(point[1] ** 2))
+        if 0 < s < 1:
+            return [near(point[0] * near(sqrt(near(-2 * near(ln(s)) / s)))), state]
 
 
 def seeded(seed, index):
-    """The two halves of a version 4 UUID (RFC 9562, 5.4) made of a seed and an index. The mixing is the finalizer of SplitMix64: G.
-    Steele, D. Lea and C. Flood, Fast Splittable Pseudorandom Number Generators, OOPSLA 2014."""
-    def mix(z):
-        z = (z + 0x9E3779B97F4A7C15) & M64
-        z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9 & M64
-        z = (z ^ z >> 27) * 0x94D049BB133111EB & M64
-        return z ^ z >> 31
+    """The two halves of a version 4 UUID (RFC 9562, 5.4) made of a seed and an index. The mixing is an output of SplitMix64."""
     high = mix(seed)
     low = index ^ mix(high) >> 2
     return [high & ~0xF000 | 0x4000, low & M64 >> 2 | 1 << 63]

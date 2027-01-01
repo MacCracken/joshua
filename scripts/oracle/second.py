@@ -88,46 +88,73 @@ def second(name):
     return keep
 
 
+def shifted():
+    """A step of xorshift64 as a matrix over the field of two elements: for each bit of the state, the word that it turns into. Marsaglia's
+    (I + L^13)(I + R^7)(I + L^17)."""
+    out = []
+    for bit in range(64):
+        on = {bit}
+        for far in (13, -7, 17):
+            on = on ^ {b + far for b in on if 0 <= b + far < 64}
+        out.append(sum(2 ** b for b in on))
+    return out
+
+
+def turn(matrix, word):
+    """A matrix times a word: the sum without carry of the columns whose bit is set."""
+    out = 0
+    for bit, digit in enumerate(reversed(format(word, "b"))):
+        if digit == "1":
+            out ^= matrix[bit]
+    return out
+
+
+def later(word, steps):
+    """The state some steps on, by squaring the matrix."""
+    matrix, word = shifted(), word if word else 1
+    while steps:
+        if steps % 2:
+            word = turn(matrix, word)
+        matrix, steps = [turn(matrix, column) for column in matrix], steps // 2
+    return word
+
+
 @second("rng.draw")
 def _(seed, stream, nth):
-    """The state after n steps in one go: s·a^n + c·(1 + a + … + a^(n-1)), which is how a linear generator jumps ahead."""
-    a, c, whole = 6364136223846793005, 2 * stream + 1, 1 << 64
-    power, total, square, part, n = 1, 0, a, 1, nth              # part: 1 + a + … for as many steps as `square` has
-    while n:
-        if n % 2:
-            power, total = power * square, total * square + part
-        square, part, n = square * square, part * (square + 1), n // 2
-    state = ((c + seed) * power + c * total) % whole
-    top = state // (1 << 59)
-    mixed = ((state // (1 << 18)) ^ state) // (1 << 27) % (1 << 32)
-    digits = format(mixed, "032b")
-    return [int(digits[32 - top:] + digits[:32 - top], 2)]
+    """SplitMix64 goes -stream steps on from the output of the seed: its number -1 - stream, counted from 0."""
+    begin = split_mix(split_mix(seed), -stream % 2 ** 64)
+    state = later(begin, nth)
+    return [state // 2 ** 32, state]
 
 
 @second("rng.f64")
-def _(draw):
-    return [Q(float(draw) * 2.0 ** -32)]                         # 32 digits fit into a float: nothing is rounded
+def _(state):
+    return [Q(float(later(state, 1) // 2 ** 11) * 2.0 ** -53)]   # 53 digits fit into a float: nothing is rounded
 
 
 @second("rng.f32")
 def _(draw):
-    return [Q(int(format(draw, "032b")[:24], 2), 2 ** 24)]
+    return [Q(int(format(draw, "064b")[:24], 2), 2 ** 24)]
 
 
 @second("rng.range")
 def _(low, high, draw):
     """How much of each end is in it."""
-    return [(high * draw + low * (2 ** 32 - draw)) / 2 ** 32, 1 if high - low > 0 else 0]
+    part = int(format(draw, "064b")[:52], 2)
+    return [(high * part + low * (2 ** 52 - part)) / 2 ** 52, 1 if high - low > 0 else 0]
 
 
 @second("rng.normal")
-def _(first, second_):
-    """The logarithm to the base 2, and the sine of what is left to a quarter of a turn."""
-    long = mul(2, mul(call("log", 2), sub(32, call("log2", first)) if first > 0 else 33))
-    angle = mul(circle(), Q(2 ** 30 - second_, 2 ** 31))
-    if second_ % 2 ** 30 == 0 and second_ // 2 ** 30 % 2 == 1:
-        return [Q(0)]
-    return [mul(call("sqrt", long), call("sin", angle)).q()]
+def _(state):
+    """In Python's floats, which round each operation as binary64 is defined to, with MPFR's logarithm rounded to one of them."""
+    while True:
+        state = later(state, 1)
+        x = state // 2 ** 11 * 2.0 ** -52 - 1.0
+        state = later(state, 1)
+        y = state // 2 ** 11 * 2.0 ** -52 - 1.0
+        s = x * x + y * y
+        if s != 0.0 and s < 1.0:
+            return [Q(x * math.sqrt(-2.0 * float(call("log", Q(s)).q()) / s)), state]
 
 
 def split_mix(z, steps=1):

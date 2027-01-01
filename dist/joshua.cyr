@@ -284,8 +284,9 @@ struct JoshuaJson { tree; code; err: *JoshuaError; list: cstring; at; odd: cstri
 # How many objects and lists can be in each other, as in serde_json.
 const _JOSHUA_JSON_DEEP = 127;
 
-# How many of them a property of an entity can have (C23). joshua puts up to 6 around it, in a message with a snapshot:
-# `{"StateSync":{"data":{"entities":[{"properties":{…}}]}}}`. So whatever is saved or sent can be loaded.
+# How many of them a property of an entity can have, or the payload of an event (C23). joshua puts up to 6 around it, in
+# a message with a snapshot: `{"StateSync":{"data":{"entities":[{"properties":{…}}]}}}`, and in a recording:
+# `{"frames":[{"events":[{"Custom":{"payload":…}}]}]}`. So whatever is saved or sent can be loaded.
 const _JOSHUA_PROPERTY_DEEP = 121;
 
 # Begins a document that is read or built. What is wrong with it is an error with `code`.
@@ -386,6 +387,14 @@ fn _joshua_json_need_whole(d: *JoshuaJson, v, key: cstring): Result {
     return _joshua_json_wrong(d, key, "has to be a whole number from 0 to 18446744073709551615");
 }
 
+# A count, which is below 2^63.
+#must_use
+fn _joshua_json_need_count(d: *JoshuaJson, v, key: cstring): Result {
+    var n = _joshua_json_need_whole(d, v, key)?;
+    if (n < 0) { return _joshua_json_wrong(d, key, "has to be below 9223372036854775808"); }
+    return Ok(n);
+}
+
 # The text of a field, a Str that lives as long as the tree.
 #must_use
 fn _joshua_json_need_text(d: *JoshuaJson, v, key: cstring): Result {
@@ -430,7 +439,39 @@ fn _joshua_json_need_three(d: *JoshuaJson, v, key: cstring, out: *f64): Result {
     return Ok(0);
 }
 
+# The number of a field, the f64 nearest to what is written.
+#must_use
+fn _joshua_json_need_f64(d: *JoshuaJson, v, key: cstring, out: *f64): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_int(x) == false && bayan_json_v_is_uint(x) == false && bayan_json_v_is_float(x) == false) {
+        return _joshua_json_wrong(d, key, "has to be a number");
+    }
+    out[0] = bayan_json_v_float(x);
+    if (f64_is_finite(out[0]) == 0) { return _joshua_json_wrong(d, key, "has a number that is too large"); }
+    return Ok(0);
+}
+
+# What stands behind the only name of an object, which says what it is, as in `{"Speak":{"message":"…"}}`. `Ok` with
+# that value; the name is `bayan_json_v_obj_key(v, 0)`.
+#must_use
+fn _joshua_json_need_one(d: *JoshuaJson, v, key: cstring): Result {
+    if (bayan_json_v_is_obj(v) == true && bayan_json_v_obj_len(v) == 1) { return Ok(bayan_json_v_obj_val(v, 0)); }
+    return _joshua_json_wrong(d, key, "has to be an object with one name");
+}
+
 # ── writing ────────────────────
+
+# `x` as JSON: `value` is the address of the function that makes bayan's value of it. `Ok` with a Str in the memory of
+# `al`.
+#must_use
+fn _joshua_json_write(value, x, al, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, text = _joshua_json_build(&d, fncall2(value, &d, x), al);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(text); }
+    return Ok(text);
+}
 
 # Puts a value into an object, and returns the object. 0 when there was no memory for one of the two, or for this.
 fn _joshua_json_put(d: *JoshuaJson, into, key: cstring, v): i64 {
@@ -439,16 +480,28 @@ fn _joshua_json_put(d: *JoshuaJson, into, key: cstring, v): i64 {
     return into;
 }
 
+# A C string as bayan's value. 0 without memory.
+fn _joshua_json_cstr(d: *JoshuaJson, text: cstring): i64 {
+    var s = str_from_a(d.tree, text);
+    if (s == 0) { return 0; }
+    return bayan_json_v_str_new_a(d.tree, s);
+}
+
 # Three numbers as bayan's value. One that is infinite or no number could be written only as `null`, and not read back,
 # so that is an error when the document is built (C21). 0 then, and without memory.
 fn _joshua_json_three(d: *JoshuaJson, key: cstring, x: *f64): i64 {
     var v = bayan_json_v_arr_new_a(d.tree);
     for (var i = 0; i < 3 && v != 0; i += 1) {
-        if (f64_is_finite(x[i]) == 0) { return _joshua_json_no_number(d, key); }
-        var one = bayan_json_v_float_new_a(d.tree, x[i]);
+        var one = _joshua_json_f64(d, key, x[i]);
         if (one == 0 || bayan_json_v_arr_push_a(d.tree, v, one) != 0) { v = 0; }
     }
     return v;
+}
+
+# A number as bayan's value. 0 as for _joshua_json_three.
+fn _joshua_json_f64(d: *JoshuaJson, key: cstring, x: f64): i64 {
+    if (f64_is_finite(x) == 0) { return _joshua_json_no_number(d, key); }
+    return bayan_json_v_float_new_a(d.tree, x);
 }
 
 # Notes that a field has a number that can't be saved. Always 0.
@@ -460,22 +513,22 @@ fn _joshua_json_no_number(d: *JoshuaJson, key: cstring): i64 {
 
 # A value of a game's own as it is saved: the names of an object in the order of their bytes, and the last one of those
 # that are there twice, as in 0.2.0. Two that say the same are the same text then. 0 as for _joshua_json_three, and when
-# it has more than `deep` levels: nobody could load it.
-fn _joshua_json_sorted(d: *JoshuaJson, v, deep): i64 {
+# it has more than `deep` levels: nobody could load it. `key` is the field that it is in.
+fn _joshua_json_sorted(d: *JoshuaJson, key: cstring, v, deep): i64 {
     if (bayan_json_v_is_float(v) == true) {
         var x: f64 = bayan_json_v_float(v);
         if (f64_is_finite(x) == 1) { return v; }
-        return _joshua_json_no_number(d, "properties");
+        return _joshua_json_no_number(d, key);
     }
     if (deep == 0 && (bayan_json_v_is_arr(v) == true || bayan_json_v_is_obj(v) == true)) {
-        d.odd = "properties";
+        d.odd = key;
         d.why = "has a value that is nested more than 121 levels deep";
         return 0;
     }
     if (bayan_json_v_is_arr(v) == true) {
         var all = bayan_json_v_arr_new_a(d.tree);
         for (var i = 0; i < bayan_json_v_arr_len(v) && all != 0; i += 1) {
-            var one = _joshua_json_sorted(d, bayan_json_v_arr_get(v, i), deep - 1);
+            var one = _joshua_json_sorted(d, key, bayan_json_v_arr_get(v, i), deep - 1);
             if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { all = 0; }
         }
         return all;
@@ -490,7 +543,7 @@ fn _joshua_json_sorted(d: *JoshuaJson, v, deep): i64 {
     for (var i = 0; i < n; i += 1) {
         var at = load64(order + i * 8);
         if (i + 1 < n && _joshua_json_name_order(v, at, load64(order + i * 8 + 8)) == 0) { continue; }
-        var one = _joshua_json_sorted(d, bayan_json_v_obj_val(v, at), deep - 1);
+        var one = _joshua_json_sorted(d, key, bayan_json_v_obj_val(v, at), deep - 1);
         if (one == 0 || bayan_json_v_obj_set_a(d.tree, into, bayan_json_v_obj_key(v, at), one) != 0) { return 0; }
     }
     return into;
@@ -517,72 +570,61 @@ fn _joshua_json_build(d: *JoshuaJson, v, al): Result {
 # rng.cyr — the random numbers of a simulation: the same ones for the same seed, in every run and on every target.
 #
 #     var r: JoshuaRng;
-#     joshua_rng_init(&r, 42, 0);                          # a seed, and one of 2^63 streams
+#     joshua_rng_init(&r, 42, 0);                          # a seed, and the number of a stream
 #     var gold: f64 = joshua_rng_range(&r, 10.0, 20.0);    # from 10 to below 20
 #
-# The generator is PCG32 (M. O'Neill, HMC-CS-2014-0905: pcg32_srandom_r and pcg32_random_r, XSH RR 64/32). hisab has the
-# same one with a single stream. What is made of a draw is within 1 ulp of the exact result (ADR 0003).
-#
-# UPSTREAM(K8) — ganita's steps with two and three f64s have only private names, `_gcr_`. kiran calls them as well.
+# They come from tyche, as one of its streams (D15): xorshift64, G. Marsaglia, Xorshift RNGs, J. Stat. Soft. 8(14),
+# 2003. Nobody else who draws from tyche changes them. They are for games and not for secrets: whoever sees one of them
+# can work out all others.
 
-# The whole state of a generator. Who saves both numbers goes on later with the draws that would have come.
+# The whole state of a generator, a stream of tyche's. Who saves it goes on later with the draws that would have come.
 # rust src/rng.rs: SimRng
-struct JoshuaRng { state; inc; }
+struct JoshuaRng { state; }
 
-# Begins the numbers of a seed. Different streams give unrelated ones for the same seed; the highest bit of `stream`
-# does not count.
+# Begins the numbers of a seed. Different streams give unrelated ones for the same seed.
+#
+# tyche has them under ~stream. Its stream 0 of a seed begins at the word that the entity IDs of that seed are made of
+# (src/ids.cyr), and whoever reads an ID would know all draws to come.
 # rust src/rng.rs: SimRng::new
-fn joshua_rng_init(r: *JoshuaRng, seed, stream): i64 {
-    r.inc = (stream << 1) | 1;
-    r.state = (r.inc + seed) * 6364136223846793005 + r.inc;
-    return 0;
-}
+fn joshua_rng_init(r: *JoshuaRng, seed, stream): i64 { return rng_stream_seed(r, seed, ~stream); }
 
 # The next draw, from 0 to 2^32 - 1.
 # rust src/rng.rs: SimRng::next_u32
-fn joshua_rng_u32(r: *JoshuaRng): i64 {
-    var s = r.state;
-    r.state = s * 6364136223846793005 + r.inc;
-    var word = (((s >> 18) ^ s) >> 27) & 0xFFFFFFFF;
-    var turn = s >> 59;
-    return ((word >> turn) | (word << (32 - turn))) & 0xFFFFFFFF;
-}
+fn joshua_rng_u32(r: *JoshuaRng): i64 { return rng_stream_u64(r) >> 32; }
 
-# A number from 0 to below 1, one of 2^32.
+# A number from 0 to below 1, one of 2^53.
 # rust src/rng.rs: SimRng::next_f64
-fn joshua_rng_f64(r: *JoshuaRng): f64 { return _joshua_draw_f64(joshua_rng_u32(r)); }
+fn joshua_rng_f64(r: *JoshuaRng): f64 {
+    var x: f64 = rng_stream_uniform(r);
+    return x;
+}
 
 # The same as an f32, one of 2^24: more of them could round up to 1.
 # rust src/rng.rs: SimRng::next_f32
-fn joshua_rng_f32(r: *JoshuaRng): f32 { return _joshua_draw_f32(joshua_rng_u32(r)); }
+fn joshua_rng_f32(r: *JoshuaRng): f32 { return _joshua_draw_f32(rng_stream_u64(r)); }
 
-# A number from `low` to below `high`. With both the same it is that one; with `high` below `low` it lies between them.
-# What is infinite or a NaN gives what the formula low + (high - low) · u does.
+# A number from `low` to below `high`, at one of 2^52 places. With both the same it is that one; with `high` below `low`
+# it lies between them. What is infinite or a NaN gives what the formula low + (high - low) · u does.
 # rust src/rng.rs: SimRng::next_f64_range
 fn joshua_rng_range(r: *JoshuaRng, low: f64, high: f64): f64 {
-    return _joshua_draw_range(low, high, joshua_rng_u32(r));
+    return _joshua_draw_range(low, high, rng_stream_u64(r));
 }
 
-# A number from the normal distribution with the mean 0 and the standard deviation 1. It takes two draws, and is at most
-# 6.764 away from 0.
+# A number from the normal distribution with the mean 0 and the standard deviation 1. It is tyche's, by G. Marsaglia's
+# polar method, and takes two draws or more. tyche defines it bit for bit.
 # rust src/rng.rs: SimRng::next_normal
 fn joshua_rng_normal(r: *JoshuaRng): f64 {
-    var first = joshua_rng_u32(r);
-    return _joshua_draw_normal(first, joshua_rng_u32(r));
+    var x: f64 = rng_stream_normal(r);
+    return x;
 }
 
 # ── JSON ────────────────────
 
-# The state as JSON: `{"state":8042143123,"inc":1}`. `Ok` with a Str in the memory of `al`.
+# The state as JSON: `{"state":8042143123}`. `Ok` with a Str in the memory of `al`.
 # rust src/rng.rs: SimRng::json
 #must_use
 fn joshua_rng_to_json(r: *JoshuaRng, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_rng_value(&d, r), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_rng_value, r, al, err);
 }
 
 # Takes the state from such a text: the draws go on where they were. What is wrong with it is an error, and `r` then
@@ -602,50 +644,41 @@ fn joshua_rng_from_json(r: *JoshuaRng, text: Str, err: *JoshuaError): Result {
 
 # A generator as bayan's value, here or in the simulation that has it. 0 without memory.
 fn _joshua_rng_value(d: *JoshuaJson, r: *JoshuaRng): i64 {
-    var v = bayan_json_v_obj_new_a(d.tree);
-    v = _joshua_json_put(d, v, "state", bayan_json_v_uint_new_a(d.tree, r.state));
-    return _joshua_json_put(d, v, "inc", bayan_json_v_uint_new_a(d.tree, r.inc));
+    return _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "state", bayan_json_v_uint_new_a(d.tree, r.state));
 }
 
-# Reads one from bayan's value.
+# Reads one from bayan's value. 0.2.0 had PCG32, whose state is `state` and `inc`. Taken as tyche's it would go on with
+# other numbers than the run that was saved, and nobody would notice.
 #must_use
 fn _joshua_rng_read(d: *JoshuaJson, v, r: *JoshuaRng): Result {
+    if (bayan_json_v_is_obj(v) == true && bayan_json_v_obj_count_by_cstr(v, "inc") > 0) {
+        return _joshua_json_wrong(d, "inc", "is of the random numbers of 0.2.0, which joshua doesn't have any more");
+    }
     r.state = _joshua_json_need_whole(d, v, "state")?;
-    r.inc = _joshua_json_need_whole(d, v, "inc")?;
     return Ok(0);
 }
 
-# ── what is made of a draw ────────────────────
+# ── what is made of a draw of 64 bits ────────────────────
 
-# 2^-32, which a draw is a multiple of.
-const _JOSHUA_DRAW = 0x3DF0000000000000;
-
-# The draw in 2^32 equal parts of 1. Nothing is rounded.
-#must_use
-#inline
-fn _joshua_draw_f64(draw): f64 {
-    var part: f64 = _JOSHUA_DRAW;
-    return f64_from(draw) * part;
-}
-
-# The upper 24 bits of the draw, which are what an f32 can hold.
+# Its upper 24 bits, which are what an f32 can hold.
 #must_use
 fn _joshua_draw_f32(draw): f32 {
     var part: f64 = 0x3E70000000000000;                    # 2^-24
-    return f32_from(f64_from(draw >> 8) * part);
+    return f32_from(f64_from(draw >> 40) * part);
 }
 
-# low · (1 - u) + high · u, rounded once. Where that gives the upper end itself, the number below it is taken: it is as
-# near as is allowed, and the end is excluded (C3).
+# low · (1 - u) + high · u, rounded once, for u from the upper 52 bits. Where that gives the upper end itself, the
+# number below it is taken: it is as near as is allowed, and the end is excluded (C3).
 #must_use
 fn _joshua_draw_range(low: f64, high: f64, draw): f64 {
-    var u: f64 = _joshua_draw_f64(draw);
+    var part: f64 = 0x3CB0000000000000;                    # 2^-52
+    var u: f64 = f64_from(draw >> 12) * part;
     if (f64_is_finite(low) == 0 || f64_is_finite(high) == 0) {
         var plain: f64 = low + (high - low) * u;
         if (plain != plain) { return F64_NAN; }            # processors differ in the sign of theirs
         return plain;
     }
-    if (draw == 0) { return low + 0.0; }                   # a zero without a sign
+    if (u == 0.0) { return low + 0.0; }                    # a zero without a sign
     # The products are exact as long as they are neither huge nor tiny.
     var size: f64 = f64_abs(low);
     if (f64_abs(high) > size) { size = f64_abs(high); }
@@ -660,13 +693,24 @@ fn _joshua_draw_range(low: f64, high: f64, draw): f64 {
         by = 0x4C70000000000000;                           # 2^200
         back = 0x3370000000000000;                         # 2^-200
     }
-    var a, a2 = _gcr_two_prod(low * by, 1.0 - u);
-    var b, b2 = _gcr_two_prod(high * by, u);
-    # When a and b nearly cancel out, their sum is exact. So is that of a2 and b2: a product of 53 and 33 bits leaves
-    # none below 2^-85 of itself, and both are below 2^-53. Otherwise what is rounded here is below 2^-104 of x.
-    var sum, rest = _gcr_two_sum(a, b);
-    var x: f64 = sum + (rest + (a2 + b2));
-    x = x * back + 0.0;
+    # Each product, and what it is off by. 1 - u is exact.
+    var v: f64 = 1.0 - u;
+    var from: f64 = low * by;
+    var to: f64 = high * by;
+    var a: f64 = from * v;
+    var a2: f64 = f64_fma(from, v, -a);
+    var b: f64 = to * u;
+    var b2: f64 = f64_fma(to, u, -b);
+    if (f64_abs(a) < f64_abs(b)) {
+        v = a;
+        a = b;
+        b = v;
+    }
+    var sum: f64 = a + b;
+    var rest: f64 = b - (sum - a);                         # what the sum is off by, as a is the larger one
+    # When a and b nearly cancel out, `sum` is exact. So is a2 + b2: both are whole multiples of 2^-53 of the last place
+    # of a, for u has 52 bits, and no more than 2^53 of them. Otherwise what is rounded in it is below 2^-104 of x.
+    var x: f64 = (sum + (rest + (a2 + b2))) * back + 0.0;
     if (x >= high && low < high) { return _joshua_below(high); }
     return x;
 }
@@ -678,36 +722,6 @@ fn _joshua_below(x: f64): f64 {
     if (x == 0.0) { bits = 0x8000000000000001; } elif (x < 0.0) { bits = bits + 1; } else { bits = bits - 1; }
     var out: f64 = bits;
     return out;
-}
-
-# √(-2 ln u) · cos 2πv, for u and v in [0, 1) from two draws: G. Box and M. Muller, A Note on the Generation of Random
-# Normal Deviates, Ann. Math. Statist. 29 (1958). A first draw of 0 stands for all from 0 to 2^-32, and is taken as the
-# middle of them, 2^-33 (C4).
-#
-# It is worked out in pairs of f64s, whose sum is good to 2^-64 of the result, and rounded in the last step.
-#must_use
-fn _joshua_draw_normal(first, second): f64 {
-    var u: f64 = 0x3DE0000000000000;                       # 2^-33
-    if (first != 0) { u = _joshua_draw_f64(first); }
-    var ln, ln2, room = _gcr_ln_core(load64(&u), 0);
-    var w, w2 = _gcr_fast_two_sum(-2.0 * ln, -2.0 * ln2);
-    # The root, and what is missing to it.
-    var s: f64 = f64_sqrt(w);
-    var q, q2 = _gcr_two_prod(s, s);
-    var s2: f64 = (((w - q) - q2) + w2) / (2.0 * s);
-    # The angle is so many quarters of a turn, and what is left of it, at most an eighth. Both are exact before π is
-    # multiplied, so that a cosine near 0 has all of its digits.
-    var quarter = (second + 0x20000000) >> 30;
-    var left: f64 = f64_from(second - (quarter << 30));
-    var half: f64 = 0x3E00000000000000;                    # 2^-31: an angle of 2π is 2^32
-    var pi: f64 = 0x400921FB54442D18;
-    var pi2: f64 = 0x3CA1A62633145C07;
-    var t, t2 = _gcr_two_prod(left * half, pi);
-    var x, x2 = _gcr_fast_two_sum(t, t2 + left * half * pi2);
-    var c, c2, room2 = _gcr_sc_eval((quarter + 1) & 3, x, x2, 0.0);
-    var p, p2 = _gcr_two_prod(s, c);
-    var out: f64 = p + (p2 + (s * c2 + s2 * c));
-    return out + 0.0;                                      # a zero without a sign
 }
 
 # --- ids.cyr ---
@@ -880,12 +894,7 @@ fn _joshua_uuid_text(high, low, out): cstring {
 # See joshua_entity_id_to_json.
 #must_use
 fn _joshua_uuid_to_json(id, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_uuid_value(&d, id), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_uuid_value, id, al, err);
 }
 
 # See joshua_entity_id_from_json.
@@ -1108,6 +1117,15 @@ fn _joshua_event_int(e: *JoshuaEvent, name: cstring, n): i64 {
     return 0;
 }
 
+# Adds a number.
+fn _joshua_event_f64(e: *JoshuaEvent, name: cstring, x: f64): i64 {
+    var digits: u8[32];
+    if (_joshua_event_name(e, name) == 1) {
+        _joshua_text_bytes(_joshua_event_text(e), &digits, fmt_float_serde_buf(x, &digits));
+    }
+    return 0;
+}
+
 # Adds a text.
 fn _joshua_event_str(e: *JoshuaEvent, name: cstring, s: Str): i64 {
     if (_joshua_event_name(e, name) == 1) { _joshua_text_bytes(_joshua_event_text(e), str_data(s), str_len(s)); }
@@ -1153,9 +1171,16 @@ fn _joshua_event_end(e: *JoshuaEvent): i64 {
 # so 5.6 is 56 tenths (ADR 0003), which no f64 is. That matters only for who stands at the very edge, and there abaco
 # decides, which takes the decimal as it is written.
 
-# abaco's evaluator, made when somebody first stands at an edge. There is one for the program: worlds are asked by one
-# thread at a time.
+# abaco's evaluator, made when somebody first stands at an edge, or the clock needs it. There is one for the program:
+# worlds are asked by one thread at a time.
 var _joshua_judge = 0;
+
+# Whether there is one. 0 without memory.
+#must_use
+fn _joshua_judge_there(): i64 {
+    if (_joshua_judge == 0) { _joshua_judge = Evaluator_new(); }
+    return _joshua_judge != 0;
+}
 
 # A radius, ready for many questions: whoever's square distance, as f64s work it out, is below `inside` is within it,
 # and above `outside` is not. Between the two it takes a closer look.
@@ -1226,10 +1251,7 @@ fn _joshua_is_short(x: f64): i64 {
 # The same question for abaco, in which a variable is the f64 that it holds, and a number the decimal that is written.
 #must_use
 fn _joshua_within_exactly(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
-    if (_joshua_judge == 0) {
-        _joshua_judge = Evaluator_new();
-        if (_joshua_judge == 0) { return -1; }
-    }
+    if (_joshua_judge_there() == 0) { return -1; }
     Evaluator_set_variable(_joshua_judge, "x", p.x);
     Evaluator_set_variable(_joshua_judge, "y", p.y);
     Evaluator_set_variable(_joshua_judge, "z", p.z);
@@ -1256,6 +1278,68 @@ fn _joshua_above(x: f64): f64 {
     bits = bits + 1;
     var out: f64 = bits;
     return out;
+}
+
+# --- clock.cyr ---
+
+# clock.cyr — the time of a simulation: how many seconds so many ticks are, each to the nearest f64.
+#
+# A tick is scale / rate seconds long, and the scale is a setting, so 0.1 is a tenth (ADR 0003). The time is the number
+# of ticks times that, worked out from the start each time. So it never drifts, and the length of a tick is not rounded
+# before it is multiplied (C8).
+
+# A rate in ticks for each second, and a scale of time. After n ticks the time is n · whole / parts, and both products
+# are whole numbers that an f64 holds as long as n is at most `most`. For a scale that is no such fraction `most` is 0,
+# and time 0 is 0 / 1.
+struct JoshuaClock { rate; scale: f64; whole; most; parts: f64; }
+
+# Sets a clock for a rate and a scale above 0.
+fn _joshua_clock_init(c: *JoshuaClock, rate, scale: f64): i64 {
+    var s: JoshuaSetting;
+    var limit = 1 << 53;
+    c.rate = rate;
+    c.scale = scale;
+    c.whole = 0;
+    c.most = 0;
+    c.parts = 1.0;
+    if (_joshua_setting_of(&s, scale) == 0) { return 0; }
+    var whole = s.digits;
+    var parts = rate;
+    while (s.power > 0 && whole < limit) {
+        whole = whole * 10;
+        s.power = s.power - 1;
+    }
+    while (s.power < 0 && parts < limit) {
+        parts = parts * 10;
+        s.power = s.power + 1;
+    }
+    if (s.power != 0 || whole >= limit || parts >= limit) { return 0; }
+    c.whole = whole;
+    c.most = limit / whole;
+    c.parts = f64_from(parts);
+    return 0;
+}
+
+# The time after so many ticks: 1, or 0 without memory. Scales such as 1, 0.25 or 1.5 take one division. Those with
+# many digits, such as a third, are for abaco, which takes some microseconds.
+#must_use
+fn _joshua_clock_time(c: *JoshuaClock, ticks, out: *f64): i64 {
+    if (ticks <= c.most) {
+        out[0] = f64_from(ticks * c.whole) / c.parts;
+        return 1;
+    }
+    if (_joshua_judge_there() == 0) { return 0; }
+    var digits: u8[32];
+    var b: u8[96];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 96);
+    _joshua_text_int(&t, ticks);
+    _joshua_text_cstr(&t, "*(");
+    _joshua_text_bytes(&t, &digits, fmt_float_serde_buf(c.scale, &digits));
+    _joshua_text_cstr(&t, ")/");
+    _joshua_text_int(&t, c.rate);
+    out[0] = Evaluator_eval_exact(_joshua_judge, &b);
+    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
 }
 
 # --- entity.cyr ---
@@ -1566,7 +1650,7 @@ fn joshua_entity_set(e: *JoshuaEntity, name: Str, value, err: *JoshuaError): Res
     _joshua_need_utf8(name, err)?;
     if (value == 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a property needs a value"); }
     _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, v = _joshua_entity_set(&d, e, name, _joshua_json_sorted(&d, value, _JOSHUA_PROPERTY_DEEP));
+    var t, v = _joshua_entity_set(&d, e, name, _joshua_json_sorted(&d, "properties", value, _JOSHUA_PROPERTY_DEEP));
     _joshua_json_end(&d);
     if (t == Err) { return Err(v); }
     return Ok(0);
@@ -1631,12 +1715,7 @@ fn joshua_entity_property_name(e: *JoshuaEntity, i): Str { return vec_get(e.prop
 # rust src/world.rs: Entity::json, EntityKind::json
 #must_use
 fn joshua_entity_to_json(e: *JoshuaEntity, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_entity_value(&d, e), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_entity_value, e, al, err);
 }
 
 # A new entity from such a text.
@@ -1660,7 +1739,7 @@ fn _joshua_entity_value(d: *JoshuaJson, e: *JoshuaEntity): i64 {
     if (e.kind == JOSHUA_ENTITY_CUSTOM) {
         kind = bayan_json_v_str_new_a(d.tree, e.custom);
         kind = _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "Custom", kind);
-    } else { kind = bayan_json_v_str_new_a(d.tree, str_from_a(d.tree, _joshua_entity_kind(e.kind))); }
+    } else { kind = _joshua_json_cstr(d, _joshua_entity_kind(e.kind)); }
     v = _joshua_json_put(d, v, "kind", kind);
     v = _joshua_json_put(d, v, "position", _joshua_json_three(d, "position", joshua_entity_position(e)));
     v = _joshua_json_put(d, v, "rotation", _joshua_json_three(d, "rotation", joshua_entity_rotation(e)));
@@ -1705,7 +1784,8 @@ fn _joshua_entity_read(d: *JoshuaJson, v): Result {
     if (bayan_json_v_is_obj(properties) == false) { return _joshua_json_wrong(d, "properties", "has to be an object"); }
     # In the order of their names each goes behind the others. In another order each would move all behind it, and a
     # file of half a megabyte would take half a minute.
-    properties = _joshua_json_sorted(d, properties, _JOSHUA_PROPERTY_DEEP + 1);          # they are in an object
+    # They are in an object, which is a level more.
+    properties = _joshua_json_sorted(d, "properties", properties, _JOSHUA_PROPERTY_DEEP + 1);
     if (properties == 0) { return _joshua_json_build(d, 0, d.tree); }
     var made = _joshua_entity_with(&id, name, kind, custom, d.err)?;
     var e: *JoshuaEntity = joshua_entity_of(made);
@@ -2295,12 +2375,7 @@ fn _joshua_world_fill(w: *JoshuaWorld, list, err: *JoshuaError): Result {
 # rust src/world.rs: World::json
 #must_use
 fn joshua_world_to_json(w: *JoshuaWorld, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_world_value(&d, w), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_world_value, w, al, err);
 }
 
 # Makes the world what such a text says. All that is in it now is given back. After an `Err` it is as it was.
@@ -2320,12 +2395,7 @@ fn joshua_world_from_json(w: *JoshuaWorld, text: Str, err: *JoshuaError): Result
 # rust src/world.rs: WorldSnapshot::json
 #must_use
 fn joshua_snapshot_to_json(s: *JoshuaSnapshot, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_snapshot_value(&d, s), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_snapshot_value, s, al, err);
 }
 
 # A new snapshot from such a text.
@@ -2393,4 +2463,1368 @@ fn _joshua_world_read(d: *JoshuaJson, v): Result {
 fn _joshua_snapshot_read(d: *JoshuaJson, v): Result {
     var tick = _joshua_json_need_whole(d, v, "tick")?;
     return _joshua_snapshot_make(tick, _joshua_world_read(d, v)?, d.err);
+}
+
+# --- action.cyr ---
+
+# action.cyr — what an NPC does in a tick: it goes somewhere, says something, does something with somebody, or nothing.
+#
+#     var t, a = joshua_npc_action_speak("Shall we play a game?", &err);
+#     joshua_npc_action_free(joshua_npc_action_of(a));
+
+# The kinds of actions. They are never renumbered.
+# rust src/npc.rs: NpcAction
+enum JoshuaNpcActionKind {
+    # Goes to a place, for as many ticks as it takes.
+    JOSHUA_ACTION_MOVE = 0;
+    # Says something.
+    JOSHUA_ACTION_SPEAK = 1;
+    # Does something with another entity.
+    JOSHUA_ACTION_INTERACT = 2;
+    # Does nothing.
+    JOSHUA_ACTION_WAIT = 3;
+    # Thinks, which nobody sees.
+    JOSHUA_ACTION_THINK = 4;
+}
+
+# An action. `to` is where somebody goes, and `text` what is said, or with whom something is done.
+struct JoshuaNpcAction { kind; to: HVec3d; text: Str; }
+
+# What an address of an action is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_npc_action_of(p): *JoshuaNpcAction { return p; }
+
+# Going to a place.
+# rust src/npc.rs: NpcAction::move_to
+#must_use
+fn joshua_npc_action_move_to(p: *HVec3d, err: *JoshuaError): Result {
+    var a: *JoshuaNpcAction = joshua_npc_action_of(_joshua_npc_action_make(JOSHUA_ACTION_MOVE, 0, err)?);
+    a.to = *p;
+    return Ok(a);
+}
+
+# Saying something.
+#must_use
+fn joshua_npc_action_speak(message: Str, err: *JoshuaError): Result {
+    return _joshua_npc_action_make(JOSHUA_ACTION_SPEAK, message, err);
+}
+
+# Doing something with an entity, which the game knows by this name.
+#must_use
+fn joshua_npc_action_interact(target: Str, err: *JoshuaError): Result {
+    return _joshua_npc_action_make(JOSHUA_ACTION_INTERACT, target, err);
+}
+
+# Doing nothing.
+#must_use
+fn joshua_npc_action_wait(err: *JoshuaError): Result { return _joshua_npc_action_make(JOSHUA_ACTION_WAIT, 0, err); }
+
+# Thinking.
+#must_use
+fn joshua_npc_action_think(err: *JoshuaError): Result { return _joshua_npc_action_make(JOSHUA_ACTION_THINK, 0, err); }
+
+# An action of any kind with a copy of its text, which is 0 for those that have none.
+#must_use
+fn _joshua_npc_action_make(kind, text: Str, err: *JoshuaError): Result {
+    if (text != 0) { _joshua_need_utf8(text, err)?; }
+    var a: *JoshuaNpcAction = joshua_npc_action_of(alloc_via(fl_allocator(), sizeof(JoshuaNpcAction)));
+    if (a == 0) { return _joshua_npc_action_no_memory(err); }
+    memset(a, 0, sizeof(JoshuaNpcAction));
+    a.kind = kind;
+    if (text != 0) {
+        a.text = _joshua_keep(text);
+        if (a.text == 0) {
+            free_via(fl_allocator(), a);
+            return _joshua_npc_action_no_memory(err);
+        }
+    }
+    return Ok(a);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_npc_action_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for an action");
+}
+
+# Gives an action back. 0 is fine.
+fn joshua_npc_action_free(a: *JoshuaNpcAction): i64 {
+    if (a == 0) { return 0; }
+    _joshua_give_back(a.text);
+    return free_via(fl_allocator(), a);
+}
+
+# A second action like this one.
+#must_use
+fn joshua_npc_action_copy(a: *JoshuaNpcAction, err: *JoshuaError): Result {
+    var c: *JoshuaNpcAction = joshua_npc_action_of(_joshua_npc_action_make(a.kind, a.text, err)?);
+    c.to = a.to;
+    return Ok(c);
+}
+
+# ── JSON ────────────────────
+
+# An action as JSON, in the shape of 0.2.0: `{"Move":{"x":1.0,"y":0.0,"z":2.0}}`, `"Wait"`. `Ok` with a Str in the
+# memory of `al`. `Err` when a number of the place is infinite or none (C21).
+# rust src/npc.rs: NpcAction::json
+#must_use
+fn joshua_npc_action_to_json(a: *JoshuaNpcAction, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_npc_action_value, a, al, err);
+}
+
+# A new action from such a text.
+#must_use
+fn joshua_npc_action_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_npc_action_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# An action as bayan's value, here or in the event that has it. See _joshua_entity_value for 0.
+fn _joshua_npc_action_value(d: *JoshuaJson, a: *JoshuaNpcAction): i64 {
+    if (a.kind == JOSHUA_ACTION_WAIT) { return _joshua_json_cstr(d, "Wait"); }
+    if (a.kind == JOSHUA_ACTION_THINK) { return _joshua_json_cstr(d, "Think"); }
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var out = bayan_json_v_obj_new_a(d.tree);
+    if (a.kind == JOSHUA_ACTION_MOVE) {
+        v = _joshua_json_put(d, v, "x", _joshua_json_f64(d, "x", a.to.x));
+        v = _joshua_json_put(d, v, "y", _joshua_json_f64(d, "y", a.to.y));
+        v = _joshua_json_put(d, v, "z", _joshua_json_f64(d, "z", a.to.z));
+        return _joshua_json_put(d, out, "Move", v);
+    }
+    var text = bayan_json_v_str_new_a(d.tree, a.text);
+    if (a.kind == JOSHUA_ACTION_SPEAK) {
+        return _joshua_json_put(d, out, "Speak", _joshua_json_put(d, v, "message", text));
+    }
+    return _joshua_json_put(d, out, "Interact", _joshua_json_put(d, v, "target", text));
+}
+
+# Makes a new action of bayan's value, which is that of the field `key` or the document itself with 0.
+#must_use
+fn _joshua_npc_action_read(d: *JoshuaJson, v, key: cstring): Result {
+    if (bayan_json_v_is_str(v) == true) {
+        if (str_eq_cstr(bayan_json_v_str(v), "Wait") == 1) { return joshua_npc_action_wait(d.err); }
+        if (str_eq_cstr(bayan_json_v_str(v), "Think") == 1) { return joshua_npc_action_think(d.err); }
+        return _joshua_json_wrong(d, key, "has to be Move, Speak, Interact, Wait or Think");
+    }
+    var inner = _joshua_json_need_one(d, v, key)?;
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    if (str_eq_cstr(name, "Move") == 1) {
+        var to: f64[3];
+        _joshua_json_need_f64(d, inner, "x", &to)?;
+        _joshua_json_need_f64(d, inner, "y", &to + 8)?;
+        _joshua_json_need_f64(d, inner, "z", &to + 16)?;
+        var p: HVec3d;
+        hvec3d_set(&p, to[0], to[1], to[2]);
+        return joshua_npc_action_move_to(&p, d.err);
+    }
+    if (str_eq_cstr(name, "Speak") == 1) {
+        return joshua_npc_action_speak(_joshua_json_need_text(d, inner, "message")?, d.err);
+    }
+    if (str_eq_cstr(name, "Interact") == 1) {
+        return joshua_npc_action_interact(_joshua_json_need_text(d, inner, "target")?, d.err);
+    }
+    return _joshua_json_wrong(d, key, "has to be Move, Speak, Interact, Wait or Think");
+}
+
+# --- event.cyr ---
+
+# event.cyr — what happens in a tick: somebody comes or goes, an NPC begins something, two bodies meet, or whatever a
+# game wants to tell.
+#
+#     var t, e = joshua_tick_event_custom("score", bayan_json_v_int_new(3), &err);
+#     if (t == Ok) { t, e = joshua_simulation_emit(sim, joshua_tick_event_of(e), &err); }
+
+# ── physics ────────────────────
+
+# The kinds of what happens in physics. They are never renumbered.
+# rust src/physics.rs: PhysicsEvent
+enum JoshuaPhysicsEventKind {
+    # Two entities have begun to touch.
+    JOSHUA_COLLISION_STARTED = 0;
+    # They don't touch any more.
+    JOSHUA_COLLISION_ENDED = 1;
+}
+
+# Two entities that touch, or have stopped. When they have begun to, `point` is where in the world, and `normal` the
+# direction from the first to the second. Otherwise both are 0.
+struct JoshuaPhysicsEvent { kind; a: JoshuaEntityId; b: JoshuaEntityId; point: HVec3d; normal: HVec3d; }
+
+# ── ticks ────────────────────
+
+# The kinds of what happens in a tick. They are never renumbered.
+# rust src/simulation.rs: TickEvent
+enum JoshuaTickEventKind {
+    # An entity has come: `entity`.
+    JOSHUA_TICK_SPAWNED = 0;
+    # An entity has gone: `entity`.
+    JOSHUA_TICK_DESPAWNED = 1;
+    # An NPC has begun something: `npc` and `action`.
+    JOSHUA_TICK_NPC_ACTION = 2;
+    # Something in physics: `physics`.
+    JOSHUA_TICK_PHYSICS = 3;
+    # Something of the game's own: `name`, and `payload` as JSON, which bayan reads.
+    JOSHUA_TICK_CUSTOM = 4;
+}
+
+# An event. What its kind doesn't have is 0.
+struct JoshuaTickEvent {
+    kind;
+    entity: JoshuaEntityId;
+    npc: JoshuaNpcId;
+    action: *JoshuaNpcAction;
+    physics: *JoshuaPhysicsEvent;
+    name: Str;
+    payload: Str;
+}
+
+# What an address of an event is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_tick_event_of(p): *JoshuaTickEvent { return p; }
+
+# The ID of the entity that has come or gone.
+#must_use
+fn joshua_tick_event_entity(e: *JoshuaTickEvent): *JoshuaEntityId {
+    var p = e;
+    return p + offsetof(JoshuaTickEvent, entity);
+}
+
+# The ID of the NPC that has begun something.
+#must_use
+fn joshua_tick_event_npc(e: *JoshuaTickEvent): *JoshuaNpcId {
+    var p = e;
+    return p + offsetof(JoshuaTickEvent, npc);
+}
+
+# An entity has come.
+#must_use
+fn joshua_tick_event_spawned(id: *JoshuaEntityId, err: *JoshuaError): Result {
+    return _joshua_tick_event_about(JOSHUA_TICK_SPAWNED, id, err);
+}
+
+# An entity has gone.
+#must_use
+fn joshua_tick_event_despawned(id: *JoshuaEntityId, err: *JoshuaError): Result {
+    return _joshua_tick_event_about(JOSHUA_TICK_DESPAWNED, id, err);
+}
+
+# See the two above.
+#must_use
+fn _joshua_tick_event_about(kind, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(kind, err)?);
+    e.entity = *id;
+    return Ok(e);
+}
+
+# An NPC has begun something. The event owns the action from then on, but not after an `Err`.
+#must_use
+fn joshua_tick_event_npc_action(npc: *JoshuaNpcId, action: *JoshuaNpcAction, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(JOSHUA_TICK_NPC_ACTION, err)?);
+    e.npc = *npc;
+    e.action = action;
+    return Ok(e);
+}
+
+# Something has happened in physics, which the event copies.
+#must_use
+fn joshua_tick_event_physics(what: *JoshuaPhysicsEvent, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(JOSHUA_TICK_PHYSICS, err)?);
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaPhysicsEvent));
+    if (own == 0) {
+        joshua_tick_event_free(e);
+        return _joshua_tick_event_no_memory(err);
+    }
+    memcpy(own, what, sizeof(JoshuaPhysicsEvent));
+    e.physics = own;
+    return Ok(e);
+}
+
+# Something of the game's own: a name for its kind, and a value of bayan's, which it copies. `Err` without memory, for a
+# name that is no UTF-8, and for a value as joshua_entity_set refuses it.
+#must_use
+fn joshua_tick_event_custom(name: Str, payload, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_need_utf8(name, err)?;
+    if (payload == 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "an event needs a payload"); }
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_tick_event_custom(&d, name, payload);
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# The same with a document that is there.
+#must_use
+fn _joshua_tick_event_custom(d: *JoshuaJson, name: Str, payload): Result {
+    var sorted = _joshua_json_sorted(d, "payload", payload, _JOSHUA_PROPERTY_DEEP);
+    var text: Str = _joshua_json_build(d, sorted, fl_allocator())?;
+    var t, v = _joshua_tick_event_make(JOSHUA_TICK_CUSTOM, d.err);
+    if (t == Err) {
+        _joshua_give_back(text);
+        return Err(v);
+    }
+    var e: *JoshuaTickEvent = joshua_tick_event_of(v);
+    e.payload = text;
+    e.name = _joshua_keep(name);
+    if (e.name == 0) {
+        joshua_tick_event_free(e);
+        return _joshua_tick_event_no_memory(d.err);
+    }
+    return Ok(e);
+}
+
+# An event of a kind with nothing in it yet.
+#must_use
+fn _joshua_tick_event_make(kind, err: *JoshuaError): Result {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(alloc_via(fl_allocator(), sizeof(JoshuaTickEvent)));
+    if (e == 0) { return _joshua_tick_event_no_memory(err); }
+    memset(e, 0, sizeof(JoshuaTickEvent));
+    e.kind = kind;
+    return Ok(e);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_tick_event_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for an event");
+}
+
+# Gives an event back with all that belongs to it. 0 is fine.
+fn joshua_tick_event_free(e: *JoshuaTickEvent): i64 {
+    if (e == 0) { return 0; }
+    joshua_npc_action_free(e.action);
+    if (e.physics != 0) { free_via(fl_allocator(), e.physics); }
+    _joshua_give_back(e.name);
+    _joshua_give_back(e.payload);
+    return free_via(fl_allocator(), e);
+}
+
+# A second event like this one.
+#must_use
+fn joshua_tick_event_copy(e: *JoshuaTickEvent, err: *JoshuaError): Result {
+    var c: *JoshuaTickEvent = joshua_tick_event_of(_joshua_tick_event_make(e.kind, err)?);
+    c.entity = e.entity;
+    c.npc = e.npc;
+    var t = Ok;
+    var v = 0;
+    if (e.action != 0) {
+        t, v = joshua_npc_action_copy(e.action, err);
+        if (t == Ok) { c.action = v; }
+    }
+    if (e.physics != 0) {
+        v = alloc_via(fl_allocator(), sizeof(JoshuaPhysicsEvent));
+        if (v != 0) { memcpy(v, e.physics, sizeof(JoshuaPhysicsEvent)); }
+        c.physics = v;
+    }
+    if (e.name != 0) { c.name = _joshua_keep(e.name); }
+    if (e.payload != 0) { c.payload = _joshua_keep(e.payload); }
+    if ((e.action != 0 && c.action == 0) || (e.physics != 0 && c.physics == 0) || (e.name != 0 && c.name == 0)
+      || (e.payload != 0 && c.payload == 0)) {
+        joshua_tick_event_free(c);
+        return _joshua_tick_event_no_memory(err);
+    }
+    return Ok(c);
+}
+
+# ── lists of them ────────────────────
+
+# Gives a list of events back with the events. 0 is fine.
+fn _joshua_tick_events_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_tick_event_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# A second list with copies of the events. `Ok` with 0 for 0.
+#must_use
+fn _joshua_tick_events_copy(list, err: *JoshuaError): Result {
+    if (list == 0) { return Ok(0); }
+    var c = vec_with_capacity_a(fl_allocator(), vec_len(list));
+    if (c == 0) { return _joshua_tick_event_no_memory(err); }
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var t, e = joshua_tick_event_copy(vec_get(list, i), err);
+        if (t == Err) {
+            _joshua_tick_events_free(c);
+            return Err(e);
+        }
+        vec_push_a(fl_allocator(), c, e);
+    }
+    return Ok(c);
+}
+
+# ── JSON ────────────────────
+
+# Something in physics as JSON, in the shape of 0.2.0. `Ok` with a Str in the memory of `al`. `Err` when a number of it
+# is infinite or none (C21).
+# rust src/physics.rs: PhysicsEvent::json
+#must_use
+fn joshua_physics_event_to_json(e: *JoshuaPhysicsEvent, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_physics_event_value, e, al, err);
+}
+
+# Takes it from such a text. What is wrong with that is an error, and `e` then stays as it is.
+#must_use
+fn joshua_physics_event_from_json(e: *JoshuaPhysicsEvent, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    var read: JoshuaPhysicsEvent;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_physics_event_read(&d, v, 0, &read); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    *e = read;
+    return Ok(0);
+}
+
+# An event as JSON, in the shape of 0.2.0: `{"EntitySpawned":{"entity_id":"…"}}`. See joshua_physics_event_to_json.
+# rust src/simulation.rs: TickEvent::json
+#must_use
+fn joshua_tick_event_to_json(e: *JoshuaTickEvent, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_tick_event_value, e, al, err);
+}
+
+# A new event from such a text.
+#must_use
+fn joshua_tick_event_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_tick_event_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# Something in physics as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_physics_event_value(d: *JoshuaJson, e: *JoshuaPhysicsEvent): i64 {
+    var p = e;
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "entity_a", _joshua_uuid_value(d, p + offsetof(JoshuaPhysicsEvent, a)));
+    v = _joshua_json_put(d, v, "entity_b", _joshua_uuid_value(d, p + offsetof(JoshuaPhysicsEvent, b)));
+    var out = bayan_json_v_obj_new_a(d.tree);
+    if (e.kind == JOSHUA_COLLISION_ENDED) { return _joshua_json_put(d, out, "CollisionEnded", v); }
+    var point = _joshua_json_three(d, "contact_point", p + offsetof(JoshuaPhysicsEvent, point));
+    v = _joshua_json_put(d, v, "contact_point", point);
+    v = _joshua_json_put(d, v, "normal", _joshua_json_three(d, "normal", p + offsetof(JoshuaPhysicsEvent, normal)));
+    return _joshua_json_put(d, out, "CollisionStarted", v);
+}
+
+# Reads it from bayan's value, which is that of the field `key` or the document itself with 0.
+#must_use
+fn _joshua_physics_event_read(d: *JoshuaJson, v, key: cstring, e: *JoshuaPhysicsEvent): Result {
+    var inner = _joshua_json_need_one(d, v, key)?;
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    var p = e;
+    memset(p, 0, sizeof(JoshuaPhysicsEvent));
+    if (str_eq_cstr(name, "CollisionEnded") == 1) { e.kind = JOSHUA_COLLISION_ENDED; }
+    elif (str_eq_cstr(name, "CollisionStarted") == 0) {
+        return _joshua_json_wrong(d, key, "has to be CollisionStarted or CollisionEnded");
+    }
+    _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_a")?, "entity_a", p + offsetof(JoshuaPhysicsEvent, a))?;
+    _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_b")?, "entity_b", p + offsetof(JoshuaPhysicsEvent, b))?;
+    if (e.kind == JOSHUA_COLLISION_ENDED) { return Ok(0); }
+    _joshua_json_need_three(d, inner, "contact_point", p + offsetof(JoshuaPhysicsEvent, point))?;
+    return _joshua_json_need_three(d, inner, "normal", p + offsetof(JoshuaPhysicsEvent, normal));
+}
+
+# An event as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_tick_event_value(d: *JoshuaJson, e: *JoshuaTickEvent): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var out = bayan_json_v_obj_new_a(d.tree);
+    match e.kind {
+        JOSHUA_TICK_SPAWNED => {
+            v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, joshua_tick_event_entity(e)));
+            return _joshua_json_put(d, out, "EntitySpawned", v);
+        }
+        JOSHUA_TICK_DESPAWNED => {
+            v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, joshua_tick_event_entity(e)));
+            return _joshua_json_put(d, out, "EntityDespawned", v);
+        }
+        JOSHUA_TICK_NPC_ACTION => {
+            v = _joshua_json_put(d, v, "npc_id", _joshua_uuid_value(d, joshua_tick_event_npc(e)));
+            v = _joshua_json_put(d, v, "action", _joshua_npc_action_value(d, e.action));
+            return _joshua_json_put(d, out, "NpcAction", v);
+        }
+        JOSHUA_TICK_PHYSICS => {
+            v = _joshua_json_put(d, v, "event", _joshua_physics_event_value(d, e.physics));
+            return _joshua_json_put(d, out, "Physics", v);
+        }
+        _ => {
+            v = _joshua_json_put(d, v, "kind", bayan_json_v_str_new_a(d.tree, e.name));
+            v = _joshua_json_put(d, v, "payload", bayan_json_v_parse_a(d.tree, e.payload));
+            return _joshua_json_put(d, out, "Custom", v);
+        }
+    }
+    return 0;
+}
+
+# Makes a new event of bayan's value.
+#must_use
+fn _joshua_tick_event_read(d: *JoshuaJson, v): Result {
+    var inner = _joshua_json_need_one(d, v, 0)?;
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    var id: i64[2];
+    if (str_eq_cstr(name, "EntitySpawned") == 1) {
+        _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_id")?, "entity_id", &id)?;
+        return joshua_tick_event_spawned(&id, d.err);
+    }
+    if (str_eq_cstr(name, "EntityDespawned") == 1) {
+        _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_id")?, "entity_id", &id)?;
+        return joshua_tick_event_despawned(&id, d.err);
+    }
+    if (str_eq_cstr(name, "NpcAction") == 1) {
+        _joshua_uuid_read(d, _joshua_json_need(d, inner, "npc_id")?, "npc_id", &id)?;
+        var action = _joshua_npc_action_read(d, _joshua_json_need(d, inner, "action")?, "action")?;
+        var t, e = joshua_tick_event_npc_action(&id, action, d.err);
+        if (t == Ok) { return Ok(e); }
+        joshua_npc_action_free(action);
+        return Err(e);
+    }
+    if (str_eq_cstr(name, "Physics") == 1) {
+        var what: JoshuaPhysicsEvent;
+        _joshua_physics_event_read(d, _joshua_json_need(d, inner, "event")?, "event", &what)?;
+        return joshua_tick_event_physics(&what, d.err);
+    }
+    if (str_eq_cstr(name, "Custom") == 1) {
+        var kind: Str = _joshua_json_need_text(d, inner, "kind")?;
+        return _joshua_tick_event_custom(d, kind, _joshua_json_need(d, inner, "payload")?);
+    }
+    return _joshua_json_wrong(d, 0, "has to be EntitySpawned, EntityDespawned, NpcAction, Physics or Custom");
+}
+
+# The events of a list, which is 0 for none, as bayan's value. `key` is the field that it stands in.
+fn _joshua_tick_events_value(d: *JoshuaJson, key: cstring, list): i64 {
+    var v = bayan_json_v_arr_new_a(d.tree);
+    if (list == 0) { return v; }
+    for (var i = 0; i < vec_len(list) && v != 0; i += 1) {
+        d.list = key;
+        d.at = i;
+        var one = _joshua_tick_event_value(d, vec_get(list, i));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, v, one) != 0) { return 0; }
+    }
+    d.list = 0;
+    return v;
+}
+
+# The events of a field: `Ok` with a new list, which whoever has it gives back.
+#must_use
+fn _joshua_tick_events_read(d: *JoshuaJson, v, key: cstring): Result {
+    var all = _joshua_json_need_list(d, v, key)?;
+    var n = bayan_json_v_arr_len(all);
+    var list = vec_with_capacity_a(fl_allocator(), n);
+    if (list == 0) { return _joshua_tick_event_no_memory(d.err); }
+    for (var i = 0; i < n; i += 1) {
+        d.list = key;
+        d.at = i;
+        var t, e = _joshua_tick_event_read(d, bayan_json_v_arr_get(all, i));
+        if (t == Err) {
+            _joshua_tick_events_free(list);
+            return Err(e);
+        }
+        vec_push_a(fl_allocator(), list, e);
+    }
+    d.list = 0;
+    return Ok(list);
+}
+
+# --- simulation.cyr ---
+
+# simulation.cyr — the tick loop: a world, a clock and random numbers, which go on tick by tick and are the same in
+# every run with the same seed and the same calls.
+#
+#     var c: JoshuaSimulationConfig;
+#     joshua_simulation_config_init(&c);
+#     c.seed = 42;
+#     c.max_ticks = 600;
+#     var t, v = joshua_simulation_new(&c, &err);
+#     var sim: *JoshuaSimulation = joshua_simulation_of(v);
+#     t, v = joshua_simulation_start(sim, &err);
+#     while (joshua_simulation_state(sim) == JOSHUA_SIMULATION_RUNNING) {
+#         t, v = joshua_simulation_step(sim, &err);
+#         if (t == Err) { break; }
+#         joshua_tick_result_free(joshua_tick_result_of(v));
+#     }
+#     joshua_simulation_free(sim);
+#
+# It can be saved at any time. Who loads it goes on exactly as the original would: what it has drawn, which IDs it has
+# given out and what is still to be told are all part of it.
+
+# ── configuration ────────────────────
+
+# For `max_ticks`: it goes on until somebody stops it.
+const JOSHUA_NO_LIMIT = -1;
+
+# How a simulation runs. Whoever wants something else than joshua_simulation_config_init sets the field.
+#
+# `tick_rate_hz` is how many ticks a second has, and `max_ticks` after how many it is complete, or JOSHUA_NO_LIMIT.
+# `headless` says that nobody looks on, as in training or a CI. `seed` is for the random numbers and the IDs. A second
+# of the simulation lasts `time_scale` times as long: 2.0 is twice as fast.
+# rust src/simulation.rs: SimulationConfig, SimulationConfig::with_tick_rate_hz, SimulationConfig::with_max_ticks
+# rust src/simulation.rs: SimulationConfig::with_headless, SimulationConfig::with_seed
+# rust src/simulation.rs: SimulationConfig::with_time_scale
+struct JoshuaSimulationConfig { tick_rate_hz; max_ticks; headless; seed; time_scale: f64; }
+
+# 60 ticks a second in real time, without a limit, not headless, and the seed 0.
+# rust src/simulation.rs: SimulationConfig::new, SimulationConfig::default
+fn joshua_simulation_config_init(c: *JoshuaSimulationConfig): i64 {
+    c.tick_rate_hz = 60;
+    c.max_ticks = JOSHUA_NO_LIMIT;
+    c.headless = 0;
+    c.seed = 0;
+    c.time_scale = 1.0;
+    return 0;
+}
+
+# `Err` when a simulation can't run like this.
+# rust src/simulation.rs: SimulationConfig::validate
+#must_use
+fn joshua_simulation_config_validate(c: *JoshuaSimulationConfig, err: *JoshuaError): Result {
+    var what = 0;
+    if (c.tick_rate_hz < 1 || c.tick_rate_hz > 0xFFFFFFFF) { what = "`tick_rate_hz` has to be from 1 to 4294967295"; }
+    elif (f64_is_finite(c.time_scale) == 0 || c.time_scale <= 0.0) { what = "`time_scale` has to be a number above 0"; }
+    elif (c.max_ticks < JOSHUA_NO_LIMIT) { what = "`max_ticks` has to be 0 or more, or JOSHUA_NO_LIMIT"; }
+    if (what == 0) { return Ok(0); }
+    return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, what);
+}
+
+# The length of a tick in seconds: `time_scale` / `tick_rate_hz`, the nearest f64. 1 when it is in `out`, and 0 when a
+# simulation can't run like this, or without memory, which only a scale with many digits needs.
+# rust src/simulation.rs: SimulationConfig::dt
+#must_use
+fn joshua_simulation_config_dt(c: *JoshuaSimulationConfig, out: *f64): i64 {
+    var clock: JoshuaClock;
+    var t, bad = joshua_simulation_config_validate(c, 0);
+    if (t == Err) { return 0; }
+    _joshua_clock_init(&clock, c.tick_rate_hz, c.time_scale);
+    return _joshua_clock_time(&clock, 1, out);
+}
+
+# ── states ────────────────────
+
+# What a simulation is doing. They are never renumbered.
+# rust src/simulation.rs: SimulationState
+enum JoshuaSimulationState {
+    # It was not started yet.
+    JOSHUA_SIMULATION_IDLE = 0;
+    # It goes on with each step.
+    JOSHUA_SIMULATION_RUNNING = 1;
+    # It waits to be resumed.
+    JOSHUA_SIMULATION_PAUSED = 2;
+    # It has had its last tick, or was stopped.
+    JOSHUA_SIMULATION_COMPLETE = 3;
+}
+
+# The name of a state.
+#must_use
+fn joshua_simulation_state_name(state): cstring {
+    match state {
+        JOSHUA_SIMULATION_IDLE => { return "Idle"; }
+        JOSHUA_SIMULATION_RUNNING => { return "Running"; }
+        JOSHUA_SIMULATION_PAUSED => { return "Paused"; }
+        _ => { return "Complete"; }
+    }
+    return "Complete";
+}
+
+# ── results ────────────────────
+
+# What a tick has brought: its number, counted from 1, the time after it in seconds, and the events since the tick
+# before, in their order. See joshua_simulation_emit.
+# rust src/simulation.rs: TickResult
+struct JoshuaTickResult { tick; sim_time: f64; events; }
+
+# What an address of a result is, for whoever got it from a Result or a list.
+#must_use
+#inline
+fn joshua_tick_result_of(p): *JoshuaTickResult { return p; }
+
+# How many events there were.
+#must_use
+fn joshua_tick_result_event_count(r: *JoshuaTickResult): i64 {
+    if (r.events == 0) { return 0; }
+    return vec_len(r.events);
+}
+
+# The i-th of them, counted from 0. It belongs to the result.
+#must_use
+fn joshua_tick_result_event(r: *JoshuaTickResult, i): *JoshuaTickEvent {
+    return joshua_tick_event_of(vec_get(r.events, i));
+}
+
+# Gives a result back with its events. 0 is fine.
+fn joshua_tick_result_free(r: *JoshuaTickResult): i64 {
+    if (r == 0) { return 0; }
+    _joshua_tick_events_free(r.events);
+    return free_via(fl_allocator(), r);
+}
+
+# Gives a list of results back, as joshua_simulation_run_ticks returns it. 0 is fine.
+fn joshua_tick_results_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_tick_result_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# How a simulation stands: ticks, seconds, entities, and NPCs that are active.
+# rust src/simulation.rs: SimulationMetrics
+struct JoshuaSimulationMetrics { tick_count; elapsed_secs: f64; entity_count; npc_count; }
+
+# ── the simulation ────────────────────
+
+# A simulation. Its world is for everybody to change; all else has functions. `ids_issued` counts the IDs that
+# joshua_simulation_next_entity_id has looked at, and `events` are those for the next tick, or 0.
+# rust src/simulation.rs: Simulation
+struct JoshuaSimulation {
+    config: JoshuaSimulationConfig;
+    clock: JoshuaClock;
+    state;
+    world: *JoshuaWorld;
+    tick_count;
+    sim_time: f64;
+    rng: JoshuaRng;
+    ids_issued;
+    events;
+}
+
+# What an address of a simulation is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_simulation_of(p): *JoshuaSimulation { return p; }
+
+# A new simulation with an empty world, not started yet. `config` is copied; 0 stands for what
+# joshua_simulation_config_init sets. `Err` when it can't run like that, and without memory.
+# rust src/simulation.rs: Simulation::new, Simulation::with_defaults
+#must_use
+fn joshua_simulation_new(config: *JoshuaSimulationConfig, err: *JoshuaError): Result {
+    var plain: JoshuaSimulationConfig;
+    if (config == 0) {
+        joshua_simulation_config_init(&plain);
+        config = &plain;
+    }
+    joshua_simulation_config_validate(config, err)?;
+    var s: *JoshuaSimulation = joshua_simulation_of(alloc_via(fl_allocator(), sizeof(JoshuaSimulation)));
+    if (s == 0) { return _joshua_simulation_no_memory(err); }
+    memset(s, 0, sizeof(JoshuaSimulation));
+    s.config = *config;
+    _joshua_clock_init(_joshua_simulation_clock(s), config.tick_rate_hz, config.time_scale);
+    joshua_rng_init(joshua_simulation_rng(s), config.seed, 0);
+    var t, w = joshua_world_new(err);
+    if (t == Err) {
+        joshua_simulation_free(s);
+        return Err(w);
+    }
+    s.world = w;
+    return Ok(s);
+}
+
+# Gives a simulation back with its world and its events. 0 is fine.
+fn joshua_simulation_free(s: *JoshuaSimulation): i64 {
+    if (s == 0) { return 0; }
+    joshua_world_free(s.world);
+    _joshua_tick_events_free(s.events);
+    return free_via(fl_allocator(), s);
+}
+
+# A second simulation that stands where this one does. Both go on alike, and apart.
+#must_use
+fn joshua_simulation_copy(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    var c: *JoshuaSimulation = joshua_simulation_of(joshua_simulation_new(joshua_simulation_config(s), err)?);
+    var events = 0;
+    var t, v = _joshua_tick_events_copy(s.events, err);
+    if (t == Ok) {
+        events = v;
+        v = _joshua_world_copies(s.world.slots);
+        if (v == 0) { t, v = _joshua_world_no_memory(err); } else { t, v = _joshua_world_take(c.world, v, err); }
+    }
+    if (t == Err) {
+        _joshua_tick_events_free(events);
+        joshua_simulation_free(c);
+        return Err(v);
+    }
+    c.events = events;
+    c.state = s.state;
+    c.tick_count = s.tick_count;
+    c.sim_time = s.sim_time;
+    c.rng = s.rng;
+    c.ids_issued = s.ids_issued;
+    return Ok(c);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_simulation_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for the simulation");
+}
+
+# Fails because of its state: "cannot step in state Idle".
+#must_use
+fn _joshua_simulation_cannot(s: *JoshuaSimulation, what: cstring, err: *JoshuaError): Result {
+    var name = joshua_simulation_state_name(s.state);
+    return _joshua_fail_about(err, JOSHUA_ERR_SIMULATION, what, name, strlen(name));
+}
+
+# ── what it has ────────────────────
+
+# Its configuration, which is for looking at.
+# rust src/simulation.rs: Simulation::config
+#must_use
+fn joshua_simulation_config(s: *JoshuaSimulation): *JoshuaSimulationConfig {
+    var p = s;
+    return p + offsetof(JoshuaSimulation, config);
+}
+
+# Its clock.
+#must_use
+fn _joshua_simulation_clock(s: *JoshuaSimulation): *JoshuaClock {
+    var p = s;
+    return p + offsetof(JoshuaSimulation, clock);
+}
+
+# What it is doing, a JoshuaSimulationState.
+# rust src/simulation.rs: Simulation::state
+#must_use
+fn joshua_simulation_state(s: *JoshuaSimulation): i64 { return s.state; }
+
+# How many ticks it has had.
+# rust src/simulation.rs: Simulation::tick_count
+#must_use
+fn joshua_simulation_tick_count(s: *JoshuaSimulation): i64 { return s.tick_count; }
+
+# The time in seconds: the number of ticks times the exact length of one, to the nearest f64 (C8).
+# rust src/simulation.rs: Simulation::sim_time
+#must_use
+fn joshua_simulation_sim_time(s: *JoshuaSimulation): f64 { return s.sim_time; }
+
+# Its seed.
+# rust src/simulation.rs: Simulation::seed
+#must_use
+fn joshua_simulation_seed(s: *JoshuaSimulation): i64 { return s.config.seed; }
+
+# Whether nobody looks on.
+# rust src/simulation.rs: Simulation::is_headless
+#must_use
+fn joshua_simulation_is_headless(s: *JoshuaSimulation): i64 { return s.config.headless != 0; }
+
+# Its world. What is changed there emits no events: for entities that should be in the results of the ticks there are
+# joshua_simulation_spawn and joshua_simulation_despawn.
+# rust src/simulation.rs: Simulation::world, Simulation::world_mut
+#must_use
+fn joshua_simulation_world(s: *JoshuaSimulation): *JoshuaWorld { return s.world; }
+
+# How it stands.
+# rust src/simulation.rs: Simulation::metrics
+fn joshua_simulation_metrics(s: *JoshuaSimulation, out: *JoshuaSimulationMetrics): i64 {
+    out.tick_count = s.tick_count;
+    out.elapsed_secs = s.sim_time;
+    out.entity_count = joshua_world_count(s.world);
+    out.npc_count = 0;
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next(s.world, &at);
+    while (e != 0) {
+        out.npc_count = out.npc_count + (e.kind == JOSHUA_ENTITY_NPC && e.active != 0);
+        e = joshua_world_next(s.world, &at);
+    }
+    return 0;
+}
+
+# ── random numbers ────────────────────
+
+# Its random numbers. Whatever is random in a simulation comes from here, or a replay is another run.
+# rust src/simulation.rs: Simulation::rng
+#must_use
+fn joshua_simulation_rng(s: *JoshuaSimulation): *JoshuaRng {
+    var p = s;
+    return p + offsetof(JoshuaSimulation, rng);
+}
+
+# Begins the random numbers anew, on a stream of their own for the current tick. There is no need for it after loading:
+# the state of the generator is saved.
+# rust src/simulation.rs: Simulation::reseed_rng
+fn joshua_simulation_reseed_rng(s: *JoshuaSimulation): i64 {
+    return joshua_rng_init(joshua_simulation_rng(s), s.config.seed, s.tick_count);
+}
+
+# A number from 0 to below 1.
+# rust src/simulation.rs: Simulation::rand_f64
+fn joshua_simulation_rand_f64(s: *JoshuaSimulation): f64 { return joshua_rng_f64(joshua_simulation_rng(s)); }
+
+# A number from `low` to below `high`.
+# rust src/simulation.rs: Simulation::rand_range
+fn joshua_simulation_rand_range(s: *JoshuaSimulation, low: f64, high: f64): f64 {
+    return joshua_rng_range(joshua_simulation_rng(s), low, high);
+}
+
+# A whole number from 0 to 2^32 - 1.
+# rust src/simulation.rs: Simulation::rand_u32
+fn joshua_simulation_rand_u32(s: *JoshuaSimulation): i64 { return joshua_rng_u32(joshua_simulation_rng(s)); }
+
+# ── who is there, and what happens ────────────────────
+
+# An ID that is the same in every run with this seed and these calls, and that nobody in the world has. It draws no
+# random number.
+# rust src/simulation.rs: Simulation::next_entity_id
+fn joshua_simulation_next_entity_id(s: *JoshuaSimulation, id: *JoshuaEntityId): i64 {
+    while (1 == 1) {
+        joshua_entity_id_from_seed(id, s.config.seed, s.ids_issued);
+        s.ids_issued = s.ids_issued + 1;
+        if (joshua_world_get(s.world, id) == 0) { return 0; }
+    }
+    return 0;
+}
+
+# Makes room for one more event: 1, or 0 without memory. After that, joining the list can't fail.
+#must_use
+fn _joshua_simulation_room(s: *JoshuaSimulation): i64 {
+    if (s.events == 0) { s.events = vec_with_capacity_a(fl_allocator(), 0); }
+    return s.events != 0 && _joshua_room(s.events, 1) == 0;
+}
+
+# Adds an event to the result of the next tick. The simulation owns it from then on, but not after an `Err`.
+# rust src/simulation.rs: Simulation::emit
+#must_use
+fn joshua_simulation_emit(s: *JoshuaSimulation, e: *JoshuaTickEvent, err: *JoshuaError): Result {
+    if (_joshua_simulation_room(s) == 0) { return _joshua_simulation_no_memory(err); }
+    vec_push_a(fl_allocator(), s.events, e);
+    return Ok(0);
+}
+
+# Puts an entity into the world, as joshua_world_spawn does, and emits that it has come. `Ok` with the entity. After an
+# `Err` nothing has happened, and the entity still belongs to the caller.
+# rust src/simulation.rs: Simulation::spawn
+#must_use
+fn joshua_simulation_spawn(s: *JoshuaSimulation, e: *JoshuaEntity, err: *JoshuaError): Result {
+    var event = joshua_tick_event_spawned(joshua_entity_id(e), err)?;
+    var t = Err;
+    var v = 0;
+    if (_joshua_simulation_room(s) == 1) { t, v = joshua_world_spawn(s.world, e, err); } else {
+        t, v = _joshua_simulation_no_memory(err);
+    }
+    if (t == Err) {
+        joshua_tick_event_free(joshua_tick_event_of(event));
+        return Err(v);
+    }
+    vec_push_a(fl_allocator(), s.events, event);
+    return Ok(v);
+}
+
+# Takes an entity out of the world and emits that it has gone. `Ok` with the entity, which belongs to the caller then,
+# or with 0 when there is none with this ID. After an `Err`, which there is only without memory, it is still there.
+# rust src/simulation.rs: Simulation::despawn
+#must_use
+fn joshua_simulation_despawn(s: *JoshuaSimulation, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    if (joshua_world_get(s.world, id) == 0) { return Ok(0); }
+    var event = joshua_tick_event_despawned(id, err)?;
+    if (_joshua_simulation_room(s) == 0) {
+        joshua_tick_event_free(joshua_tick_event_of(event));
+        return _joshua_simulation_no_memory(err);
+    }
+    vec_push_a(fl_allocator(), s.events, event);
+    return Ok(joshua_world_despawn(s.world, id));
+}
+
+# ── from state to state ────────────────────
+
+# Starts it: from Idle to Running, or right on to Complete when `max_ticks` is 0.
+# rust src/simulation.rs: Simulation::start
+#must_use
+fn joshua_simulation_start(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_IDLE) { return _joshua_simulation_cannot(s, "cannot start from state ", err); }
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::simulation", "simulation started");
+    _joshua_event_int(&event, "seed", s.config.seed);
+    _joshua_event_int(&event, "tick_rate_hz", s.config.tick_rate_hz);
+    _joshua_event_int(&event, "headless", s.config.headless);
+    _joshua_event_end(&event);
+    #endif
+    s.state = JOSHUA_SIMULATION_RUNNING;
+    _joshua_simulation_end_at_limit(s);
+    return Ok(0);
+}
+
+# Pauses it: from Running to Paused.
+# rust src/simulation.rs: Simulation::pause
+#must_use
+fn joshua_simulation_pause(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING) { return _joshua_simulation_cannot(s, "cannot pause from state ", err); }
+    s.state = JOSHUA_SIMULATION_PAUSED;
+    return Ok(0);
+}
+
+# Goes on: from Paused to Running.
+# rust src/simulation.rs: Simulation::resume
+#must_use
+fn joshua_simulation_resume(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_PAUSED) { return _joshua_simulation_cannot(s, "cannot resume from state ", err); }
+    s.state = JOSHUA_SIMULATION_RUNNING;
+    return Ok(0);
+}
+
+# Ends it: from Running or Paused to Complete.
+# rust src/simulation.rs: Simulation::stop
+#must_use
+fn joshua_simulation_stop(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING && s.state != JOSHUA_SIMULATION_PAUSED) {
+        return _joshua_simulation_cannot(s, "cannot stop from state ", err);
+    }
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::simulation", "simulation stopped");
+    _joshua_event_int(&event, "tick_count", s.tick_count);
+    _joshua_event_end(&event);
+    #endif
+    s.state = JOSHUA_SIMULATION_COMPLETE;
+    return Ok(0);
+}
+
+# Back to Idle and tick 0. The random numbers and the IDs begin anew, and events that were not told yet are gone. The
+# world stays as it is.
+# rust src/simulation.rs: Simulation::reset
+fn joshua_simulation_reset(s: *JoshuaSimulation): i64 {
+    s.state = JOSHUA_SIMULATION_IDLE;
+    s.tick_count = 0;
+    s.sim_time = 0.0;
+    s.ids_issued = 0;
+    _joshua_tick_events_free(s.events);
+    s.events = 0;
+    return joshua_simulation_reseed_rng(s);
+}
+
+# Whether it has had all of its ticks.
+#must_use
+fn _joshua_simulation_at_limit(s: *JoshuaSimulation): i64 {
+    return s.config.max_ticks != JOSHUA_NO_LIMIT && s.tick_count >= s.config.max_ticks;
+}
+
+# Completes it then.
+fn _joshua_simulation_end_at_limit(s: *JoshuaSimulation): i64 {
+    if (_joshua_simulation_at_limit(s) == 1) { s.state = JOSHUA_SIMULATION_COMPLETE; }
+    return 0;
+}
+
+# ── ticks ────────────────────
+
+# One tick, which only a running simulation has. `Ok` with a JoshuaTickResult, which the caller gives back with
+# joshua_tick_result_free. With the last tick of `max_ticks` the simulation is complete. After an `Err` there was no
+# tick.
+# rust src/simulation.rs: Simulation::step
+#must_use
+fn joshua_simulation_step(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING) { return _joshua_simulation_cannot(s, "cannot step in state ", err); }
+    var tick = s.tick_count + 1;
+    if (tick < 0) { return joshua_fail(err, JOSHUA_ERR_SIMULATION, "there are no more ticks after 2^63 - 1"); }
+    var time: f64[1];
+    var r: *JoshuaTickResult = joshua_tick_result_of(alloc_via(fl_allocator(), sizeof(JoshuaTickResult)));
+    if (r == 0) { return _joshua_simulation_no_memory(err); }
+    if (_joshua_clock_time(_joshua_simulation_clock(s), tick, &time) == 0) {
+        free_via(fl_allocator(), r);
+        return _joshua_simulation_no_memory(err);
+    }
+    s.tick_count = tick;
+    s.sim_time = time[0];
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_TRACE, "joshua::simulation", "tick");
+    _joshua_event_int(&event, "tick", tick);
+    _joshua_event_f64(&event, "sim_time", s.sim_time);
+    _joshua_event_end(&event);
+    #endif
+    r.tick = tick;
+    r.sim_time = s.sim_time;
+    r.events = s.events;
+    s.events = 0;
+    _joshua_simulation_end_at_limit(s);
+    return Ok(r);
+}
+
+# At most `n` ticks: fewer when it is complete before, and none when it is already. `Ok` with a vec of results, which
+# the caller gives back with joshua_tick_results_free. `Err` when it was not started or is paused, also for 0 ticks
+# (C25). Without memory it stops in the middle, and the results of the ticks that it has had are lost.
+# rust src/simulation.rs: Simulation::run_ticks
+#must_use
+fn joshua_simulation_run_ticks(s: *JoshuaSimulation, n, err: *JoshuaError): Result {
+    if (n < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a count of ticks can't be below 0"); }
+    if (s.state != JOSHUA_SIMULATION_RUNNING && s.state != JOSHUA_SIMULATION_COMPLETE) {
+        return _joshua_simulation_cannot(s, "cannot step in state ", err);
+    }
+    var results = vec_with_capacity_a(fl_allocator(), 0);
+    if (results == 0) { return _joshua_simulation_no_memory(err); }
+    for (var i = 0; i < n && s.state == JOSHUA_SIMULATION_RUNNING; i += 1) {
+        var t = Err;
+        var r = 0;
+        if (_joshua_room(results, 1) == 0) { t, r = joshua_simulation_step(s, err); } else {
+            t, r = _joshua_simulation_no_memory(err);
+        }
+        if (t == Err) {
+            joshua_tick_results_free(results);
+            return Err(r);
+        }
+        vec_push_a(fl_allocator(), results, r);
+    }
+    return Ok(results);
+}
+
+# All ticks that are left until it is complete, as joshua_simulation_run_ticks. `Err` without `max_ticks`, too: it would
+# go on for ever.
+# rust src/simulation.rs: Simulation::run_to_completion
+#must_use
+fn joshua_simulation_run_to_completion(s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.config.max_ticks == JOSHUA_NO_LIMIT) {
+        return joshua_fail(err, JOSHUA_ERR_SIMULATION, "cannot run to completion without max_ticks");
+    }
+    var left = s.config.max_ticks - s.tick_count;
+    if (left < 0) { left = 0; }
+    return joshua_simulation_run_ticks(s, left, err);
+}
+
+# ── JSON ────────────────────
+
+# A configuration as JSON, in the shape of 0.2.0; `max_ticks` is `null` without a limit. `Ok` with a Str in the memory
+# of `al`.
+# rust src/simulation.rs: SimulationConfig::json
+#must_use
+fn joshua_simulation_config_to_json(c: *JoshuaSimulationConfig, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_config_value, c, al, err);
+}
+
+# Takes it from such a text, if a simulation can run like that. Otherwise that is an error, and `c` stays as it is.
+#must_use
+fn joshua_simulation_config_from_json(c: *JoshuaSimulationConfig, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    var read: JoshuaSimulationConfig;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_config_read(&d, v, &read); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    *c = read;
+    return Ok(0);
+}
+
+# A state as JSON: its name in quotes.
+# rust src/simulation.rs: SimulationState::json
+#must_use
+fn joshua_simulation_state_to_json(state, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_state_value, state, al, err);
+}
+
+# `Ok` with the state that such a text names.
+#must_use
+fn joshua_simulation_state_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_state_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# How a simulation stands, as JSON.
+# rust src/simulation.rs: SimulationMetrics::json
+#must_use
+fn joshua_simulation_metrics_to_json(m: *JoshuaSimulationMetrics, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_metrics_value, m, al, err);
+}
+
+# Takes it from such a text. What is wrong with that is an error, and `m` then stays as it is.
+#must_use
+fn joshua_simulation_metrics_from_json(m: *JoshuaSimulationMetrics, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    var read: JoshuaSimulationMetrics;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_metrics_read(&d, v, &read); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    *m = read;
+    return Ok(0);
+}
+
+# A result as JSON: `{"tick":42,"sim_time":0.7,"events":[…]}`.
+# rust src/simulation.rs: TickResult::json
+#must_use
+fn joshua_tick_result_to_json(r: *JoshuaTickResult, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_tick_result_value, r, al, err);
+}
+
+# A new result from such a text.
+#must_use
+fn joshua_tick_result_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_tick_result_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A whole simulation as JSON, in the shape of 0.2.0, but for the random numbers, which are tyche's. `Err` without
+# memory, and when something in it is infinite or no number (C21).
+# rust src/simulation.rs: Simulation::json
+#must_use
+fn joshua_simulation_to_json(s: *JoshuaSimulation, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_simulation_value, s, al, err);
+}
+
+# A new simulation from such a text, which goes on where the saved one stood.
+#must_use
+fn joshua_simulation_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_simulation_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A configuration as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_simulation_config_value(d: *JoshuaJson, c: *JoshuaSimulationConfig): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, c.tick_rate_hz));
+    var most = 0;
+    if (c.max_ticks == JOSHUA_NO_LIMIT) { most = bayan_json_v_null_a(d.tree); } else {
+        most = bayan_json_v_uint_new_a(d.tree, c.max_ticks);
+    }
+    v = _joshua_json_put(d, v, "max_ticks", most);
+    v = _joshua_json_put(d, v, "headless", bayan_json_v_bool_new_a(d.tree, c.headless != 0));
+    v = _joshua_json_put(d, v, "seed", bayan_json_v_uint_new_a(d.tree, c.seed));
+    return _joshua_json_put(d, v, "time_scale", _joshua_json_f64(d, "time_scale", c.time_scale));
+}
+
+# Reads one from bayan's value.
+#must_use
+fn _joshua_simulation_config_read(d: *JoshuaJson, v, c: *JoshuaSimulationConfig): Result {
+    var scale: f64[1];
+    c.tick_rate_hz = _joshua_json_need_whole(d, v, "tick_rate_hz")?;
+    c.max_ticks = JOSHUA_NO_LIMIT;
+    if (bayan_json_v_is_null(_joshua_json_need(d, v, "max_ticks")?) == false) {
+        c.max_ticks = _joshua_json_need_count(d, v, "max_ticks")?;
+    }
+    c.headless = _joshua_json_need_bool(d, v, "headless")?;
+    c.seed = _joshua_json_need_whole(d, v, "seed")?;
+    _joshua_json_need_f64(d, v, "time_scale", &scale)?;
+    c.time_scale = scale[0];
+    return joshua_simulation_config_validate(c, d.err);
+}
+
+# A state as bayan's value.
+fn _joshua_simulation_state_value(d: *JoshuaJson, state): i64 {
+    return _joshua_json_cstr(d, joshua_simulation_state_name(state));
+}
+
+# The state of bayan's value, which is that of the field `key` or the document itself with 0.
+#must_use
+fn _joshua_simulation_state_read(d: *JoshuaJson, v, key: cstring): Result {
+    if (bayan_json_v_is_str(v) == true) {
+        for (var state = JOSHUA_SIMULATION_IDLE; state <= JOSHUA_SIMULATION_COMPLETE; state += 1) {
+            if (str_eq_cstr(bayan_json_v_str(v), joshua_simulation_state_name(state)) == 1) { return Ok(state); }
+        }
+    }
+    return _joshua_json_wrong(d, key, "has to be Idle, Running, Paused or Complete");
+}
+
+# How a simulation stands, as bayan's value.
+fn _joshua_simulation_metrics_value(d: *JoshuaJson, m: *JoshuaSimulationMetrics): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick_count", bayan_json_v_uint_new_a(d.tree, m.tick_count));
+    v = _joshua_json_put(d, v, "elapsed_secs", _joshua_json_f64(d, "elapsed_secs", m.elapsed_secs));
+    v = _joshua_json_put(d, v, "entity_count", bayan_json_v_uint_new_a(d.tree, m.entity_count));
+    return _joshua_json_put(d, v, "npc_count", bayan_json_v_uint_new_a(d.tree, m.npc_count));
+}
+
+# Reads it from bayan's value.
+#must_use
+fn _joshua_simulation_metrics_read(d: *JoshuaJson, v, m: *JoshuaSimulationMetrics): Result {
+    var time: f64[1];
+    m.tick_count = _joshua_json_need_count(d, v, "tick_count")?;
+    _joshua_json_need_f64(d, v, "elapsed_secs", &time)?;
+    m.elapsed_secs = time[0];
+    m.entity_count = _joshua_json_need_count(d, v, "entity_count")?;
+    m.npc_count = _joshua_json_need_count(d, v, "npc_count")?;
+    return Ok(0);
+}
+
+# A result as bayan's value.
+fn _joshua_tick_result_value(d: *JoshuaJson, r: *JoshuaTickResult): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "tick", bayan_json_v_uint_new_a(d.tree, r.tick));
+    v = _joshua_json_put(d, v, "sim_time", _joshua_json_f64(d, "sim_time", r.sim_time));
+    return _joshua_json_put(d, v, "events", _joshua_tick_events_value(d, "events", r.events));
+}
+
+# Makes a new result of bayan's value.
+#must_use
+fn _joshua_tick_result_read(d: *JoshuaJson, v): Result {
+    var time: f64[1];
+    var tick = _joshua_json_need_count(d, v, "tick")?;
+    _joshua_json_need_f64(d, v, "sim_time", &time)?;
+    var events = _joshua_tick_events_read(d, v, "events")?;
+    var r: *JoshuaTickResult = joshua_tick_result_of(alloc_via(fl_allocator(), sizeof(JoshuaTickResult)));
+    if (r == 0) {
+        _joshua_tick_events_free(events);
+        return _joshua_simulation_no_memory(d.err);
+    }
+    r.tick = tick;
+    r.sim_time = time[0];
+    r.events = events;
+    return Ok(r);
+}
+
+# A simulation as bayan's value. 0.2.0 has the fields in this order.
+fn _joshua_simulation_value(d: *JoshuaJson, s: *JoshuaSimulation): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "config", _joshua_simulation_config_value(d, joshua_simulation_config(s)));
+    v = _joshua_json_put(d, v, "state", _joshua_simulation_state_value(d, s.state));
+    v = _joshua_json_put(d, v, "world", _joshua_world_value(d, s.world));
+    v = _joshua_json_put(d, v, "tick_count", bayan_json_v_uint_new_a(d.tree, s.tick_count));
+    v = _joshua_json_put(d, v, "sim_time", _joshua_json_f64(d, "sim_time", s.sim_time));
+    v = _joshua_json_put(d, v, "rng", _joshua_rng_value(d, joshua_simulation_rng(s)));
+    v = _joshua_json_put(d, v, "ids_issued", bayan_json_v_uint_new_a(d.tree, s.ids_issued));
+    return _joshua_json_put(d, v, "pending_events", _joshua_tick_events_value(d, "pending_events", s.events));
+}
+
+# Makes a new simulation of bayan's value.
+#must_use
+fn _joshua_simulation_read(d: *JoshuaJson, v): Result {
+    var config: JoshuaSimulationConfig;
+    _joshua_simulation_config_read(d, _joshua_json_need(d, v, "config")?, &config)?;
+    var s: *JoshuaSimulation = joshua_simulation_of(joshua_simulation_new(&config, d.err)?);
+    var t, bad = _joshua_simulation_fill(d, v, s);
+    if (t == Ok) { return Ok(s); }
+    joshua_simulation_free(s);
+    return Err(bad);
+}
+
+# Gives a new simulation all but the configuration, which it has. `sim_time` has to be there, but is worked out from
+# the ticks, as in 0.2.0.
+#must_use
+fn _joshua_simulation_fill(d: *JoshuaJson, v, s: *JoshuaSimulation): Result {
+    var time: f64[1];
+    s.state = _joshua_simulation_state_read(d, _joshua_json_need(d, v, "state")?, "state")?;
+    s.tick_count = _joshua_json_need_count(d, v, "tick_count")?;
+    # joshua writes no such simulation, and it would have a tick more than it may (C24).
+    if (_joshua_simulation_at_limit(s) == 1
+      && (s.state == JOSHUA_SIMULATION_RUNNING || s.state == JOSHUA_SIMULATION_PAUSED)) {
+        return _joshua_json_wrong(d, "state", "has to be Complete after the last tick of `max_ticks`");
+    }
+    _joshua_json_need_f64(d, v, "sim_time", &time)?;
+    _joshua_rng_read(d, _joshua_json_need(d, v, "rng")?, joshua_simulation_rng(s))?;
+    s.ids_issued = _joshua_json_need_whole(d, v, "ids_issued")?;
+    s.events = _joshua_tick_events_read(d, v, "pending_events")?;
+    var entities = _joshua_world_read(d, _joshua_json_need(d, v, "world")?)?;
+    _joshua_world_take(s.world, entities, d.err)?;
+    if (_joshua_clock_time(_joshua_simulation_clock(s), s.tick_count, &time) == 0) {
+        return _joshua_simulation_no_memory(d.err);
+    }
+    s.sim_time = time[0];
+    return Ok(0);
 }

@@ -550,12 +550,7 @@ fn _joshua_world_fill(w: *JoshuaWorld, list, err: *JoshuaError): Result {
 # rust src/world.rs: World::json
 #must_use
 fn joshua_world_to_json(w: *JoshuaWorld, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_world_value(&d, w), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_world_value, w, al, err);
 }
 
 # Makes the world what such a text says. All that is in it now is given back. After an `Err` it is as it was.
@@ -575,12 +570,7 @@ fn joshua_world_from_json(w: *JoshuaWorld, text: Str, err: *JoshuaError): Result
 # rust src/world.rs: WorldSnapshot::json
 #must_use
 fn joshua_snapshot_to_json(s: *JoshuaSnapshot, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_snapshot_value(&d, s), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_snapshot_value, s, al, err);
 }
 
 # A new snapshot from such a text.

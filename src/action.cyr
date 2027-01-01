@@ -1,0 +1,164 @@
+# action.cyr — what an NPC does in a tick: it goes somewhere, says something, does something with somebody, or nothing.
+#
+#     var t, a = joshua_npc_action_speak("Shall we play a game?", &err);
+#     joshua_npc_action_free(joshua_npc_action_of(a));
+
+# The kinds of actions. They are never renumbered.
+# rust src/npc.rs: NpcAction
+enum JoshuaNpcActionKind {
+    # Goes to a place, for as many ticks as it takes.
+    JOSHUA_ACTION_MOVE = 0;
+    # Says something.
+    JOSHUA_ACTION_SPEAK = 1;
+    # Does something with another entity.
+    JOSHUA_ACTION_INTERACT = 2;
+    # Does nothing.
+    JOSHUA_ACTION_WAIT = 3;
+    # Thinks, which nobody sees.
+    JOSHUA_ACTION_THINK = 4;
+}
+
+# An action. `to` is where somebody goes, and `text` what is said, or with whom something is done.
+struct JoshuaNpcAction { kind; to: HVec3d; text: Str; }
+
+# What an address of an action is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_npc_action_of(p): *JoshuaNpcAction { return p; }
+
+# Going to a place.
+# rust src/npc.rs: NpcAction::move_to
+#must_use
+fn joshua_npc_action_move_to(p: *HVec3d, err: *JoshuaError): Result {
+    var a: *JoshuaNpcAction = joshua_npc_action_of(_joshua_npc_action_make(JOSHUA_ACTION_MOVE, 0, err)?);
+    a.to = *p;
+    return Ok(a);
+}
+
+# Saying something.
+#must_use
+fn joshua_npc_action_speak(message: Str, err: *JoshuaError): Result {
+    return _joshua_npc_action_make(JOSHUA_ACTION_SPEAK, message, err);
+}
+
+# Doing something with an entity, which the game knows by this name.
+#must_use
+fn joshua_npc_action_interact(target: Str, err: *JoshuaError): Result {
+    return _joshua_npc_action_make(JOSHUA_ACTION_INTERACT, target, err);
+}
+
+# Doing nothing.
+#must_use
+fn joshua_npc_action_wait(err: *JoshuaError): Result { return _joshua_npc_action_make(JOSHUA_ACTION_WAIT, 0, err); }
+
+# Thinking.
+#must_use
+fn joshua_npc_action_think(err: *JoshuaError): Result { return _joshua_npc_action_make(JOSHUA_ACTION_THINK, 0, err); }
+
+# An action of any kind with a copy of its text, which is 0 for those that have none.
+#must_use
+fn _joshua_npc_action_make(kind, text: Str, err: *JoshuaError): Result {
+    if (text != 0) { _joshua_need_utf8(text, err)?; }
+    var a: *JoshuaNpcAction = joshua_npc_action_of(alloc_via(fl_allocator(), sizeof(JoshuaNpcAction)));
+    if (a == 0) { return _joshua_npc_action_no_memory(err); }
+    memset(a, 0, sizeof(JoshuaNpcAction));
+    a.kind = kind;
+    if (text != 0) {
+        a.text = _joshua_keep(text);
+        if (a.text == 0) {
+            free_via(fl_allocator(), a);
+            return _joshua_npc_action_no_memory(err);
+        }
+    }
+    return Ok(a);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_npc_action_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for an action");
+}
+
+# Gives an action back. 0 is fine.
+fn joshua_npc_action_free(a: *JoshuaNpcAction): i64 {
+    if (a == 0) { return 0; }
+    _joshua_give_back(a.text);
+    return free_via(fl_allocator(), a);
+}
+
+# A second action like this one.
+#must_use
+fn joshua_npc_action_copy(a: *JoshuaNpcAction, err: *JoshuaError): Result {
+    var c: *JoshuaNpcAction = joshua_npc_action_of(_joshua_npc_action_make(a.kind, a.text, err)?);
+    c.to = a.to;
+    return Ok(c);
+}
+
+# ── JSON ────────────────────
+
+# An action as JSON, in the shape of 0.2.0: `{"Move":{"x":1.0,"y":0.0,"z":2.0}}`, `"Wait"`. `Ok` with a Str in the
+# memory of `al`. `Err` when a number of the place is infinite or none (C21).
+# rust src/npc.rs: NpcAction::json
+#must_use
+fn joshua_npc_action_to_json(a: *JoshuaNpcAction, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_npc_action_value, a, al, err);
+}
+
+# A new action from such a text.
+#must_use
+fn joshua_npc_action_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_npc_action_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# An action as bayan's value, here or in the event that has it. See _joshua_entity_value for 0.
+fn _joshua_npc_action_value(d: *JoshuaJson, a: *JoshuaNpcAction): i64 {
+    if (a.kind == JOSHUA_ACTION_WAIT) { return _joshua_json_cstr(d, "Wait"); }
+    if (a.kind == JOSHUA_ACTION_THINK) { return _joshua_json_cstr(d, "Think"); }
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var out = bayan_json_v_obj_new_a(d.tree);
+    if (a.kind == JOSHUA_ACTION_MOVE) {
+        v = _joshua_json_put(d, v, "x", _joshua_json_f64(d, "x", a.to.x));
+        v = _joshua_json_put(d, v, "y", _joshua_json_f64(d, "y", a.to.y));
+        v = _joshua_json_put(d, v, "z", _joshua_json_f64(d, "z", a.to.z));
+        return _joshua_json_put(d, out, "Move", v);
+    }
+    var text = bayan_json_v_str_new_a(d.tree, a.text);
+    if (a.kind == JOSHUA_ACTION_SPEAK) {
+        return _joshua_json_put(d, out, "Speak", _joshua_json_put(d, v, "message", text));
+    }
+    return _joshua_json_put(d, out, "Interact", _joshua_json_put(d, v, "target", text));
+}
+
+# Makes a new action of bayan's value, which is that of the field `key` or the document itself with 0.
+#must_use
+fn _joshua_npc_action_read(d: *JoshuaJson, v, key: cstring): Result {
+    if (bayan_json_v_is_str(v) == true) {
+        if (str_eq_cstr(bayan_json_v_str(v), "Wait") == 1) { return joshua_npc_action_wait(d.err); }
+        if (str_eq_cstr(bayan_json_v_str(v), "Think") == 1) { return joshua_npc_action_think(d.err); }
+        return _joshua_json_wrong(d, key, "has to be Move, Speak, Interact, Wait or Think");
+    }
+    var inner = _joshua_json_need_one(d, v, key)?;
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    if (str_eq_cstr(name, "Move") == 1) {
+        var to: f64[3];
+        _joshua_json_need_f64(d, inner, "x", &to)?;
+        _joshua_json_need_f64(d, inner, "y", &to + 8)?;
+        _joshua_json_need_f64(d, inner, "z", &to + 16)?;
+        var p: HVec3d;
+        hvec3d_set(&p, to[0], to[1], to[2]);
+        return joshua_npc_action_move_to(&p, d.err);
+    }
+    if (str_eq_cstr(name, "Speak") == 1) {
+        return joshua_npc_action_speak(_joshua_json_need_text(d, inner, "message")?, d.err);
+    }
+    if (str_eq_cstr(name, "Interact") == 1) {
+        return joshua_npc_action_interact(_joshua_json_need_text(d, inner, "target")?, d.err);
+    }
+    return _joshua_json_wrong(d, key, "has to be Move, Speak, Interact, Wait or Think");
+}

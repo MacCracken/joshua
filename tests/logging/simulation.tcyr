@@ -1,0 +1,47 @@
+# simulation.tcyr — what is told when a simulation is started, has a tick, and is stopped.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told * 10 + level;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what a simulation tells");
+    var err: JoshuaError;
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.seed = 1983;
+    c.tick_rate_hz = 20;
+    var t, v = joshua_simulation_new(&c, &err);
+    var s: *JoshuaSimulation = joshua_simulation_of(v);
+    t, v = joshua_simulation_step(s, &err);
+    assert(t == Err && told == 0, "what fails tells nothing");
+    t, v = joshua_simulation_start(s, &err);
+    assert_streq(&line, "joshua::simulation: simulation started seed=1983 tick_rate_hz=20 headless=0", "the start");
+    for (var i = 0; i < 3; i += 1) {
+        t, v = joshua_simulation_step(s, &err);
+        joshua_tick_result_free(joshua_tick_result_of(v));
+    }
+    assert_streq(&line, "joshua::simulation: tick tick=3 sim_time=0.15", "a tick, with the time after it");
+    t, v = joshua_simulation_stop(s, &err);
+    assert_streq(&line, "joshua::simulation: simulation stopped tick_count=3", "the end");
+    assert_eq(told, SK_DEBUG * 10000 + SK_TRACE * 1110 + SK_DEBUG, "ticks at trace, the others at debug");
+    joshua_simulation_free(s);
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -55,10 +55,12 @@ fn foundation(): i64 {
         joshua_rng_init(&r, word[0], word[1]);
         for (var k = 1; k < word[2]; k += 1) { joshua_rng_u32(&r); }
         put_int(joshua_rng_u32(&r));
+        put_int(r.state);
         return 1;
     }
     if (asked("rng.f64") == 1) {
-        put_f64(_joshua_draw_f64(word[0]));
+        var r = JoshuaRng { word[0] };
+        put_f64(joshua_rng_f64(&r));
         return 1;
     }
     if (asked("rng.f32") == 1) {
@@ -72,7 +74,9 @@ fn foundation(): i64 {
         return 1;
     }
     if (asked("rng.normal") == 1) {
-        put_f64(_joshua_draw_normal(word[0], word[1]));
+        var r = JoshuaRng { word[0] };
+        put_f64(joshua_rng_normal(&r));
+        put_int(r.state);
         return 1;
     }
     if (asked("ids.entity") == 1) {
@@ -116,6 +120,21 @@ fn reach(): i64 {
     return 0;
 }
 
+# What time it is. Returns 1 when the call was for it.
+fn time(): i64 {
+    var clock: JoshuaClock;
+    var x: f64[1];
+    var ticks = 1;
+    if (asked("sim.dt") == 1) { _joshua_clock_init(&clock, word[0], double(1)); } else {
+        if (asked("sim.time") == 0) { return 0; }
+        _joshua_clock_init(&clock, word[1], double(2));
+        ticks = word[0];
+    }
+    if (_joshua_clock_time(&clock, ticks, &x) == 0) { return 0; }
+    put_f64(x[0]);
+    return 1;
+}
+
 # Reads one argument, the bytes from p to before e. The text of a decimal is not kept: nothing takes one yet.
 fn read(p, e): i64 {
     var v = 0;
@@ -157,7 +176,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        if (foundation() == 0 && reach() == 0) { str_builder_putc(said, 45); }
+        if (foundation() == 0 && reach() == 0 && time() == 0) { str_builder_putc(said, 45); }
         str_builder_putc(said, 10);
         p = e + 1;
     }

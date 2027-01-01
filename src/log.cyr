@@ -138,6 +138,15 @@ fn _joshua_event_int(e: *JoshuaEvent, name: cstring, n): i64 {
     return 0;
 }
 
+# Adds a number.
+fn _joshua_event_f64(e: *JoshuaEvent, name: cstring, x: f64): i64 {
+    var digits: u8[32];
+    if (_joshua_event_name(e, name) == 1) {
+        _joshua_text_bytes(_joshua_event_text(e), &digits, fmt_float_serde_buf(x, &digits));
+    }
+    return 0;
+}
+
 # Adds a text.
 fn _joshua_event_str(e: *JoshuaEvent, name: cstring, s: Str): i64 {
     if (_joshua_event_name(e, name) == 1) { _joshua_text_bytes(_joshua_event_text(e), str_data(s), str_len(s)); }

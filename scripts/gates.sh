@@ -72,7 +72,7 @@ answers() { # answers <program> [flags...]: builds tests/answers.cyr
     ! grep 'warning:' "$out.log" || bad "warnings in the answers"
 }
 modules() { sed -n "/^\[$1\]/,/^]/p" cyrius.cyml | grep '^    "src/'; }
-STANDS_ON="lib/hisab.cyr lib/abaco.cyr" # what a game lists itself, beside dist/
+STANDS_ON="lib/hisab.cyr lib/abaco.cyr lib/tyche.cyr" # what a game lists itself, beside dist/
 consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: tests/consumer.cyr in a project of its own
     local d="$OUT/consumer-$1" how=$2 leaves="\"syscalls\", \"alloc\"$3" log="$OUT/consumer-$1.log" leaf
     # shellcheck disable=SC2013,SC2086 # names without blanks

@@ -1,0 +1,746 @@
+# simulation.tcyr — the tick loop: states, time, events, random numbers, and that a saved simulation goes on as the
+# original does. Expected times are from scripts/oracle/refs.py.
+
+var err = 0;                                               # a JoshuaError
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# The bits of an f64.
+fn bits(x: f64): i64 { return load64(&x); }
+
+# A simulation with a seed and a limit, and 60 ticks a second.
+fn made(seed, most): *JoshuaSimulation {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.seed = seed;
+    c.max_ticks = most;
+    var t, s = joshua_simulation_new(&c, err);
+    return joshua_simulation_of(must(t, s));
+}
+
+# The same, started.
+fn started(seed, most): *JoshuaSimulation {
+    var s: *JoshuaSimulation = made(seed, most);
+    var t, v = joshua_simulation_start(s, err);
+    must(t, v);
+    return s;
+}
+
+# A new entity.
+fn entity(name: Str, kind): *JoshuaEntity {
+    var t, e = joshua_entity_new(name, kind, err);
+    return joshua_entity_of(must(t, e));
+}
+
+# One step. Returns the result, which the caller gives back.
+fn step(s: *JoshuaSimulation): *JoshuaTickResult {
+    var t, r = joshua_simulation_step(s, err);
+    return joshua_tick_result_of(must(t, r));
+}
+
+# A simulation as JSON.
+fn json(s: *JoshuaSimulation): Str {
+    var t, v = joshua_simulation_to_json(s, default_alloc(), err);
+    return must(t, v);
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# ── configuration ────────────────────
+
+# Whether a configuration is refused.
+fn bad_config(rate, most, scale: f64, why: cstring): i64 {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = rate;
+    c.max_ticks = most;
+    c.time_scale = scale;
+    var t, v = joshua_simulation_config_validate(&c, err);
+    refused(t, why);
+    t, v = joshua_simulation_new(&c, err);
+    return refused(t, why);
+}
+
+# rust src/simulation.rs: default_config, config_validate_ok, config_validate_zero_tick_rate
+# rust src/simulation.rs: config_validate_bad_time_scale, config_dt, config_serde_roundtrip
+# rust tests/integration.rs: simulation_config_defaults
+fn test_config() {
+    test_group("configuration");
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    assert(c.tick_rate_hz == 60 && c.headless == 0 && c.seed == 0 && c.time_scale == 1.0, "what it begins with");
+    assert_eq(c.max_ticks, JOSHUA_NO_LIMIT, "without a limit");
+    var t, v = joshua_simulation_config_validate(&c, err);
+    assert_eq(t, Ok, "that is fine");
+    var rate = "invalid parameter: `tick_rate_hz` has to be from 1 to 4294967295";
+    bad_config(0, 9, 1.0, rate);
+    bad_config(-1, 9, 1.0, rate);
+    bad_config(0x100000000, 9, 1.0, rate);
+    var scale = "invalid parameter: `time_scale` has to be a number above 0";
+    bad_config(60, 9, 0.0, scale);
+    bad_config(60, 9, -1.0, scale);
+    bad_config(60, 9, F64_INFINITY, scale);
+    bad_config(60, 9, F64_NAN, scale);
+    bad_config(60, -2, 1.0, "invalid parameter: `max_ticks` has to be 0 or more, or JOSHUA_NO_LIMIT");
+    var dt: f64[1];
+    assert(joshua_simulation_config_dt(&c, &dt) == 1 && bits(dt[0]) == 0x3F91111111111111, "a 60th of a second");
+    c.time_scale = 0.0;
+    assert_eq(joshua_simulation_config_dt(&c, &dt), 0, "none at a scale of 0");
+    c.tick_rate_hz = 30;
+    c.time_scale = 2.0;
+    assert(joshua_simulation_config_dt(&c, &dt) == 1 && bits(dt[0]) == 0x3FB1111111111111, "two 30ths");
+
+    c.tick_rate_hz = 120;
+    c.max_ticks = 10000;
+    c.headless = 1;
+    c.seed = -1;
+    c.time_scale = 2.5;
+    t, v = joshua_simulation_config_to_json(&c, default_alloc(), err);
+    var text: Str = must(t, v);
+    assert_streq(str_data(text), "{\"tick_rate_hz\":120,\"max_ticks\":10000,\"headless\":true,"
+      + "\"seed\":18446744073709551615,\"time_scale\":2.5}", "as JSON");
+    var back: JoshuaSimulationConfig;
+    t, v = joshua_simulation_config_from_json(&back, text, err);
+    assert(t == Ok && back.tick_rate_hz == 120 && back.max_ticks == 10000 && back.headless == 1 && back.seed == -1
+      && back.time_scale == 2.5, "and back");
+    c.max_ticks = JOSHUA_NO_LIMIT;
+    t, v = joshua_simulation_config_to_json(&c, default_alloc(), err);
+    t, v = joshua_simulation_config_from_json(&back, must(t, v), err);
+    assert(t == Ok && back.max_ticks == JOSHUA_NO_LIMIT, "without a limit as well, which is null");
+    t, v = joshua_simulation_config_from_json(&back,
+      "{\"tick_rate_hz\":1,\"max_ticks\":9223372036854775808,\"headless\":false,\"seed\":0,\"time_scale\":1}", err);
+    refused(t, "invalid parameter: `max_ticks` has to be below 9223372036854775808");
+    assert_eq(back.max_ticks, JOSHUA_NO_LIMIT, "and nothing has changed");
+    return 0;
+}
+
+# ── states ────────────────────
+
+# rust src/simulation.rs: simulation_lifecycle, simulation_invalid_transitions, simulation_step_requires_running
+# rust src/simulation.rs: state_serde_roundtrip
+fn test_states() {
+    test_group("from state to state");
+    var t, v = joshua_simulation_new(0, err);
+    var s: *JoshuaSimulation = joshua_simulation_of(must(t, v));
+    assert_eq(joshua_simulation_state(s), JOSHUA_SIMULATION_IDLE, "it begins as Idle");
+    t, v = joshua_simulation_pause(s, err);
+    refused(t, "simulation error: cannot pause from state Idle");
+    t, v = joshua_simulation_resume(s, err);
+    refused(t, "simulation error: cannot resume from state Idle");
+    t, v = joshua_simulation_stop(s, err);
+    refused(t, "simulation error: cannot stop from state Idle");
+    t, v = joshua_simulation_step(s, err);
+    refused(t, "simulation error: cannot step in state Idle");
+    t, v = joshua_simulation_start(s, err);
+    assert(t == Ok && joshua_simulation_state(s) == JOSHUA_SIMULATION_RUNNING, "it is started");
+    t, v = joshua_simulation_start(s, err);
+    refused(t, "simulation error: cannot start from state Running");
+    t, v = joshua_simulation_resume(s, err);
+    refused(t, "simulation error: cannot resume from state Running");
+    t, v = joshua_simulation_pause(s, err);
+    assert(t == Ok && joshua_simulation_state(s) == JOSHUA_SIMULATION_PAUSED, "paused");
+    t, v = joshua_simulation_step(s, err);
+    refused(t, "simulation error: cannot step in state Paused");
+    t, v = joshua_simulation_resume(s, err);
+    assert(t == Ok && joshua_simulation_state(s) == JOSHUA_SIMULATION_RUNNING, "resumed");
+    t, v = joshua_simulation_stop(s, err);
+    assert(t == Ok && joshua_simulation_state(s) == JOSHUA_SIMULATION_COMPLETE, "and stopped");
+    t, v = joshua_simulation_stop(s, err);
+    refused(t, "simulation error: cannot stop from state Complete");
+    joshua_simulation_free(s);
+    joshua_simulation_free(0);
+    var right = 0;
+    for (var state = JOSHUA_SIMULATION_IDLE; state <= JOSHUA_SIMULATION_COMPLETE; state += 1) {
+        t, v = joshua_simulation_state_to_json(state, default_alloc(), err);
+        t, v = joshua_simulation_state_from_json(must(t, v), err);
+        right = right + (t == Ok && v == state);
+    }
+    assert_eq(right, 4, "each state is saved and loaded");
+    t, v = joshua_simulation_state_from_json("\"running\"", err);
+    return refused(t, "invalid parameter: this has to be Idle, Running, Paused or Complete");
+}
+
+# ── ticks and time ────────────────────
+
+# rust src/simulation.rs: simulation_step, sim_time_does_not_drift
+fn test_time() {
+    test_group("time");
+    var s: *JoshuaSimulation = started(0, JOSHUA_NO_LIMIT);
+    var r: *JoshuaTickResult = step(s);
+    assert(r.tick == 1 && joshua_simulation_tick_count(s) == 1, "the first tick is number 1");
+    assert(bits(r.sim_time) == 0x3F91111111111111 && joshua_simulation_sim_time(s) == r.sim_time,
+      "after a 60th of a second");
+    joshua_tick_result_free(r);
+    joshua_simulation_free(s);
+
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = 10;
+    var t, v = joshua_simulation_new(&c, err);
+    s = joshua_simulation_of(must(t, v));
+    t, v = joshua_simulation_start(s, err);
+    for (var i = 0; i < 1000; i += 1) { joshua_tick_result_free(step(s)); }
+    assert(joshua_simulation_sim_time(s) == 100.0, "a thousand tenths are 100");
+    joshua_simulation_free(s);
+
+    # C8, and scales that are decimals.
+    var clock: JoshuaClock;
+    var x: f64[1];
+    _joshua_clock_init(&clock, 20, 1.0);
+    assert(_joshua_clock_time(&clock, 3, &x) == 1 && bits(x[0]) == 0x3FC3333333333333, "3 ticks at 20 Hz are 0.15");
+    _joshua_clock_init(&clock, 10, 0.1);
+    assert(_joshua_clock_time(&clock, 3, &x) == 1 && bits(x[0]) == 0x3F9EB851EB851EB8,
+      "3 at 10 Hz and a tenth of the speed are 0.03");
+    _joshua_clock_init(&clock, 60, 0.3333333333333333);
+    assert(clock.most == 0 && _joshua_clock_time(&clock, 7, &x) == 1 && bits(x[0]) == 0x3FA3E93E93E93E93,
+      "a third of the speed");
+    assert(_joshua_clock_time(&clock, 0, &x) == 1 && bits(x[0]) == 0, "which begins at 0 as well");
+    _joshua_clock_init(&clock, 60, 1.0);
+    assert(_joshua_clock_time(&clock, 1 << 60, &x) == 1 && bits(x[0]) == 0x4351111111111111, "and 2^60 ticks");
+    c.time_scale = 0.3333333333333333;
+    t, v = joshua_simulation_new(&c, err);
+    s = joshua_simulation_of(must(t, v));
+    t, v = joshua_simulation_start(s, err);
+    var used = alloc_used();
+    var live = fl_live_count();
+    for (var i = 0; i < 2000; i += 1) { joshua_tick_result_free(step(s)); }
+    assert(alloc_used() == used && fl_live_count() == live, "2,000 ticks of it keep no memory");
+    joshua_simulation_free(s);
+    s = started(0, JOSHUA_NO_LIMIT);
+    s.tick_count = 0x7FFFFFFFFFFFFFFF;
+    t, v = joshua_simulation_step(s, err);
+    refused(t, "simulation error: there are no more ticks after 2^63 - 1");
+    joshua_simulation_free(s);
+    return 0;
+}
+
+# rust src/simulation.rs: simulation_max_ticks_auto_stop, simulation_run_to_completion
+# rust src/simulation.rs: simulation_run_to_completion_requires_max_ticks, simulation_reset
+# rust tests/integration.rs: simulation_full_lifecycle
+# rust tests/regressions.rs: zero_max_ticks_runs_no_tick, running_an_idle_or_paused_simulation_is_an_error
+fn test_runs() {
+    test_group("many ticks");
+    var s: *JoshuaSimulation = started(0, 5);
+    var t, list = joshua_simulation_run_ticks(s, 100, err);
+    assert_eq(vec_len(must(t, list)), 5, "no more than the limit");
+    assert(joshua_simulation_state(s) == JOSHUA_SIMULATION_COMPLETE && joshua_simulation_tick_count(s) == 5,
+      "and done");
+    joshua_tick_results_free(list);
+    t, list = joshua_simulation_run_ticks(s, 100, err);
+    assert(t == Ok && vec_len(list) == 0, "one that is complete has none");
+    joshua_tick_results_free(list);
+    joshua_simulation_reset(s);
+    assert(joshua_simulation_state(s) == JOSHUA_SIMULATION_IDLE && joshua_simulation_tick_count(s) == 0
+      && joshua_simulation_sim_time(s) == 0.0, "after a reset it stands at the beginning");
+    joshua_simulation_free(s);
+
+    s = made(0, 10);
+    var v = 0;
+    t, v = joshua_world_spawn(joshua_simulation_world(s), entity("npc", JOSHUA_ENTITY_NPC), err);
+    t, list = joshua_simulation_run_to_completion(s, err);
+    refused(t, "simulation error: cannot step in state Idle");
+    t, v = joshua_simulation_start(s, err);
+    t, v = joshua_simulation_pause(s, err);
+    t, list = joshua_simulation_run_ticks(s, 3, err);
+    refused(t, "simulation error: cannot step in state Paused");
+    t, v = joshua_simulation_resume(s, err);
+    t, list = joshua_simulation_run_ticks(s, 3, err);
+    joshua_tick_results_free(must(t, list));
+    t, list = joshua_simulation_run_to_completion(s, err);
+    assert_eq(vec_len(must(t, list)), 7, "the rest of ten");
+    var last: *JoshuaTickResult = joshua_tick_result_of(vec_get(list, 6));
+    assert(last.tick == 10 && joshua_simulation_state(s) == JOSHUA_SIMULATION_COMPLETE, "up to the tenth");
+    joshua_tick_results_free(list);
+    joshua_tick_results_free(0);
+    t, list = joshua_simulation_run_ticks(s, -1, err);
+    refused(t, "invalid parameter: a count of ticks can't be below 0");
+    joshua_simulation_free(s);
+
+    s = started(0, JOSHUA_NO_LIMIT);
+    t, list = joshua_simulation_run_to_completion(s, err);
+    refused(t, "simulation error: cannot run to completion without max_ticks");
+    joshua_simulation_free(s);
+
+    # C25: it was not started, and that is an error also for no ticks at all.
+    s = made(0, 0);
+    t, list = joshua_simulation_run_ticks(s, 0, err);
+    refused(t, "simulation error: cannot step in state Idle");
+    t, list = joshua_simulation_run_to_completion(s, err);
+    refused(t, "simulation error: cannot step in state Idle");
+    t, v = joshua_simulation_start(s, err);
+    assert(t == Ok && joshua_simulation_state(s) == JOSHUA_SIMULATION_COMPLETE,
+      "with a limit of 0 it is complete at once");
+    t, list = joshua_simulation_run_to_completion(s, err);
+    assert(t == Ok && vec_len(list) == 0, "and runs no tick");
+    joshua_tick_results_free(list);
+    joshua_simulation_free(s);
+    return 0;
+}
+
+# ── random numbers and IDs ────────────────────
+
+# rust src/simulation.rs: simulation_rng_deterministic, simulation_rng_reset_reseeds, simulation_rand_range
+# rust src/simulation.rs: issued_ids_are_not_in_use
+fn test_random() {
+    test_group("random numbers and IDs");
+    var a: *JoshuaSimulation = made(42, JOSHUA_NO_LIMIT);
+    var b: *JoshuaSimulation = made(42, JOSHUA_NO_LIMIT);
+    var first: i64[10];
+    var same = 0;
+    for (var i = 0; i < 10; i += 1) {
+        first[i] = joshua_simulation_rand_u32(a);
+        same = same + (first[i] == joshua_simulation_rand_u32(b));
+    }
+    assert_eq(same, 10, "the same seed, the same numbers, side by side");
+    var x: f64 = joshua_simulation_rand_f64(a);
+    assert(x >= 0.0 && x < 1.0 && x == joshua_simulation_rand_f64(b), "one from 0 to 1");
+    joshua_simulation_reset(a);
+    same = 0;
+    for (var i = 0; i < 10; i += 1) { same = same + (first[i] == joshua_simulation_rand_u32(a)); }
+    assert_eq(same, 10, "after a reset they begin anew");
+    joshua_simulation_reseed_rng(a);
+    assert_eq(joshua_simulation_rand_u32(a), first[0], "a stream for tick 0 is the first one");
+    a.tick_count = 1;
+    joshua_simulation_reseed_rng(a);
+    assert(joshua_simulation_rand_u32(a) != first[0], "and one for tick 1 another one");
+    var inside = 0;
+    for (var i = 0; i < 100; i += 1) {
+        x = joshua_simulation_rand_range(a, 10.0, 20.0);
+        inside = inside + (x >= 10.0 && x < 20.0);
+    }
+    assert_eq(inside, 100, "ranges");
+    joshua_simulation_free(a);
+
+    var id: JoshuaEntityId;
+    var other: JoshuaEntityId;
+    joshua_simulation_next_entity_id(b, &id);
+    joshua_entity_id_from_seed(&other, 42, 0);
+    assert_eq(joshua_entity_id_same(&id, &other), 1, "the first ID is that of the seed");
+    var t, e = _joshua_entity_with(&id, "e", JOSHUA_ENTITY_PROP, 0, err);
+    t, e = joshua_simulation_spawn(b, must(t, e), err);
+    must(t, e);
+    joshua_simulation_reset(b);
+    joshua_simulation_next_entity_id(b, &other);
+    assert_eq(joshua_entity_id_same(&id, &other), 0, "an ID that somebody has is passed over");
+    joshua_simulation_free(b);
+    return 0;
+}
+
+# ── who is there, and events ────────────────────
+
+# rust src/simulation.rs: simulation_world_access, simulation_metrics, metrics_serde_roundtrip
+# rust tests/regressions.rs: metrics_count_active_npcs
+fn test_metrics() {
+    test_group("how it stands");
+    var s: *JoshuaSimulation = made(0, JOSHUA_NO_LIMIT);
+    var w: *JoshuaWorld = joshua_simulation_world(s);
+    var t, v = joshua_world_spawn(w, entity("npc", JOSHUA_ENTITY_NPC), err);
+    t, v = joshua_world_spawn(w, entity("prop", JOSHUA_ENTITY_PROP), err);
+    var sleeper: *JoshuaEntity = entity("sleeper", JOSHUA_ENTITY_NPC);
+    sleeper.active = 0;
+    t, v = joshua_world_spawn(w, sleeper, err);
+    var m: JoshuaSimulationMetrics;
+    joshua_simulation_metrics(s, &m);
+    assert(m.entity_count == 3 && m.npc_count == 1, "three entities, and one NPC that is awake");
+    joshua_simulation_free(s);
+    m.tick_count = 500;
+    m.elapsed_secs = 8.33;
+    t, v = joshua_simulation_metrics_to_json(&m, default_alloc(), err);
+    var text: Str = must(t, v);
+    assert_streq(str_data(text), "{\"tick_count\":500,\"elapsed_secs\":8.33,\"entity_count\":3,\"npc_count\":1}",
+      "as JSON");
+    var back: JoshuaSimulationMetrics;
+    t, v = joshua_simulation_metrics_from_json(&back, text, err);
+    return assert(t == Ok && back.tick_count == 500 && back.elapsed_secs == 8.33 && back.entity_count == 3
+      && back.npc_count == 1, "and back");
+}
+
+# rust src/simulation.rs: events_are_delivered_once, reset_drops_pending_events
+fn test_events() {
+    test_group("events");
+    var s: *JoshuaSimulation = made(0, JOSHUA_NO_LIMIT);
+    var e: *JoshuaEntity = entity("e", JOSHUA_ENTITY_PROP);
+    var id: JoshuaEntityId = *joshua_entity_id(e);
+    var t, v = joshua_simulation_spawn(s, e, err);
+    must(t, v);
+    t, v = joshua_simulation_start(s, err);
+    var r: *JoshuaTickResult = step(s);
+    assert_eq(joshua_tick_result_event_count(r), 1, "one thing has happened");
+    var event: *JoshuaTickEvent = joshua_tick_result_event(r, 0);
+    assert(event.kind == JOSHUA_TICK_SPAWNED && joshua_entity_id_same(joshua_tick_event_entity(event), &id) == 1,
+      "the entity has come");
+    joshua_tick_result_free(r);
+    t, v = joshua_simulation_despawn(s, &id, err);
+    assert_eq(must(t, v), e, "it is taken out");
+    joshua_entity_free(e);
+    t, v = joshua_simulation_despawn(s, &id, err);
+    assert(t == Ok && v == 0, "once");
+    r = step(s);
+    event = joshua_tick_result_event(r, 0);
+    assert(joshua_tick_result_event_count(r) == 1 && event.kind == JOSHUA_TICK_DESPAWNED, "and that is told once");
+    joshua_tick_result_free(r);
+    r = step(s);
+    assert_eq(joshua_tick_result_event_count(r), 0, "then there is nothing to tell");
+    joshua_tick_result_free(r);
+    joshua_tick_result_free(0);
+    t, v = joshua_simulation_spawn(s, entity("f", JOSHUA_ENTITY_PROP), err);
+    joshua_simulation_reset(s);
+    t, v = joshua_simulation_start(s, err);
+    r = step(s);
+    assert_eq(joshua_tick_result_event_count(r), 0, "a reset forgets what was not told");
+    joshua_tick_result_free(r);
+    joshua_simulation_free(s);
+    return 0;
+}
+
+# ── JSON ────────────────────
+
+# An event as JSON and back, twice, gives the same text, which is `want`.
+fn event_json(t, v, want: cstring, what: cstring): i64 {
+    var e: *JoshuaTickEvent = joshua_tick_event_of(must(t, v));
+    t, v = joshua_tick_event_copy(e, err);
+    joshua_tick_event_free(e);
+    e = joshua_tick_event_of(must(t, v));
+    t, v = joshua_tick_event_to_json(e, default_alloc(), err);
+    joshua_tick_event_free(e);
+    var text: Str = must(t, v);
+    assert_streq(str_data(text), want, what);
+    t, v = joshua_tick_event_from_json(text, err);
+    e = joshua_tick_event_of(must(t, v));
+    t, v = joshua_tick_event_to_json(e, default_alloc(), err);
+    joshua_tick_event_free(e);
+    return assert_eq(str_eq(must(t, v), text), 1, "and back");
+}
+
+# An action as JSON and back.
+fn action_json(t, v, want: cstring): i64 {
+    var a: *JoshuaNpcAction = joshua_npc_action_of(must(t, v));
+    t, v = joshua_npc_action_to_json(a, default_alloc(), err);
+    joshua_npc_action_free(a);
+    var text: Str = must(t, v);
+    assert_streq(str_data(text), want, want);
+    t, v = joshua_npc_action_from_json(text, err);
+    a = joshua_npc_action_of(must(t, v));
+    t, v = joshua_npc_action_to_json(a, default_alloc(), err);
+    joshua_npc_action_free(a);
+    return assert_eq(str_eq(must(t, v), text), 1, "and back");
+}
+
+# rust src/npc.rs: npc_action_serde_roundtrip, npc_action_move_to
+# rust src/simulation.rs: tick_event_serde_roundtrip
+fn test_event_json() {
+    test_group("actions and events as JSON");
+    var p: HVec3d;
+    hvec3d_set(&p, 1.0, 2.0, 3.0);
+    var t, v = joshua_npc_action_move_to(&p, err);
+    var a: *JoshuaNpcAction = joshua_npc_action_of(must(t, v));
+    assert(a.kind == JOSHUA_ACTION_MOVE && a.to.x == 1.0 && a.to.y == 2.0 && a.to.z == 3.0, "going somewhere");
+    action_json(t, v, "{\"Move\":{\"x\":1.0,\"y\":2.0,\"z\":3.0}}");
+    t, v = joshua_npc_action_speak("Shall we play a game?", err);
+    action_json(t, v, "{\"Speak\":{\"message\":\"Shall we play a game?\"}}");
+    t, v = joshua_npc_action_interact("lever", err);
+    action_json(t, v, "{\"Interact\":{\"target\":\"lever\"}}");
+    t, v = joshua_npc_action_wait(err);
+    action_json(t, v, "\"Wait\"");
+    t, v = joshua_npc_action_think(err);
+    action_json(t, v, "\"Think\"");
+    t, v = joshua_npc_action_from_json("{\"Run\":{}}", err);
+    refused(t, "invalid parameter: this has to be Move, Speak, Interact, Wait or Think");
+    t, v = joshua_npc_action_from_json("{\"Move\":{\"x\":1,\"y\":\"2\",\"z\":3}}", err);
+    refused(t, "invalid parameter: `y` has to be a number");
+    t, v = joshua_npc_action_speak(str_new("\xff", 1), err);
+    refused(t, "invalid parameter: a text has to be UTF-8");
+    hvec3d_set(&p, 1.0, F64_NAN, 3.0);
+    t, v = joshua_npc_action_move_to(&p, err);
+    a = joshua_npc_action_of(must(t, v));
+    t, v = joshua_npc_action_to_json(a, default_alloc(), err);
+    refused(t, "invalid parameter: `y` has a number that is infinite or none, and can't be saved");
+    joshua_npc_action_free(a);
+
+    var id: JoshuaEntityId;
+    var npc: JoshuaNpcId;
+    var w: JoshuaPhysicsEvent;
+    joshua_entity_id_from_seed(&id, 1983, 0);
+    joshua_npc_id_from_seed(&npc, 1983, 0);
+    t, v = joshua_tick_event_spawned(&id, err);
+    event_json(t, v, "{\"EntitySpawned\":{\"entity_id\":\"a1865103-f158-4212-974a-59cd15caa5f8\"}}", "somebody comes");
+    t, v = joshua_tick_event_despawned(&id, err);
+    event_json(t, v, "{\"EntityDespawned\":{\"entity_id\":\"a1865103-f158-4212-974a-59cd15caa5f8\"}}", "and goes");
+    t, v = joshua_npc_action_wait(err);
+    t, v = joshua_tick_event_npc_action(&npc, joshua_npc_action_of(must(t, v)), err);
+    var e: *JoshuaTickEvent = joshua_tick_event_of(v);
+    assert_eq(joshua_npc_id_same(joshua_tick_event_npc(e), &npc), 1, "an NPC does something");
+    var b: u8[JOSHUA_ID_TEXT];
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"NpcAction\":{\"npc_id\":\"");
+    str_builder_add_cstr(sb, joshua_npc_id_text(&npc, &b));
+    str_builder_add_cstr(sb, "\",\"action\":\"Wait\"}}");
+    event_json(t, v, str_cstr(str_builder_build(sb)), "which is told");
+    memset(&w, 0, sizeof(JoshuaPhysicsEvent));
+    w.a = id;
+    w.b = id;
+    w.point.x = 0.5;
+    w.normal.y = 1.0;
+    t, v = joshua_tick_event_physics(&w, err);
+    event_json(t, v,
+      "{\"Physics\":{\"event\":{\"CollisionStarted\":{\"entity_a\":\"a1865103-f158-4212-974a-59cd15caa5f8\","
+      + "\"entity_b\":\"a1865103-f158-4212-974a-59cd15caa5f8\","
+      + "\"contact_point\":[0.5,0.0,0.0],\"normal\":[0.0,1.0,0.0]}}}}",
+      "two bodies meet");
+    w.kind = JOSHUA_COLLISION_ENDED;
+    t, v = joshua_tick_event_physics(&w, err);
+    event_json(t, v,
+      "{\"Physics\":{\"event\":{\"CollisionEnded\":{\"entity_a\":\"a1865103-f158-4212-974a-59cd15caa5f8\","
+      + "\"entity_b\":\"a1865103-f158-4212-974a-59cd15caa5f8\"}}}}", "and part");
+    var back: JoshuaPhysicsEvent;
+    t, v = joshua_physics_event_to_json(&w, default_alloc(), err);
+    t, v = joshua_physics_event_from_json(&back, must(t, v), err);
+    assert(t == Ok && memeq(&back, &w, offsetof(JoshuaPhysicsEvent, point)) == 1, "physics alone, too");
+    t, v = joshua_tick_event_custom("test", bayan_json_v_parse(str_from("{\"foo\":\"bar\",\"a\":[1,2.5]}")), err);
+    event_json(t, v, "{\"Custom\":{\"kind\":\"test\",\"payload\":{\"a\":[1,2.5],\"foo\":\"bar\"}}}", "the game's own");
+    t, v = joshua_tick_event_custom("test", 0, err);
+    refused(t, "invalid parameter: an event needs a payload");
+    t, v = joshua_tick_event_custom("test", bayan_json_v_float_new(F64_INFINITY), err);
+    refused(t, "invalid parameter: `payload` has a number that is infinite or none, and can't be saved");
+    t, v = joshua_tick_event_from_json("{\"Spawned\":{}}", err);
+    refused(t, "invalid parameter: this has to be EntitySpawned, EntityDespawned, NpcAction, Physics or Custom");
+    t, v = joshua_tick_event_from_json("{\"Physics\":{\"event\":{\"Bang\":{}}}}", err);
+    refused(t, "invalid parameter: `event` has to be CollisionStarted or CollisionEnded");
+    t, v = joshua_tick_event_from_json("{\"Custom\":{},\"Physics\":{}}", err);
+    return refused(t, "invalid parameter: this has to be an object with one name");
+}
+
+# C23 holds for payloads as well: one that can be emitted can be loaded from a recording.
+fn test_deep() {
+    test_group("a payload as deep as can be");
+    var deep = bayan_json_v_arr_new();
+    for (var i = 1; i < 121; i += 1) {
+        var around = bayan_json_v_arr_new();
+        bayan_json_v_arr_push(around, deep);
+        deep = around;
+    }
+    var t, v = joshua_tick_event_custom("deep", deep, err);
+    var e: *JoshuaTickEvent = joshua_tick_event_of(must(t, v));
+    t, v = joshua_tick_event_to_json(e, default_alloc(), err);
+    joshua_tick_event_free(e);
+    # In the shape of a recording, which comes with phase 3.2.
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"frames\":[{\"events\":[");
+    str_builder_add(sb, must(t, v));
+    str_builder_add_cstr(sb, "]}]}");
+    var d: JoshuaJson;
+    t, v = _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err);
+    t, v = _joshua_json_parse(&d, str_builder_build(sb));
+    assert_eq(t, Ok, "a recording with it is read");
+    _joshua_json_end(&d);
+    var around = bayan_json_v_arr_new();
+    bayan_json_v_arr_push(around, deep);
+    t, v = joshua_tick_event_custom("deep", around, err);
+    return refused(t, "invalid parameter: `payload` has a value that is nested more than 121 levels deep");
+}
+
+# What a simulation does by chance in a tick: somebody comes, goes or is moved, or something is told. `k` is the number
+# of the call.
+fn live(s: *JoshuaSimulation, k): i64 {
+    var what = joshua_simulation_rand_u32(s) % 5;
+    var w: *JoshuaWorld = joshua_simulation_world(s);
+    var t = 0;
+    var v = 0;
+    if (what < 2) {
+        var id: JoshuaEntityId;
+        joshua_simulation_next_entity_id(s, &id);
+        t, v = _joshua_entity_with(&id, "e", k % 5, 0, err);
+        t, v = joshua_simulation_spawn(s, must(t, v), err);
+        return must(t, v);
+    }
+    if (what == 2 && joshua_world_count(w) > 0) {
+        var at = 0;
+        var id: JoshuaEntityId = *joshua_entity_id(joshua_world_next(w, &at));
+        t, v = joshua_simulation_despawn(s, &id, err);
+        joshua_entity_free(joshua_entity_of(must(t, v)));
+        return 0;
+    }
+    if (what == 3 && joshua_world_count(w) > 0) {
+        var at = 0;
+        var e: *JoshuaEntity = joshua_world_next_mut(w, &at);
+        e.position.x = joshua_simulation_rand_range(s, -50.0, 50.0);
+        e.position.z = joshua_rng_normal(joshua_simulation_rng(s));
+        return 0;
+    }
+    t, v = joshua_tick_event_custom("k", bayan_json_v_int_new(k), err);
+    t, v = joshua_simulation_emit(s, joshua_tick_event_of(must(t, v)), err);
+    return must(t, v);
+}
+
+# One tick of both, whose results are to be the same text.
+fn both(a: *JoshuaSimulation, b: *JoshuaSimulation, k): i64 {
+    live(a, k);
+    live(b, k);
+    var x: *JoshuaTickResult = step(a);
+    var y: *JoshuaTickResult = step(b);
+    var t, one = joshua_tick_result_to_json(x, default_alloc(), err);
+    must(t, one);
+    var other = 0;
+    t, other = joshua_tick_result_to_json(y, default_alloc(), err);
+    must(t, other);
+    joshua_tick_result_free(x);
+    joshua_tick_result_free(y);
+    return str_eq(one, other);
+}
+
+# rust src/simulation.rs: simulation_serde_roundtrip, tick_result_serde_roundtrip
+# rust tests/regressions.rs: loaded_simulation_continues_with_the_same_random_numbers
+fn test_goes_on() {
+    test_group("a saved simulation goes on as the original");
+    var a: *JoshuaSimulation = started(7, 400);
+    for (var k = 0; k < 150; k += 1) {
+        live(a, k);
+        joshua_tick_result_free(step(a));
+    }
+    live(a, 150);                                          # so that something is still to be told
+    live(a, 151);
+    var text: Str = json(a);
+    var t, v = joshua_simulation_from_json(text, err);
+    var b: *JoshuaSimulation = joshua_simulation_of(must(t, v));
+    assert(joshua_simulation_tick_count(b) == 150 && joshua_simulation_state(b) == JOSHUA_SIMULATION_RUNNING,
+      "it is loaded");
+    assert_eq(str_eq(json(b), text), 1, "and is saved as the same text");
+    t, v = joshua_simulation_copy(a, err);
+    var c: *JoshuaSimulation = joshua_simulation_of(must(t, v));
+    assert_eq(str_eq(json(c), text), 1, "a copy as well");
+    var same = 0;
+    for (var k = 152; k < 352; k += 1) { same = same + both(a, b, k); }
+    assert_eq(same, 200, "200 ticks are the same to the last byte");
+    assert_eq(str_eq(json(a), json(b)), 1, "and so are the two at the end");
+    assert_eq(str_eq(json(c), text), 1, "the copy has stayed where it was");
+    joshua_simulation_free(a);
+    joshua_simulation_free(b);
+    joshua_simulation_free(c);
+
+    t, v = joshua_tick_result_from_json("{\"tick\":42,\"sim_time\":0.7,\"events\":[]}", err);
+    var r: *JoshuaTickResult = joshua_tick_result_of(must(t, v));
+    assert(r.tick == 42 && r.sim_time == 0.7 && joshua_tick_result_event_count(r) == 0, "a result is loaded, too");
+    joshua_tick_result_free(r);
+    return 0;
+}
+
+# A text with one piece of it changed is refused with these words.
+fn refused_with(text: Str, old: cstring, new: cstring, why: cstring): i64 {
+    var all = str_cstr(text);
+    var at = strstr(all, old);
+    if (at < 0) { return assert_streq("", old, "the text has it"); }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_sub(text, 0, at));
+    str_builder_add_cstr(sb, new);
+    str_builder_add(sb, str_sub(text, at + strlen(old), str_len(text) - at - strlen(old)));
+    var t, v = joshua_simulation_from_json(str_builder_build(sb), err);
+    return refused(t, why);
+}
+
+# rust tests/regressions.rs: invalid_config_is_rejected_when_loading
+fn test_refused() {
+    test_group("files that are refused");
+    var s: *JoshuaSimulation = started(1, 3);
+    joshua_tick_result_free(step(s));
+    var t, v = joshua_tick_event_custom("k", bayan_json_v_int_new(3), err);
+    t, v = joshua_simulation_emit(s, joshua_tick_event_of(must(t, v)), err);
+    var text: Str = json(s);
+    refused_with(text, "\"tick_rate_hz\":60", "\"tick_rate_hz\":0",
+      "invalid parameter: `tick_rate_hz` has to be from 1 to 4294967295");
+    refused_with(text, "\"state\":\"Running\"", "\"state\":3",
+      "invalid parameter: `state` has to be Idle, Running, Paused or Complete");
+    # C24: nobody runs a tick more than they may.
+    var late = "invalid parameter: `state` has to be Complete after the last tick of `max_ticks`";
+    refused_with(text, "\"tick_count\":1", "\"tick_count\":3", late);
+    refused_with(text, "\"max_ticks\":3", "\"max_ticks\":1", late);
+    refused_with(text, "\"tick_count\":1", "\"tick_count\":-1",
+      "invalid parameter: `tick_count` has to be a whole number from 0 to 18446744073709551615");
+    refused_with(text, "\"sim_time\"", "\"time\"", "invalid parameter: `sim_time` is missing");
+    refused_with(text, "\"rng\":{\"state\"", "\"rng\":{\"statue\"", "invalid parameter: `state` is missing");
+    refused_with(text, "\"entities\":[]", "\"entities\":[1]",
+      "invalid parameter: entities[0]: this has to be an object");
+    refused_with(text, "\"kind\":\"k\"", "\"kind\":1", "invalid parameter: pending_events[0]: `kind` has to be a text");
+    joshua_simulation_free(s);
+    return 0;
+}
+
+# All that a simulation does, with each block refused once. What fails has changed nothing, and nothing is lost.
+fn test_no_memory() {
+    test_group("without memory");
+    var live_ = fl_live_count();
+    var failed = 0;
+    var whole = 1;
+    for (var n = 0; n < 160; n += 1) {
+        var s: *JoshuaSimulation = started(3, JOSHUA_NO_LIMIT);
+        for (var k = 0; k < 6; k += 1) { live(s, k); }
+        var text: Str = json(s);
+        var t, v = joshua_entity_new("new", JOSHUA_ENTITY_NPC, err);
+        var e: *JoshuaEntity = joshua_entity_of(must(t, v));
+        var id: JoshuaEntityId = *joshua_entity_id(e);
+        fl_fail_after(n);
+        # Each of them is tried until the refusal has come.
+        var a, one = joshua_simulation_copy(s, err);
+        var b, two = joshua_simulation_from_json(text, err);
+        var c, three = joshua_tick_event_custom("name", bayan_json_v_int_new(1), err);
+        var d = Ok;
+        var four = 0;
+        if (c == Ok) { d, four = joshua_simulation_emit(s, three, err); }
+        var f, five = joshua_simulation_spawn(s, e, err);
+        var count = joshua_world_count(s.world);
+        var g, six = joshua_simulation_despawn(s, &id, err);
+        var ticks = joshua_simulation_tick_count(s);
+        var h, seven = joshua_simulation_step(s, err);
+        whole = whole && joshua_simulation_tick_count(s) == ticks + (h == Ok);
+        fl_fail_after(-1);
+        failed = failed + (a == Err) + (b == Err) + (c == Err) + (d == Err) + (f == Err) + (g == Err) + (h == Err);
+        if (a == Ok) { joshua_simulation_free(one); }
+        if (b == Ok) { joshua_simulation_free(two); }
+        if (c == Ok && d == Err) { joshua_tick_event_free(three); }
+        if (f == Err || (g == Ok && six != 0)) { joshua_entity_free(e); }
+        whole = whole && joshua_world_count(s.world) == count - (f == Ok && g == Ok);
+        if (h == Ok) { joshua_tick_result_free(seven); }
+        joshua_simulation_free(s);
+        if (fl_live_count() != live_) { return assert_eq(fl_live_count(), live_, "nothing is lost"); }
+    }
+    assert(failed > 120, "much of it was refused");
+    assert_eq(whole, 1, "what fails has changed nothing");
+    return assert_eq(fl_live_count(), live_, "and nothing is lost");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    test_config();
+    test_states();
+    test_time();
+    test_runs();
+    test_random();
+    test_metrics();
+    test_events();
+    test_event_json();
+    test_deep();
+    test_goes_on();
+    test_refused();
+    test_no_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

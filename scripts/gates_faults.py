@@ -15,8 +15,8 @@ NOTHING = "nothing"
 MAIN = "    test_ganita();\n"
 CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "the square root of 2 = 1.414213562373095048...");\n'
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
-ASKED = '    if (asked("rng.f64") == 1) {\n        put_f64(_joshua_draw_f64(word[0]));\n'      # where tests/answers.cyr answers one
-LOOP = "        if (foundation() == 0 && reach() == 0) { str_builder_putc(said, 45); }\n"
+ASKED = '    if (asked("rng.f64") == 1) {\n        var r = JoshuaRng { word[0] };\n        put_f64(joshua_rng_f64(&r));\n'      # where tests/answers.cyr answers one
+LOOP = "        if (foundation() == 0 && reach() == 0 && time() == 0) { str_builder_putc(said, 45); }\n"
 PLAN, LEDGER, REFS = "docs/development/joshua-port-plan.md", "docs/development/ledger.md", "scripts/oracle/refs.py"
 
 MARKED = '''# marked.tcyr — ports a test in a function that nothing calls.
@@ -112,17 +112,19 @@ FAULTS = [
     ("hygiene", "a suite that doesn't compile", [("tests/settings.tcyr", "# The harness.", "fn half(\n# The harness.")], "tests/settings.tcyr"),
     ("dist", "a bundle that is not current", [("dist/joshua.cyr", "0x9E3779B97F4A7C15", "0x9E3779B97F4A7C16")], "dist/ is not current"),
     ("dist", "a module that one of the two lists doesn't have", [("cyrius.cyml", '[lib]\nmodules = [\n    "src/text.cyr",', '[lib]\nmodules = [')], "have other modules"),
-    ("dist", "a bundle that does something else", [("tests/consumer.cyr", "!= 0xA15C02B7", "== 0xA15C02B7")], "goes wrong"),
+    ("dist", "a bundle that does something else", [("tests/consumer.cyr", "!= 0x4B44ABF9", "== 0x4B44ABF9")], "goes wrong"),
     ("dist", "a module that the bundle doesn't say it needs", [("dist/joshua.deps", "random\n", "")], "dist/ is not current"),
     ("dist", "a function for logging that is not there", [("tests/consumer.cyr", "joshua_log_init();", "joshua_log_begin();")], "does not build with dist/ -D JOSHUA_LOGGING"),
     ("truth", "an answer that is wrong", [("tests/answers.cyr", ASKED, ASKED.replace("word[0]", "word[0] ^ 1"))], "an answer past 1 ulp"),
-    ("truth", "a π whose last digits are wrong", [("src/rng.cyr", "0x400921FB54442D18", "0x400921FB54442D1A")], "an answer past 1 ulp"),
+    ("truth", "a product that is off by its last digits", [("src/rng.cyr", "f64_fma(to, u, -b);", "0.0;")], "an answer past 1 ulp"),
     ("truth", "a range that reaches its end", [("src/rng.cyr", "if (x >= high && low < high)", "if (x > high && low < high)")], "an answer past 1 ulp"),
     ("truth", "a radius that counts as its f64", [("src/reach.cyr", "return _joshua_within_exactly(p, q, radius);", "return 1;")], "an answer past 1 ulp"),
     ("truth", "a function that is ported and not answered for", [("tests/answers.cyr", 'asked("rng.f64")', 'asked("rng.f63")')], "or none"),
     ("truth", "a function of the port's own that is not answered for", [("tests/answers.cyr", 'asked("setting.written")', 'asked("setting.read")')], "or none"),
-    ("truth", "a program that answers too much", [("tests/answers.cyr", LOOP, LOOP + "        if (word[0] == 7) { str_builder_putc(said, 10); }\n")], "or none"),
+    ("truth", "a program that answers too much", [("tests/answers.cyr", LOOP, LOOP + "        if (word[0] == 0) { str_builder_putc(said, 10); }\n")], "or none"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0xBFE62E42FEFA39EF", "0xBFE62E42FEFA39EE")], "scaffold on elf"),
+    ("elf", "a tick whose length is rounded before it is counted", [("src/clock.cyr", "f64_from(ticks * c.whole) / c.parts", "f64_from(ticks) * (f64_from(c.whole) / c.parts)")], "simulation on elf"),
+    ("elf", "IDs that a saved simulation forgets to have given out", [("src/simulation.cyr", "    s.ids_issued = _joshua_json_need_whole(d, v, \"ids_issued\")?;", "    _joshua_json_need_whole(d, v, \"ids_issued\")?;")], "simulation on elf"),
     ("elf", "a suite that ends early", [("tests/silent.tcyr", None, SILENT)], "silent"),
     ("elf", "a warning in a suite", [("tests/scaffold.tcyr", "# The harness.", ONE + "# The harness."), ("tests/scaffold.tcyr", MAIN, MAIN + "    one();\n")], "warnings in scaffold on elf"),
     ("bounds", "a subscript past the end", [("tests/scaffold.tcyr", CHECK, CHECK + "    var few: i64[2];\n    var k = 2 + load8(\"\");\n    few[k] = 0;\n")], "scaffold on bounds"),
@@ -135,6 +137,8 @@ FAULTS = [
     ("fuzz", "a text that is a byte longer than its room", [("src/text.cyr", "    if (n < t.room - t.len) {", "    if (n <= t.room - t.len) {")], "fuzzing, tests/errors.fcyr"),
     ("fuzz", "an entity that is replaced and not given back", [("src/world.cyr", "        vec_set(w.slots, slot, e);\n        if (old != e) { joshua_entity_free(old); }\n    } else {", "        vec_set(w.slots, slot, e);\n    } else {")], "fuzzing, tests/world.fcyr"),
     ("fuzz", "a search that forgets who stands at the edge", [("src/reach.cyr", "return far < radius; }", "return far < radius; }\n    if (radius > 1.0) { return 0; }")], "fuzzing, tests/world.fcyr"),
+    ("fuzz", "a clock that has no time at tick 0", [("src/clock.cyr", "    c.parts = 1.0;", "    c.parts = 0.0;")], "fuzzing, tests/simulation.fcyr"),
+    ("fuzz", "an event that is lost in loading", [("src/event.cyr", "        vec_push_a(fl_allocator(), list, e);\n    }\n    d.list = 0;", "        if (i > 0) { vec_push_a(fl_allocator(), list, e); } else { joshua_tick_event_free(e); }\n    }\n    d.list = 0;")], "fuzzing, tests/simulation.fcyr"),
     ("fuzz", "a write past the end, in a folder", [("tests/logging/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a read past the end", [("tests/reach.fcyr", None, FUZZER % ("fmt_int(load64(p + 16));\n    println(\"\");\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a harness that does not look at its last block", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);", "0"))], "ends without assert_summary()"),

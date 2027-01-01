@@ -1,33 +1,33 @@
 # json.tcyr — what joshua asks of a JSON document: that each field is there, once, and of its kind. Reading and writing
 # JSON is bayan's, and so are the tests for it.
 
-# Whether a text is read as a generator with this state and this inc.
-fn good(text: cstring, state, inc, what: cstring): i64 {
+# Whether a text is read as a generator with this state.
+fn good(text: cstring, state, what: cstring): i64 {
     var err: JoshuaError;
-    var r = JoshuaRng { 0, 0 };
+    var r = JoshuaRng { 0 };
     var t, v = joshua_rng_from_json(&r, str_from(text), &err);
     if (t == Err) { println(joshua_error_text(&err)); }
-    return assert(t == Ok && r.state == state && r.inc == inc, what);
+    return assert(t == Ok && r.state == state, what);
 }
 
 # Whether a text is refused with these words, also when nobody wants to read them, and the generator stays.
 fn bad(text: cstring, why: cstring): i64 {
     var err: JoshuaError;
-    var r = JoshuaRng { 8, 9 };
+    var r = JoshuaRng { 8 };
     var t, v = joshua_rng_from_json(&r, str_from(text), &err);
     assert(t == Err && v == JOSHUA_ERR_INVALID_PARAMETER, "it is refused");
     assert_streq(joshua_error_text(&err) + strlen("invalid parameter: "), why, why);
     t, v = joshua_rng_from_json(&r, str_from(text), 0);
-    return assert(t == Err && r.state == 8 && r.inc == 9, "without a record, too, and nothing has changed");
+    return assert(t == Err && r.state == 8, "without a record, too, and nothing has changed");
 }
 
 # What is right, however it is written.
 fn test_good() {
     test_group("what is read");
-    good("{\"state\":1,\"inc\":3}", 1, 3, "as joshua writes it");
-    good(" {\n\"inc\" : 3 , \"state\" : 0 } ", 0, 3, "in another order, with blanks");
-    good("{\"state\":18446744073709551615,\"inc\":9223372036854775807}", -1, 0x7FFFFFFFFFFFFFFF, "up to 2^64 - 1");
-    good("{\"state\":1,\"new\":{\"state\":[1e999]},\"new\":null,\"inc\":3}", 1, 3,
+    good("{\"state\":1}", 1, "as joshua writes it");
+    good(" {\n\"more\" : 3 , \"state\" : 0 } ", 0, "behind others, with blanks");
+    good("{\"state\":18446744073709551615}", -1, "up to 2^64 - 1");
+    good("{\"state\":1,\"new\":{\"state\":[1e999]},\"new\":null}", 1,
       "names that it doesn't have are passed over, whatever they say");
     return 0;
 }
@@ -36,15 +36,14 @@ fn test_good() {
 fn test_bad() {
     test_group("what is refused");
     bad("{}", "`state` is missing");
-    bad("{\"state\":1}", "`inc` is missing");
-    bad("{\"state\":1,\"inc\":3,\"state\":1}", "`state` is there twice");
+    bad("{\"state\":1,\"more\":3,\"state\":1}", "`state` is there twice");
     var whole = "`state` has to be a whole number from 0 to 18446744073709551615";
-    bad("{\"state\":\"1\",\"inc\":3}", whole);
-    bad("{\"state\":null,\"inc\":3}", whole);
-    bad("{\"state\":-1,\"inc\":3}", whole);
-    bad("{\"state\":1.0,\"inc\":3}", whole);
-    bad("{\"state\":18446744073709551616,\"inc\":3}", whole);
-    bad("{\"state\":1e999,\"inc\":3}", whole);
+    bad("{\"state\":\"1\"}", whole);
+    bad("{\"state\":null}", whole);
+    bad("{\"state\":-1}", whole);
+    bad("{\"state\":1.0}", whole);
+    bad("{\"state\":18446744073709551616}", whole);
+    bad("{\"state\":1e999}", whole);
     bad("[1,3]", "this has to be an object");
     bad("7", "this has to be an object");
     return 0;
@@ -53,7 +52,7 @@ fn test_bad() {
 # What is no JSON. The words are bayan's, and the place is where bayan has stopped.
 fn test_no_json() {
     test_group("what is no JSON");
-    bad("{\"state\":1,\"inc\":3} x", "line 1, column 21: trailing content after JSON value");
+    bad("{\"state\":1} x", "line 1, column 13: trailing content after JSON value");
     bad("{\"state\":1,\n \"ä…\" 3}", "line 2, column 7: expected ':' after key");
     var deep = str_builder_new();
     for (var i = 0; i < 128; i += 1) { str_builder_add_cstr(deep, "["); }
@@ -67,7 +66,7 @@ fn test_no_json() {
 # Without memory for the text, nothing is written.
 fn test_no_memory() {
     test_group("without memory");
-    var r = JoshuaRng { 1, 3 };
+    var r = JoshuaRng { 1 };
     var err: JoshuaError;
     var al = test_allocator();
     test_allocator_fail_after(al, 0);

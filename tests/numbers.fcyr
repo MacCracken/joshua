@@ -53,8 +53,8 @@ fn main() {
         var b = any(a);
         var low: f64 = a;
         var high: f64 = b;
-        var what = range(low, high, joshua_rng_u32(r));
-        if (what == 0) { what = range(high, low, 0xFFFFFFFF); }
+        var what = range(low, high, word());
+        if (what == 0) { what = range(high, low, -1); }
         if (what == 0 && (i & 3) == 0) { what = setting(high); }
         if (what != 0) {
             wrong = wrong + 1;
@@ -72,7 +72,7 @@ fn main() {
     for (var i = 0; i < CASES; i += 1) {
         var x: f64 = joshua_rng_normal(r);
         var y: f64 = f32_to(joshua_rng_f32(r));
-        wrong = wrong + !(x > -6.77 && x < 6.77 && y >= 0.0 && y < 1.0);
+        wrong = wrong + !(x > -12.01 && x < 12.01 && y >= 0.0 && y < 1.0);
     }
     assert_eq(wrong, 0, "normal numbers, and those in an f32");
     return assert_summary();

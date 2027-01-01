@@ -1,0 +1,59 @@
+# clock.cyr — the time of a simulation: how many seconds so many ticks are, each to the nearest f64.
+#
+# A tick is scale / rate seconds long, and the scale is a setting, so 0.1 is a tenth (ADR 0003). The time is the number
+# of ticks times that, worked out from the start each time. So it never drifts, and the length of a tick is not rounded
+# before it is multiplied (C8).
+
+# A rate in ticks for each second, and a scale of time. After n ticks the time is n · whole / parts, and both products
+# are whole numbers that an f64 holds as long as n is at most `most`. For a scale that is no such fraction `most` is 0,
+# and time 0 is 0 / 1.
+struct JoshuaClock { rate; scale: f64; whole; most; parts: f64; }
+
+# Sets a clock for a rate and a scale above 0.
+fn _joshua_clock_init(c: *JoshuaClock, rate, scale: f64): i64 {
+    var s: JoshuaSetting;
+    var limit = 1 << 53;
+    c.rate = rate;
+    c.scale = scale;
+    c.whole = 0;
+    c.most = 0;
+    c.parts = 1.0;
+    if (_joshua_setting_of(&s, scale) == 0) { return 0; }
+    var whole = s.digits;
+    var parts = rate;
+    while (s.power > 0 && whole < limit) {
+        whole = whole * 10;
+        s.power = s.power - 1;
+    }
+    while (s.power < 0 && parts < limit) {
+        parts = parts * 10;
+        s.power = s.power + 1;
+    }
+    if (s.power != 0 || whole >= limit || parts >= limit) { return 0; }
+    c.whole = whole;
+    c.most = limit / whole;
+    c.parts = f64_from(parts);
+    return 0;
+}
+
+# The time after so many ticks: 1, or 0 without memory. Scales such as 1, 0.25 or 1.5 take one division. Those with
+# many digits, such as a third, are for abaco, which takes some microseconds.
+#must_use
+fn _joshua_clock_time(c: *JoshuaClock, ticks, out: *f64): i64 {
+    if (ticks <= c.most) {
+        out[0] = f64_from(ticks * c.whole) / c.parts;
+        return 1;
+    }
+    if (_joshua_judge_there() == 0) { return 0; }
+    var digits: u8[32];
+    var b: u8[96];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 96);
+    _joshua_text_int(&t, ticks);
+    _joshua_text_cstr(&t, "*(");
+    _joshua_text_bytes(&t, &digits, fmt_float_serde_buf(c.scale, &digits));
+    _joshua_text_cstr(&t, ")/");
+    _joshua_text_int(&t, c.rate);
+    out[0] = Evaluator_eval_exact(_joshua_judge, &b);
+    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
+}

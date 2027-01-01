@@ -166,12 +166,7 @@ fn _joshua_uuid_text(high, low, out): cstring {
 # See joshua_entity_id_to_json.
 #must_use
 fn _joshua_uuid_to_json(id, al, err: *JoshuaError): Result {
-    var d: JoshuaJson;
-    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
-    var t, text = _joshua_json_build(&d, _joshua_uuid_value(&d, id), al);
-    _joshua_json_end(&d);
-    if (t == Err) { return Err(text); }
-    return Ok(text);
+    return _joshua_json_write(&_joshua_uuid_value, id, al, err);
 }
 
 # See joshua_entity_id_from_json.

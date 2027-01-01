@@ -33,7 +33,7 @@ What "by another way" means:
 
 | Function | First method | Second method |
 |---|---|---|
-| Random numbers | step after step, as PCG documents it | all steps in one jump |
+| Random numbers | step after step, with the shifts as Marsaglia printed them | all steps in one jump, by a 64 × 64 matrix of bits |
 | Normal numbers | Box and Muller's formula | the logarithm to the base 2, and a sine in the place of the cosine |
 | IDs of a seed | masks for the version and the variant | Python's `uuid` sets them |
 | Walking | how long the way is that somebody has covered | tick after tick |

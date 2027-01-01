@@ -1,8 +1,10 @@
-# consumer.cyr — a program that takes joshua as a game does: hisab, abaco, the bundle, and what dist/joshua.deps lists.
+# consumer.cyr — a program that takes joshua as a game does: hisab, abaco, tyche, the bundle, and what dist/joshua.deps
+# lists.
 # scripts/gates.sh builds it in a project of its own, on each target, with logging and without, and runs it.
 
 include "lib/hisab.cyr"
 include "lib/abaco.cyr"
+include "lib/tyche.cyr"
 include "lib/joshua.cyr"
 
 # Ends with 0 when what it asked of joshua came back right.
@@ -17,9 +19,9 @@ fn main(): i64 {
     if (t != Err || code != JOSHUA_ERR_INVALID_PARAMETER) { return 1; }
     var r: JoshuaRng;
     joshua_rng_init(&r, 42, 54);
-    if (joshua_rng_u32(&r) != 0xA15C02B7) { return 2; }
+    if (joshua_rng_u32(&r) != 0x4B44ABF9) { return 2; }
     var x: f64 = joshua_rng_normal(&r);
-    if (x < -7.0 || x > 7.0) { return 3; }
+    if (x < -12.01 || x > 12.01) { return 3; }
     var s: JoshuaSetting;
     if (_joshua_setting_of(&s, 0.1) == 0 || s.digits != 1 || s.power != -1) { return 4; }
     var id: JoshuaEntityId;
@@ -29,7 +31,7 @@ fn main(): i64 {
     t, v = joshua_rng_to_json(&r, default_alloc(), &err);
     var back: JoshuaRng;
     if (t == Ok) { t, v = joshua_rng_from_json(&back, v, &err); }
-    if (t == Err || back.state != r.state || back.inc != r.inc) { return 8; }
+    if (t == Err || back.state != r.state) { return 8; }
     # Somebody at a distance of 5.6, by the decimals, and a world that is saved and loaded.
     t, v = joshua_world_new(&err);
     var w: *JoshuaWorld = joshua_world_of(v);
@@ -45,6 +47,26 @@ fn main(): i64 {
     if (t == Ok) { t, v = joshua_world_from_json(w, v, &err); }
     if (t == Err || joshua_world_count(w) != 1) { return 11; }
     joshua_world_free(w);
+    # Ten ticks at a third of the speed, saved in the middle.
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.max_ticks = 10;
+    c.time_scale = 0.3333333333333333;
+    t, v = joshua_simulation_new(&c, &err);
+    var sim: *JoshuaSimulation = joshua_simulation_of(v);
+    if (t == Ok) { t, v = joshua_simulation_start(sim, &err); }
+    if (t == Ok) { t, v = joshua_simulation_run_ticks(sim, 5, &err); }
+    if (t == Err) { return 12; }
+    joshua_tick_results_free(v);
+    t, v = joshua_simulation_to_json(sim, default_alloc(), &err);
+    joshua_simulation_free(sim);
+    if (t == Ok) { t, v = joshua_simulation_from_json(v, &err); }
+    if (t == Err) { return 13; }
+    sim = joshua_simulation_of(v);
+    t, v = joshua_simulation_run_to_completion(sim, &err);
+    if (t == Err || vec_len(v) != 5) { return 14; }
+    joshua_tick_results_free(v);
+    joshua_simulation_free(sim);
     # Nothing of this takes memory.
     var used = alloc_used();
     for (var i = 0; i < 1000; i += 1) {

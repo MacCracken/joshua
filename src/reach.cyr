@@ -4,9 +4,16 @@
 # so 5.6 is 56 tenths (ADR 0003), which no f64 is. That matters only for who stands at the very edge, and there abaco
 # decides, which takes the decimal as it is written.
 
-# abaco's evaluator, made when somebody first stands at an edge. There is one for the program: worlds are asked by one
-# thread at a time.
+# abaco's evaluator, made when somebody first stands at an edge, or the clock needs it. There is one for the program:
+# worlds are asked by one thread at a time.
 var _joshua_judge = 0;
+
+# Whether there is one. 0 without memory.
+#must_use
+fn _joshua_judge_there(): i64 {
+    if (_joshua_judge == 0) { _joshua_judge = Evaluator_new(); }
+    return _joshua_judge != 0;
+}
 
 # A radius, ready for many questions: whoever's square distance, as f64s work it out, is below `inside` is within it,
 # and above `outside` is not. Between the two it takes a closer look.
@@ -77,10 +84,7 @@ fn _joshua_is_short(x: f64): i64 {
 # The same question for abaco, in which a variable is the f64 that it holds, and a number the decimal that is written.
 #must_use
 fn _joshua_within_exactly(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
-    if (_joshua_judge == 0) {
-        _joshua_judge = Evaluator_new();
-        if (_joshua_judge == 0) { return -1; }
-    }
+    if (_joshua_judge_there() == 0) { return -1; }
     Evaluator_set_variable(_joshua_judge, "x", p.x);
     Evaluator_set_variable(_joshua_judge, "y", p.y);
     Evaluator_set_variable(_joshua_judge, "z", p.z);

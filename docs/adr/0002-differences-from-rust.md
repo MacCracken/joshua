@@ -35,7 +35,7 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 18 | NPCs see entities of the kind `Trigger` | They don't | They are documented as invisible | C16 |
 | 19 | `step_physics` works in a simulation that is paused or over | It returns an error | As `step` and `tick_npcs` do | C17 |
 | 20 | Who can't get somewhere tries again after 1 to 60 ticks | After 60 | So it is documented | C18 |
-| 21 | A random range can give its upper end, a normal number can be 37, and a huge range gives infinity | Never the end, 6.76 at the most, and a number | So it is documented, or the exact value | C3, C4, C6 |
+| 21 | A random range can give its upper end, and a huge one gives infinity | Never the end, and a number | So it is documented, or the exact value | C3, C6 |
 | 22 | `JOSHUA_LOG` takes a filter for each module, as `tracing` has them: `joshua::world=debug` | One level: `debug`, or `joshua=debug`. Anything else gives `warn`, and a warning | sakshi has one level for the whole process. raasta and bhava read their variables in the same way | phase 1.1 |
 | 23 | `logging::try_init` does nothing if the program has a subscriber already | `joshua_log_init` sets sakshi's level the first time it is called. A program that sets the level itself doesn't call it | sakshi can't tell whether somebody has set it up | phase 1.1 |
 | 24 | `EntityId::new` and `NpcId::new` end the program when the system has no random numbers | They return an error | No function of the library ends the program | phase 1.1 |
@@ -47,6 +47,13 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 30 | Several threads can ask a `World` at once | One thread at a time, for all worlds together | hisab has one memory for its answers, and joshua one evaluator of abaco's | phase 2.1 |
 | 31 | `query_radius` gives a `Vec` | A vec in memory that the caller names | A game can give back the answers of a tick all at once | phase 2.1 |
 | 32 | A property can be nested as deep as memory allows, also where nobody can load it again | More than 121 levels are an error when it is set or loaded | C23: what is saved or sent can be loaded | phase 2.1 |
+| 33 | `SimRng` is PCG32: a seed and a stream give certain draws, and it is saved as `state` and `inc` | `JoshuaRng` is a stream of tyche's: other draws for the same seed, 53 bits in a number from 0 to 1 and 52 in a range, and `state` alone. A file with an `inc` is refused | Random numbers come from tyche | D15 |
+| 34 | `sim_time` is the number of ticks times a rounded `dt()` | The nearest f64 to the exact time, with the scale as the decimal that is written | 3 ticks at 20 Hz are 0.15 | C8 |
+| 35 | `run_ticks(0)` and `run_to_completion` without a tick to run give an empty list in every state | An error, when the simulation was not started or is paused | So it is documented | C25 |
+| 36 | A saved simulation that runs on after its last tick is loaded | It is refused | It would have a tick more than it may | C24 |
+| 37 | `SimulationConfig::with_…` | The fields of `JoshuaSimulationConfig` are set. `max_ticks` is JOSHUA_NO_LIMIT, −1, for none | Cyrius has no chains of calls that give back a copy, and no `Option` in a field | phase 3.1 |
+| 38 | A `TickResult`, an event and a simulation give their memory back by themselves. Spawning, emitting and despawning can't fail | `joshua_tick_result_free`, `joshua_tick_results_free`, `joshua_simulation_free` and so on. Whatever needs memory can fail, and has changed nothing then | Cyrius has no destructors, and no function of the library ends the program | phase 3.1 |
+| 39 | Files of 0.1.0, without `rng`, `ids_issued` and `pending_events`, are loaded | Every field has to be there | Nobody has such files (D12), and a field that is missing is a mistake | phase 3.1 |
 
 ## Consequences
 

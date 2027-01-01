@@ -1,0 +1,223 @@
+# simulation.fcyr — plays simulations by chance: calls in any order and in any state, against the few rules that say
+# what has to come of them. Each is saved now and then, and the loaded one goes on beside it, to the same bytes. Saved
+# texts with a few bytes changed are loaded, which either works or is an error.
+
+const GAMES = 250;
+const CALLS = 120;
+
+var r = 0;
+var al = 0;                                                # for texts
+var most = 0;                                              # the rules' own count: the limit, the ticks, the state, and
+var ticks = 0;                                             # how many events are still to be told
+var state = 0;
+var waiting = 0;
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# A simulation as JSON, in the memory for texts, or the reason why that fails.
+fn json(s: *JoshuaSimulation): Str {
+    var err: JoshuaError;
+    var t, v = joshua_simulation_to_json(s, al, &err);
+    if (t == Ok) { return v; }
+    println(joshua_error_text(&err));
+    return str_from("no text");
+}
+
+# An event comes in, of any kind. 1 when that is right.
+fn tell(s: *JoshuaSimulation): i64 {
+    var t = 0;
+    var v = 0;
+    var npc: JoshuaNpcId;
+    joshua_npc_id_from_seed(&npc, 1, below(9));
+    match below(3) {
+        0 => { t, v = joshua_tick_event_custom("k", bayan_json_v_int_new_a(al, below(99)), 0); }
+        1 => {
+            t, v = joshua_npc_action_speak("hello", 0);
+            if (t == Ok) { t, v = joshua_tick_event_npc_action(&npc, v, 0); }
+        }
+        _ => {
+            var w: JoshuaPhysicsEvent;
+            memset(&w, 0, sizeof(JoshuaPhysicsEvent));
+            w.kind = below(2);
+            if (w.kind == JOSHUA_COLLISION_STARTED) { w.point.x = f64_from(below(9)) / 7.0; }
+            t, v = joshua_tick_event_physics(&w, 0);
+        }
+    }
+    if (t == Err) { return 0; }
+    t, v = joshua_simulation_emit(s, v, 0);
+    waiting = waiting + 1;
+    return t == Ok;
+}
+
+# Somebody comes, or the one who is there longest goes.
+fn move(s: *JoshuaSimulation): i64 {
+    var w: *JoshuaWorld = joshua_simulation_world(s);
+    var id: JoshuaEntityId;
+    var before = joshua_world_count(w);
+    if (below(2) == 0) {
+        joshua_simulation_next_entity_id(s, &id);
+        var t, v = _joshua_entity_with(&id, "e", below(5), 0, 0);
+        if (t == Ok) { t, v = joshua_simulation_spawn(s, v, 0); }
+        waiting = waiting + 1;
+        return t == Ok && joshua_world_count(w) == before + 1;
+    }
+    var at = 0;
+    var e: *JoshuaEntity = joshua_world_next(w, &at);
+    if (e != 0) { id = *joshua_entity_id(e); } else { joshua_entity_id_from_seed(&id, 5, 5); }
+    var t, gone = joshua_simulation_despawn(s, &id, 0);
+    waiting = waiting + (e != 0);
+    joshua_entity_free(gone);
+    return t == Ok && gone == e && joshua_world_count(w) == before - (e != 0);
+}
+
+# One tick, and what it has to bring.
+fn tick(s: *JoshuaSimulation): i64 {
+    var t, v = joshua_simulation_step(s, 0);
+    if (state != JOSHUA_SIMULATION_RUNNING) { return t == Err && v == JOSHUA_ERR_SIMULATION; }
+    if (t == Err) { return 0; }
+    var x: *JoshuaTickResult = joshua_tick_result_of(v);
+    ticks = ticks + 1;
+    if (ticks == most) { state = JOSHUA_SIMULATION_COMPLETE; }
+    var right = x.tick == ticks && joshua_tick_result_event_count(x) == waiting;
+    joshua_tick_result_free(x);
+    waiting = 0;
+    return right;
+}
+
+# A call that leads from one state to another, when it may.
+fn lead(s: *JoshuaSimulation): i64 {
+    var t = 0;
+    var v = 0;
+    var may = 0;
+    var to = state;
+    match below(4) {
+        0 => {
+            may = state == JOSHUA_SIMULATION_IDLE;
+            to = JOSHUA_SIMULATION_RUNNING;
+            if (most != JOSHUA_NO_LIMIT && ticks >= most) { to = JOSHUA_SIMULATION_COMPLETE; }
+            t, v = joshua_simulation_start(s, 0);
+        }
+        1 => {
+            may = state == JOSHUA_SIMULATION_RUNNING;
+            to = JOSHUA_SIMULATION_PAUSED;
+            t, v = joshua_simulation_pause(s, 0);
+        }
+        2 => {
+            may = state == JOSHUA_SIMULATION_PAUSED;
+            to = JOSHUA_SIMULATION_RUNNING;
+            t, v = joshua_simulation_resume(s, 0);
+        }
+        _ => {
+            if (below(9) != 0) { return 1; }               # seldom, or none would get far
+            may = state == JOSHUA_SIMULATION_RUNNING || state == JOSHUA_SIMULATION_PAUSED;
+            to = JOSHUA_SIMULATION_COMPLETE;
+            t, v = joshua_simulation_stop(s, 0);
+        }
+    }
+    if (may == 1) { state = to; }
+    return (t == Ok) == may;
+}
+
+# The simulation is saved and loaded, and goes on beside itself for some ticks. Then a text that is nearly right.
+fn saved(s: *JoshuaSimulation): i64 {
+    var text: Str = json(s);
+    var t, v = joshua_simulation_from_json(text, 0);
+    if (t == Err) { return 0; }
+    var a: *JoshuaSimulation = joshua_simulation_of(v);
+    t, v = joshua_simulation_copy(s, 0);
+    if (t == Err) { return 0; }
+    var b: *JoshuaSimulation = joshua_simulation_of(v);
+    var right = str_eq(json(a), text);
+    if (state == JOSHUA_SIMULATION_RUNNING) {
+        for (var i = 0; i < 3; i += 1) {
+            a.world.indexed = 0;
+            joshua_simulation_rand_u32(a);
+            joshua_simulation_rand_u32(b);
+            t, v = joshua_simulation_run_ticks(a, 1, 0);
+            joshua_tick_results_free(v);
+            t, v = joshua_simulation_run_ticks(b, 1, 0);
+            joshua_tick_results_free(v);
+        }
+        right = right && str_eq(json(a), json(b)) == 1;
+    }
+    joshua_simulation_free(a);
+    joshua_simulation_free(b);
+    var n = str_len(text);
+    for (var k = 0; k < 4; k += 1) {
+        var p = alloc_via(al, n);                          # in a block of its own, so that a byte too far is seen
+        memcpy(p, str_data(text), n);
+        for (var i = 1 + below(2); i > 0; i = i - 1) { store8(p + below(n), below(256)); }
+        t, v = joshua_simulation_from_json(str_new_a(al, p, n), 0);
+        if (t == Err) { continue; }
+        # What is taken is saved as a text that is taken again, and is the same then.
+        a = joshua_simulation_of(v);
+        var once: Str = json(a);
+        joshua_simulation_free(a);
+        t, v = joshua_simulation_from_json(once, 0);
+        if (t == Err) { return 0; }
+        a = joshua_simulation_of(v);
+        right = right && str_eq(json(a), once) == 1;
+        joshua_simulation_free(a);
+    }
+    return right;
+}
+
+# One simulation from its beginning to its end. Returns how often something went wrong.
+fn game(): i64 {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.seed = joshua_rng_u32(r);
+    c.tick_rate_hz = 1 + below(240);
+    if (below(3) == 0) { c.time_scale = joshua_rng_range(r, 0.01, 4.0); }
+    most = below(60);
+    if (below(3) == 0) { most = JOSHUA_NO_LIMIT; }
+    c.max_ticks = most;
+    ticks = 0;
+    waiting = 0;
+    state = JOSHUA_SIMULATION_IDLE;
+    var t, v = joshua_simulation_new(&c, 0);
+    if (t == Err) { return 1; }
+    var s: *JoshuaSimulation = joshua_simulation_of(v);
+    var wrong = 0;
+    for (var i = 0; i < CALLS && wrong == 0; i += 1) {
+        reset_via(al);
+        var what = below(100);
+        var right = 1;
+        if (what < 40) { right = tick(s); } elif (what < 55) { right = tell(s); } elif (what < 70) { right = move(s); }
+        elif (what < 96) { right = lead(s); } elif (what < 98) { right = saved(s); } else {
+            joshua_simulation_reset(s);
+            ticks = 0;
+            waiting = 0;
+            state = JOSHUA_SIMULATION_IDLE;
+        }
+        right = right && joshua_simulation_state(s) == state && joshua_simulation_tick_count(s) == ticks;
+        if (right == 0) {
+            wrong = 1;
+            fmt_int(what);
+            println(" goes wrong");
+        }
+    }
+    joshua_simulation_free(s);
+    return wrong;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    r = alloc(sizeof(JoshuaRng));
+    al = arena_allocator_growable(65536);
+    joshua_rng_init(r, 1983, 5);
+    var live = fl_live_count();
+    var wrong = 0;
+    for (var i = 0; i < GAMES && wrong < 5; i += 1) { wrong = wrong + game(); }
+    assert_eq(wrong, 0, "each call does what its state allows, and what is saved goes on alike");
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

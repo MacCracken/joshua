@@ -9,7 +9,7 @@
 | 1.1, done | 11 of 11 | 20 of 20 |  |
 | 1.2, done | 4 of 4 | 3 of 3 |  |
 | 2.1, done | 31 of 31 | 34 of 34 | 8 of 8 |
-| 3.1 | 0 of 37 | 0 of 54 | 0 of 2 |
+| 3.1, done | 37 of 37 | 54 of 54 | 2 of 2 |
 | 3.2 | 0 of 20 | 0 of 38 | 0 of 1 |
 | 4.1 | 0 of 30 | 0 of 42 | 0 of 2 |
 | 4.2 | 0 of 22 | 0 of 24 | 0 of 1 |
@@ -26,7 +26,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 46 of 347 | 57 of 542 | 8 of 18 |
+| **All** | 83 of 347 | 111 of 542 | 10 of 18 |
 
 ## Not carried
 
@@ -134,8 +134,8 @@
 | `src/npc.rs` | `npc_id_display` | 1.1 | `tests/ids.tcyr:8` |
 | `src/npc.rs` | `npc_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:123` |
 | `src/npc.rs` | `npc_config_serde_roundtrip` | 4.1 |  |
-| `src/npc.rs` | `npc_action_serde_roundtrip` | 3.1 |  |
-| `src/npc.rs` | `npc_action_move_to` | 3.1 |  |
+| `src/npc.rs` | `npc_action_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:442` |
+| `src/npc.rs` | `npc_action_move_to` | 3.1 | `tests/simulation.tcyr:442` |
 | `src/npc.rs` | `memory_push_and_evict` | 4.1 |  |
 | `src/npc.rs` | `memory_recent` | 4.1 |  |
 | `src/npc.rs` | `memory_serde_roundtrip` | 4.1 |  |
@@ -212,9 +212,9 @@
 | `src/replay.rs` | `empty_recording_is_finished` | 3.2 |  |
 | `src/replay.rs` | `broken_recordings_are_not_loaded` | 3.2 |  |
 | `src/replay.rs` | `frame_from_a_tick_result` | 3.2 |  |
-| `src/rng.rs` | `same_numbers_as_hisab` | 1.1 | `tests/rng.tcyr:40` |
-| `src/rng.rs` | `next_f32_stays_below_one` | 1.1 | `tests/rng.tcyr:83` |
-| `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 | `tests/rng.tcyr:59` |
+| `src/rng.rs` | `same_numbers_as_hisab` | 1.1 | `tests/rng.tcyr:25` |
+| `src/rng.rs` | `next_f32_stays_below_one` | 1.1 | `tests/rng.tcyr:96` |
+| `src/rng.rs` | `serde_roundtrip_keeps_the_position` | 1.2 | `tests/rng.tcyr:69` |
 | `src/scene.rs` | `scene_entity_serde_roundtrip` | 4.2 |  |
 | `src/scene.rs` | `entity_template_serde_roundtrip` | 4.2 |  |
 | `src/scene.rs` | `scene_definition_from_toml` | 4.2 |  |
@@ -255,34 +255,34 @@
 | `src/security.rs` | `rate_is_limited` | 8.4 |  |
 | `src/security.rs` | `answers_are_logged` | 8.4 |  |
 | `src/security.rs` | `doc 8` | 8.4 |  |
-| `src/simulation.rs` | `default_config` | 3.1 |  |
-| `src/simulation.rs` | `config_validate_ok` | 3.1 |  |
-| `src/simulation.rs` | `config_validate_zero_tick_rate` | 3.1 |  |
-| `src/simulation.rs` | `config_validate_bad_time_scale` | 3.1 |  |
-| `src/simulation.rs` | `config_dt` | 3.1 |  |
-| `src/simulation.rs` | `config_serde_roundtrip` | 3.1 |  |
-| `src/simulation.rs` | `state_serde_roundtrip` | 3.1 |  |
-| `src/simulation.rs` | `metrics_serde_roundtrip` | 3.1 |  |
-| `src/simulation.rs` | `simulation_lifecycle` | 3.1 |  |
-| `src/simulation.rs` | `simulation_invalid_transitions` | 3.1 |  |
-| `src/simulation.rs` | `simulation_step` | 3.1 |  |
-| `src/simulation.rs` | `simulation_step_requires_running` | 3.1 |  |
-| `src/simulation.rs` | `simulation_max_ticks_auto_stop` | 3.1 |  |
-| `src/simulation.rs` | `simulation_run_to_completion` | 3.1 |  |
-| `src/simulation.rs` | `simulation_run_to_completion_requires_max_ticks` | 3.1 |  |
-| `src/simulation.rs` | `simulation_reset` | 3.1 |  |
-| `src/simulation.rs` | `simulation_rng_deterministic` | 3.1 |  |
-| `src/simulation.rs` | `simulation_rng_reset_reseeds` | 3.1 |  |
-| `src/simulation.rs` | `simulation_rand_range` | 3.1 |  |
-| `src/simulation.rs` | `simulation_world_access` | 3.1 |  |
-| `src/simulation.rs` | `simulation_metrics` | 3.1 |  |
-| `src/simulation.rs` | `simulation_serde_roundtrip` | 3.1 |  |
-| `src/simulation.rs` | `tick_event_serde_roundtrip` | 3.1 |  |
-| `src/simulation.rs` | `tick_result_serde_roundtrip` | 3.1 |  |
-| `src/simulation.rs` | `events_are_delivered_once` | 3.1 |  |
-| `src/simulation.rs` | `reset_drops_pending_events` | 3.1 |  |
-| `src/simulation.rs` | `issued_ids_are_not_in_use` | 3.1 |  |
-| `src/simulation.rs` | `sim_time_does_not_drift` | 3.1 |  |
+| `src/simulation.rs` | `default_config` | 3.1 | `tests/simulation.tcyr:77` |
+| `src/simulation.rs` | `config_validate_ok` | 3.1 | `tests/simulation.tcyr:77` |
+| `src/simulation.rs` | `config_validate_zero_tick_rate` | 3.1 | `tests/simulation.tcyr:77` |
+| `src/simulation.rs` | `config_validate_bad_time_scale` | 3.1 | `tests/simulation.tcyr:78` |
+| `src/simulation.rs` | `config_dt` | 3.1 | `tests/simulation.tcyr:78` |
+| `src/simulation.rs` | `config_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:78` |
+| `src/simulation.rs` | `state_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:133` |
+| `src/simulation.rs` | `metrics_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:344` |
+| `src/simulation.rs` | `simulation_lifecycle` | 3.1 | `tests/simulation.tcyr:132` |
+| `src/simulation.rs` | `simulation_invalid_transitions` | 3.1 | `tests/simulation.tcyr:132` |
+| `src/simulation.rs` | `simulation_step` | 3.1 | `tests/simulation.tcyr:178` |
+| `src/simulation.rs` | `simulation_step_requires_running` | 3.1 | `tests/simulation.tcyr:132` |
+| `src/simulation.rs` | `simulation_max_ticks_auto_stop` | 3.1 | `tests/simulation.tcyr:230` |
+| `src/simulation.rs` | `simulation_run_to_completion` | 3.1 | `tests/simulation.tcyr:230` |
+| `src/simulation.rs` | `simulation_run_to_completion_requires_max_ticks` | 3.1 | `tests/simulation.tcyr:231` |
+| `src/simulation.rs` | `simulation_reset` | 3.1 | `tests/simulation.tcyr:231` |
+| `src/simulation.rs` | `simulation_rng_deterministic` | 3.1 | `tests/simulation.tcyr:295` |
+| `src/simulation.rs` | `simulation_rng_reset_reseeds` | 3.1 | `tests/simulation.tcyr:295` |
+| `src/simulation.rs` | `simulation_rand_range` | 3.1 | `tests/simulation.tcyr:295` |
+| `src/simulation.rs` | `simulation_world_access` | 3.1 | `tests/simulation.tcyr:344` |
+| `src/simulation.rs` | `simulation_metrics` | 3.1 | `tests/simulation.tcyr:344` |
+| `src/simulation.rs` | `simulation_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:604` |
+| `src/simulation.rs` | `tick_event_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:443` |
+| `src/simulation.rs` | `tick_result_serde_roundtrip` | 3.1 | `tests/simulation.tcyr:604` |
+| `src/simulation.rs` | `events_are_delivered_once` | 3.1 | `tests/simulation.tcyr:371` |
+| `src/simulation.rs` | `reset_drops_pending_events` | 3.1 | `tests/simulation.tcyr:371` |
+| `src/simulation.rs` | `issued_ids_are_not_in_use` | 3.1 | `tests/simulation.tcyr:296` |
+| `src/simulation.rs` | `sim_time_does_not_drift` | 3.1 | `tests/simulation.tcyr:178` |
 | `src/simulation.rs` | `simulation_reads_the_format_of_0_1_0` | 3.1 | not carried |
 | `src/simulation.rs` | `load_scene_takes_over_the_seed_only_before_the_start` | 4.2 |  |
 | `src/world.rs` | `entity_id_display` | 1.1 | `tests/ids.tcyr:7` |
@@ -330,9 +330,9 @@
 | `tests/determinism.rs` | `recording_of_a_run_plays_back` | 4.2 |  |
 | `tests/everything.rs` | `everything_works_together_and_is_reproducible` | 10.1 |  |
 | `tests/integration.rs` | `error_types_accessible` | 1.1 | `tests/errors.tcyr:12` |
-| `tests/integration.rs` | `simulation_config_defaults` | 3.1 |  |
+| `tests/integration.rs` | `simulation_config_defaults` | 3.1 | `tests/simulation.tcyr:79` |
 | `tests/integration.rs` | `npc_id_roundtrip` | 1.2 | `tests/ids.tcyr:124` |
-| `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 |  |
+| `tests/integration.rs` | `simulation_full_lifecycle` | 3.1 | `tests/simulation.tcyr:232` |
 | `tests/integration.rs` | `world_spawn_query_snapshot` | 2.1 | `tests/world.tcyr:165` |
 | `tests/integration.rs` | `replay_record_and_playback` | 3.2 |  |
 | `tests/integration.rs` | `scene_load_and_spawn` | 4.2 |  |
@@ -360,11 +360,11 @@
 | `tests/regressions.rs` | `indexed_query_is_exact_far_from_the_origin` | 2.1 | `tests/world.tcyr:167` |
 | `tests/regressions.rs` | `negative_radius_finds_nothing` | 2.1 | `tests/world.tcyr:166` |
 | `tests/regressions.rs` | `properties_are_saved_in_order` | 2.1 | `tests/world.tcyr:393` |
-| `tests/regressions.rs` | `loaded_simulation_continues_with_the_same_random_numbers` | 3.1 |  |
-| `tests/regressions.rs` | `invalid_config_is_rejected_when_loading` | 3.1 |  |
-| `tests/regressions.rs` | `zero_max_ticks_runs_no_tick` | 3.1 |  |
-| `tests/regressions.rs` | `running_an_idle_or_paused_simulation_is_an_error` | 3.1 |  |
-| `tests/regressions.rs` | `metrics_count_active_npcs` | 3.1 |  |
+| `tests/regressions.rs` | `loaded_simulation_continues_with_the_same_random_numbers` | 3.1 | `tests/simulation.tcyr:605` |
+| `tests/regressions.rs` | `invalid_config_is_rejected_when_loading` | 3.1 | `tests/simulation.tcyr:653` |
+| `tests/regressions.rs` | `zero_max_ticks_runs_no_tick` | 3.1 | `tests/simulation.tcyr:233` |
+| `tests/regressions.rs` | `running_an_idle_or_paused_simulation_is_an_error` | 3.1 | `tests/simulation.tcyr:233` |
+| `tests/regressions.rs` | `metrics_count_active_npcs` | 3.1 | `tests/simulation.tcyr:345` |
 | `tests/regressions.rs` | `recording_can_start_in_the_middle_of_a_run` | 3.2 |  |
 | `tests/regressions.rs` | `frames_out_of_order_are_an_error` | 3.2 |  |
 | `tests/regressions.rs` | `memory_without_capacity_stays_empty` | 4.1 |  |
@@ -617,9 +617,9 @@
 | `src/npc.rs` | `NpcConfig::with_personality` | 4.1 |  |  |
 | `src/npc.rs` | `NpcConfig::with_perception_radius` | 4.1 |  |  |
 | `src/npc.rs` | `NpcConfig::with_memory_capacity` | 4.1 |  |  |
-| `src/npc.rs` | `NpcAction` | 3.1 |  |  |
-| `src/npc.rs` | `NpcAction::json` | 3.1 |  |  |
-| `src/npc.rs` | `NpcAction::move_to` | 3.1 |  |  |
+| `src/npc.rs` | `NpcAction` | 3.1 |  | `src/action.cyr:7` |
+| `src/npc.rs` | `NpcAction::json` | 3.1 |  | `src/action.cyr:101` |
+| `src/npc.rs` | `NpcAction::move_to` | 3.1 |  | `src/action.cyr:30` |
 | `src/npc.rs` | `Perception` | 4.1 |  |  |
 | `src/npc.rs` | `Perception::json` | 4.1 |  |  |
 | `src/npc.rs` | `PerceivedEntity` | 4.1 |  |  |
@@ -698,8 +698,8 @@
 | `src/physics.rs` | `RigidBodyDesc::json` | 7.1 |  |  |
 | `src/physics.rs` | `RigidBodyDesc::for_entity` | 7.1 |  |  |
 | `src/physics.rs` | `RigidBodyDesc::new` | 7.1 |  |  |
-| `src/physics.rs` | `PhysicsEvent` | 3.1 |  |  |
-| `src/physics.rs` | `PhysicsEvent::json` | 3.1 |  |  |
+| `src/physics.rs` | `PhysicsEvent` | 3.1 |  | `src/event.cyr:10` |
+| `src/physics.rs` | `PhysicsEvent::json` | 3.1 |  | `src/event.cyr:229` |
 | `src/physics.rs` | `PhysicsConfig` | 7.1 |  |  |
 | `src/physics.rs` | `PhysicsConfig::json` | 7.1 |  |  |
 | `src/physics.rs` | `PhysicsConfig::default` | 7.1 |  |  |
@@ -759,14 +759,14 @@
 | `src/replay.rs` | `ReplayPlayer::seek` | 3.2 |  |  |
 | `src/replay.rs` | `ReplayPlayer::rewind` | 3.2 |  |  |
 | `src/replay.rs` | `ReplayPlayer::verify_seed` | 3.2 |  |  |
-| `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` | `src/rng.cyr:13` |
-| `src/rng.rs` | `SimRng::json` | 1.2 |  | `src/rng.cyr:61` |
-| `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` | `src/rng.cyr:18` |
-| `src/rng.rs` | `SimRng::next_u32` | 1.1 | `rng.draw` | `src/rng.cyr:26` |
-| `src/rng.rs` | `SimRng::next_f64` | 1.1 | `rng.f64` | `src/rng.cyr:36` |
-| `src/rng.rs` | `SimRng::next_f32` | 1.1 | `rng.f32` | `src/rng.cyr:40` |
-| `src/rng.rs` | `SimRng::next_f64_range` | 1.1 | `rng.range` | `src/rng.cyr:45` |
-| `src/rng.rs` | `SimRng::next_normal` | 1.1 | `rng.normal` | `src/rng.cyr:52` |
+| `src/rng.rs` | `SimRng` | 1.1 | `rng.draw` | `src/rng.cyr:12` |
+| `src/rng.rs` | `SimRng::json` | 1.2 |  | `src/rng.cyr:55` |
+| `src/rng.rs` | `SimRng::new` | 1.1 | `rng.draw` | `src/rng.cyr:19` |
+| `src/rng.rs` | `SimRng::next_u32` | 1.1 | `rng.draw` | `src/rng.cyr:23` |
+| `src/rng.rs` | `SimRng::next_f64` | 1.1 | `rng.f64` | `src/rng.cyr:27` |
+| `src/rng.rs` | `SimRng::next_f32` | 1.1 | `rng.f32` | `src/rng.cyr:34` |
+| `src/rng.rs` | `SimRng::next_f64_range` | 1.1 | `rng.range` | `src/rng.cyr:39` |
+| `src/rng.rs` | `SimRng::next_normal` | 1.1 | `rng.normal` | `src/rng.cyr:46` |
 | `src/scene.rs` | `SceneEntity` | 4.2 |  |  |
 | `src/scene.rs` | `SceneEntity::json` | 4.2 |  |  |
 | `src/scene.rs` | `SceneNpcConfig` | 4.2 |  |  |
@@ -844,59 +844,59 @@
 | `src/security.rs` | `NpcGuard::risk` | 8.4 | t-ron's own |  |
 | `src/security.rs` | `NpcGuard::log` | 8.4 |  |  |
 | `src/security.rs` | `NpcGuard::verify_log` | 8.4 |  |  |
-| `src/simulation.rs` | `SimulationConfig` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::json` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::default` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::new` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::with_tick_rate_hz` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::with_max_ticks` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::with_headless` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::with_seed` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::with_time_scale` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::validate` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationConfig::dt` | 3.1 | `sim.dt` |  |
-| `src/simulation.rs` | `SimulationState` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationState::json` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationMetrics` | 3.1 |  |  |
-| `src/simulation.rs` | `SimulationMetrics::json` | 3.1 |  |  |
-| `src/simulation.rs` | `TickEvent` | 3.1 |  |  |
-| `src/simulation.rs` | `TickEvent::json` | 3.1 |  |  |
-| `src/simulation.rs` | `TickResult` | 3.1 |  |  |
-| `src/simulation.rs` | `TickResult::json` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::json` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::new` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::with_defaults` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::config` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::state` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::tick_count` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::sim_time` | 3.1 | `sim.time` |  |
-| `src/simulation.rs` | `Simulation::seed` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::is_headless` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::world` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::world_mut` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::next_entity_id` | 3.1 | `ids.entity` |  |
-| `src/simulation.rs` | `Simulation::spawn` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::despawn` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::emit` | 3.1 |  |  |
+| `src/simulation.rs` | `SimulationConfig` | 3.1 |  | `src/simulation.cyr:31` |
+| `src/simulation.rs` | `SimulationConfig::json` | 3.1 |  | `src/simulation.cyr:553` |
+| `src/simulation.rs` | `SimulationConfig::default` | 3.1 |  | `src/simulation.cyr:37` |
+| `src/simulation.rs` | `SimulationConfig::new` | 3.1 |  | `src/simulation.cyr:37` |
+| `src/simulation.rs` | `SimulationConfig::with_tick_rate_hz` | 3.1 |  | `src/simulation.cyr:31` |
+| `src/simulation.rs` | `SimulationConfig::with_max_ticks` | 3.1 |  | `src/simulation.cyr:31` |
+| `src/simulation.rs` | `SimulationConfig::with_headless` | 3.1 |  | `src/simulation.cyr:32` |
+| `src/simulation.rs` | `SimulationConfig::with_seed` | 3.1 |  | `src/simulation.cyr:32` |
+| `src/simulation.rs` | `SimulationConfig::with_time_scale` | 3.1 |  | `src/simulation.cyr:33` |
+| `src/simulation.rs` | `SimulationConfig::validate` | 3.1 |  | `src/simulation.cyr:48` |
+| `src/simulation.rs` | `SimulationConfig::dt` | 3.1 | `sim.dt` | `src/simulation.cyr:61` |
+| `src/simulation.rs` | `SimulationState` | 3.1 |  | `src/simulation.cyr:74` |
+| `src/simulation.rs` | `SimulationState::json` | 3.1 |  | `src/simulation.cyr:574` |
+| `src/simulation.rs` | `SimulationMetrics` | 3.1 |  | `src/simulation.cyr:138` |
+| `src/simulation.rs` | `SimulationMetrics::json` | 3.1 |  | `src/simulation.cyr:593` |
+| `src/simulation.rs` | `TickEvent` | 3.1 |  | `src/event.cyr:25` |
+| `src/simulation.rs` | `TickEvent::json` | 3.1 |  | `src/event.cyr:250` |
+| `src/simulation.rs` | `TickResult` | 3.1 |  | `src/simulation.cyr:102` |
+| `src/simulation.rs` | `TickResult::json` | 3.1 |  | `src/simulation.cyr:614` |
+| `src/simulation.rs` | `Simulation` | 3.1 |  | `src/simulation.cyr:145` |
+| `src/simulation.rs` | `Simulation::json` | 3.1 |  | `src/simulation.cyr:634` |
+| `src/simulation.rs` | `Simulation::new` | 3.1 |  | `src/simulation.cyr:165` |
+| `src/simulation.rs` | `Simulation::with_defaults` | 3.1 |  | `src/simulation.cyr:165` |
+| `src/simulation.rs` | `Simulation::config` | 3.1 |  | `src/simulation.cyr:238` |
+| `src/simulation.rs` | `Simulation::state` | 3.1 |  | `src/simulation.cyr:253` |
+| `src/simulation.rs` | `Simulation::tick_count` | 3.1 |  | `src/simulation.cyr:258` |
+| `src/simulation.rs` | `Simulation::sim_time` | 3.1 | `sim.time` | `src/simulation.cyr:263` |
+| `src/simulation.rs` | `Simulation::seed` | 3.1 |  | `src/simulation.cyr:268` |
+| `src/simulation.rs` | `Simulation::is_headless` | 3.1 |  | `src/simulation.cyr:273` |
+| `src/simulation.rs` | `Simulation::world` | 3.1 |  | `src/simulation.cyr:279` |
+| `src/simulation.rs` | `Simulation::world_mut` | 3.1 |  | `src/simulation.cyr:279` |
+| `src/simulation.rs` | `Simulation::next_entity_id` | 3.1 | `ids.entity` | `src/simulation.cyr:334` |
+| `src/simulation.rs` | `Simulation::spawn` | 3.1 |  | `src/simulation.cyr:362` |
+| `src/simulation.rs` | `Simulation::despawn` | 3.1 |  | `src/simulation.cyr:381` |
+| `src/simulation.rs` | `Simulation::emit` | 3.1 |  | `src/simulation.cyr:352` |
 | `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  |  |
 | `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` |  |
 | `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` |  |
 | `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
-| `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` |  |
-| `src/simulation.rs` | `Simulation::rng` | 3.1 | the generator itself |  |
-| `src/simulation.rs` | `Simulation::rand_f64` | 3.1 | `rng.f64` |  |
-| `src/simulation.rs` | `Simulation::rand_range` | 3.1 | `rng.range` |  |
-| `src/simulation.rs` | `Simulation::rand_u32` | 3.1 | `rng.draw` |  |
-| `src/simulation.rs` | `Simulation::start` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::pause` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::resume` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::stop` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::reset` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::step` | 3.1 | `sim.time` |  |
-| `src/simulation.rs` | `Simulation::run_ticks` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::run_to_completion` | 3.1 |  |  |
-| `src/simulation.rs` | `Simulation::metrics` | 3.1 |  |  |
+| `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` | `src/simulation.cyr:311` |
+| `src/simulation.rs` | `Simulation::rng` | 3.1 | the generator itself | `src/simulation.cyr:302` |
+| `src/simulation.rs` | `Simulation::rand_f64` | 3.1 | `rng.f64` | `src/simulation.cyr:317` |
+| `src/simulation.rs` | `Simulation::rand_range` | 3.1 | `rng.range` | `src/simulation.cyr:321` |
+| `src/simulation.rs` | `Simulation::rand_u32` | 3.1 | `rng.draw` | `src/simulation.cyr:327` |
+| `src/simulation.rs` | `Simulation::start` | 3.1 |  | `src/simulation.cyr:397` |
+| `src/simulation.rs` | `Simulation::pause` | 3.1 |  | `src/simulation.cyr:415` |
+| `src/simulation.rs` | `Simulation::resume` | 3.1 |  | `src/simulation.cyr:424` |
+| `src/simulation.rs` | `Simulation::stop` | 3.1 |  | `src/simulation.cyr:433` |
+| `src/simulation.rs` | `Simulation::reset` | 3.1 |  | `src/simulation.cyr:451` |
+| `src/simulation.rs` | `Simulation::step` | 3.1 | `sim.time` | `src/simulation.cyr:479` |
+| `src/simulation.rs` | `Simulation::run_ticks` | 3.1 |  | `src/simulation.cyr:512` |
+| `src/simulation.rs` | `Simulation::run_to_completion` | 3.1 |  | `src/simulation.cyr:538` |
+| `src/simulation.rs` | `Simulation::metrics` | 3.1 |  | `src/simulation.cyr:284` |
 | `src/world.rs` | `EntityId` | 1.1 |  | `src/ids.cyr:15` |
 | `src/world.rs` | `EntityId::json` | 1.2 |  | `src/ids.cyr:73` |
 | `src/world.rs` | `EntityId::new` | 1.1 |  | `src/ids.cyr:23` |
@@ -913,7 +913,7 @@
 | `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` | `src/entity.cyr:201` |
 | `src/world.rs` | `Entity::has_tag` | 2.1 |  | `src/entity.cyr:256` |
 | `src/world.rs` | `WorldSnapshot` | 2.1 |  | `src/world.cyr:410` |
-| `src/world.rs` | `WorldSnapshot::json` | 2.1 |  | `src/world.cyr:575` |
+| `src/world.rs` | `WorldSnapshot::json` | 2.1 |  | `src/world.cyr:570` |
 | `src/world.rs` | `World` | 2.1 |  | `src/world.cyr:27` |
 | `src/world.rs` | `World::default` | 2.1 |  | `src/world.cyr:36` |
 | `src/world.rs` | `World::new` | 2.1 |  | `src/world.cyr:36` |
@@ -949,8 +949,8 @@
 | `benches/benchmarks.rs` | `world_query_radius_indexed_10000` | 2.1 | `tests/world.bcyr:30` |
 | `benches/benchmarks.rs` | `world_despawn_1000` | 2.1 | `tests/world.bcyr:89` |
 | `benches/benchmarks.rs` | `world_query_radius_indexed_1000` | 2.1 | `tests/world.bcyr:30` |
-| `benches/benchmarks.rs` | `simulation_step` | 3.1 |  |
-| `benches/benchmarks.rs` | `simulation_100_ticks` | 3.1 |  |
+| `benches/benchmarks.rs` | `simulation_step` | 3.1 | `tests/simulation.bcyr:18` |
+| `benches/benchmarks.rs` | `simulation_100_ticks` | 3.1 | `tests/simulation.bcyr:24` |
 | `benches/benchmarks.rs` | `npc_tick` | 4.1 |  |
 | `benches/benchmarks.rs` | `tick_100_npcs` | 4.1 |  |
 | `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 |  |

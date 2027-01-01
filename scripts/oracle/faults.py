@@ -8,14 +8,14 @@ COPIES = os.path.join(HERE, "..", "..", "build", "oracle-faults")
 
 # The reference that has to disagree, what is wrong, the file, and what is put in place of what.
 FAULTS = [
-    ("rng.draw", "a turn to the left instead of the right", "refs.py", "word >> turn | word << (-turn & 31)", "word << turn | word >> (-turn & 31)"),
-    ("rng.draw", "a seed that is added a step too late", "second.py", "((c + seed) * power", "((c + seed * 1) * power + seed"),
-    ("rng.f64", "a 1 that can be drawn", "refs.py", "[Q(draw, 1 << 32)]", "[Q(draw, (1 << 32) - 1)]"),
+    ("rng.draw", "another shift", "refs.py", "x ^= x >> 7", "x ^= x >> 9"),
+    ("rng.draw", "streams that are numbered from 1", "second.py", "-stream % 2 ** 64", "-1 - stream % 2 ** 64"),
+    ("rng.f64", "a 1 that can be drawn", "refs.py", "[Q(step(state) >> 11, 1 << 53)]", "[Q(step(state) >> 11, (1 << 53) - 1)]"),
     ("sim.dt", "seconds for a minute", "refs.py", "[scale / rate]", "[scale / rate * 60]"),
     ("engine.rotation", "pitch and yaw the other way round", "refs.py", '"4f")\ndef _(pitch, yaw, roll):', '"4f")\ndef _(yaw, pitch, roll):'),
-    ("rng.f32", "a draw that is rounded to 24 digits and not cut", "refs.py", "Q(draw >> 8, 1 << 24)", "Q(draw + 128 >> 8, 1 << 24)"),
-    ("rng.range", "a draw that can reach the upper end", "refs.py", "(high - low) * Q(draw, 1 << 32), int", "(high - low) * Q(draw, (1 << 32) - 1), int"),
-    ("rng.normal", "a logarithm without its 2", "refs.py", "sqrt(-2 * ln(", "sqrt(-1 * ln("),
+    ("rng.f32", "a draw that is rounded to 24 digits and not cut", "refs.py", "Q(draw >> 40, 1 << 24)", "Q(draw + (1 << 39) >> 40, 1 << 24)"),
+    ("rng.range", "a draw that can reach the upper end", "refs.py", "(high - low) * Q(draw >> 12, 1 << 52), int", "(high - low) * Q(draw >> 12, (1 << 52) - 1), int"),
+    ("rng.normal", "a logarithm without its 2", "refs.py", "near(-2 * near(ln(s)) / s)", "near(-1 * near(ln(s)) / s)"),
     ("ids.entity", "a UUID of version 5", "refs.py", "| 0x4000, low", "| 0x5000, low"),
     ("ids.npc", "an ID that is also one of an entity", "refs.py", "seeded(seed ^ M64, index)", "seeded(seed, index)"),
     ("sim.time", "a tick too few", "second.py", "mul(ticks % rate, scale)", "mul((ticks - 1) % rate, scale)"),
@@ -41,7 +41,7 @@ FAULTS = [
     ("body.steps", "a step that is its f64 and not what is written", "refs.py", '"w": written', '"w": F64.value'),
     ("world.within", "a radius that is its f64 and not what is written", "refs.py", '"w": written', '"w": F64.value'),
     ("feelings.grow", "a feeling that grows by the tick", "refs.py", "return [strength * 60 * scale / rate]", "return [strength]"),
-    ("rng.normal", "a first draw of 0 that is taken as the smallest one", "refs.py", "else Q(1, 1 << 33)", "else Q(1, 1 << 32)"),
+    ("rng.f64", "a state of 0 that stays 0", "refs.py", "x = x or 1\n", "x = x\n"),
     ("feelings.fade", "a half-life that is a mean life", "second.py", 'mul(call("log", 2), -ticks', "mul(1, -ticks"),
     ("body.rotation", "the roll after the yaw", "second.py", "times(times(about(1, yaw), about(0, pitch)), about(2, roll))", "times(about(2, roll), times(about(1, yaw), about(0, pitch)))"),
     ("body.euler", "a pitch of the wrong sign", "refs.py", "pitch = atan2(-back[1]", "pitch = atan2(back[1]"),
@@ -50,7 +50,7 @@ FAULTS = [
     ("engine.nested", "the last place alone", "refs.py", "for p in triples(places)) for k", "for p in triples(places)[-1:]) for k"),
     ("setting.written", "a number that keeps its zeros", "refs.py", "Decimal(repr(float(x))).normalize()", "Decimal(repr(float(x)))"),
     ("setting.written", "the nearer decimal alone, beside a power of two", "second.py", "abs(d * Q(10) ** power - Q(x)), d % 2)):", "abs(d * Q(10) ** power - Q(x)), d % 2))[:1]:"),
-    ("rng.normal", "a cosine that is off by 2^-90", "exact.py", "def cos(x):\n", "def cos(x):\n    return _cos(x) + Fraction(1, 1 << 90)\n\n\ndef _cos(x):\n"),
+    ("creature.wander", "a cosine that is off by 2^-90", "exact.py", "def cos(x):\n", "def cos(x):\n    return _cos(x) + Fraction(1, 1 << 90)\n\n\ndef _cos(x):\n"),
 ]
 
 
