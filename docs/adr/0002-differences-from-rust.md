@@ -71,6 +71,11 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 54 | – | Refused in a scene in CYML: a text for an entry without an `npc`, a personality both as the text and in `personality_prompt`, and a text below the head without any entry | Each would say something that nobody hears | C33, D17 |
 | 55 | `SceneEntity` and `EntityTemplate` have fields of their own for tags, properties, kind and place | Both have a `JoshuaEntity` in them, for which there are functions already | One way to tag and to set instead of three | phase 4.2 |
 | 56 | `SceneDefinition::to_toml` | Not there yet: a scene is saved as JSON until the pin moves to a cyrius whose bayan writes TOML | joshua writes none of its own ([0005](0005-bayan-reads-and-writes-json.md)) | K12, phase 4.3 |
+| 57 | Moving a selection on a grid snaps each entity by itself. Selecting counts as a change of the scene | The arrangement stays as it is. Only what changes the scene counts | They belong together; nobody wants to save what they have only looked at | C34, C35 |
+| 58 | A step of the history has each entity as it was before and after, and a saved editor has `world` and `extras` | A step has the other state alone, and the two trade places. A saved editor has `entities`, and in each change `other` | Undoing takes no memory and can't fail, and a history takes half the room | phase 5.1 |
+| 59 | A saved editor is loaded whatever its history says | Its history is gone through once. Refused are a change that doesn't fit who is there, one that its command doesn't make, a selection with somebody who isn't there or is in it twice, and lists of different lengths | The editor would break later, or undo something else than it says | D17 |
+| 60 | `SceneEditor::run` takes the command, and one that fails is lost | After an error the command still belongs to the caller, and is as it was | It can be tried again | phase 5.1 |
+| 61 | Groups of commands in groups are saved, however deep | An error, when nobody could load them again | As for properties | C23 |
 
 ## Consequences
 

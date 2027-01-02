@@ -3,7 +3,7 @@
 # Prints that line; its return value is the exit status.
 fn main() {
     alloc_init();
-    println("joshua: the port to Cyrius has worlds, ticks, replays, NPCs and scenes; the tag 0.2.0 has the Rust crate");
+    println("joshua: the port has worlds, replays, NPCs, scenes and an editor; the tag 0.2.0 has the Rust crate");
     return 0;
 }
 

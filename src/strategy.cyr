@@ -162,6 +162,29 @@ fn joshua_reasoning_strategy_copy(s: *JoshuaReasoningStrategy, err: *JoshuaError
     return Err(v);
 }
 
+# Whether two strategies say the same.
+#must_use
+fn joshua_reasoning_strategy_same(a: *JoshuaReasoningStrategy, b: *JoshuaReasoningStrategy): i64 {
+    if (a.kind != b.kind) { return 0; }
+    if (a.kind == JOSHUA_REASONING_AI_DRIVEN) { return str_eq(a.model, b.model); }
+    if (a.kind == JOSHUA_REASONING_SCRIPTED) {
+        if (vec_len(a.actions) != vec_len(b.actions)) { return 0; }
+        for (var i = 0; i < vec_len(a.actions); i += 1) {
+            if (joshua_npc_action_same(vec_get(a.actions, i), vec_get(b.actions, i)) == 0) { return 0; }
+        }
+    }
+    if (a.kind == JOSHUA_REASONING_RULE_BASED) {
+        if (vec_len(a.rules) != vec_len(b.rules)) { return 0; }
+        for (var i = 0; i < vec_len(a.rules); i += 1) {
+            var x: *JoshuaNpcRule = joshua_npc_rule_of(vec_get(a.rules, i));
+            var y: *JoshuaNpcRule = joshua_npc_rule_of(vec_get(b.rules, i));
+            if (x.priority != y.priority || str_eq(x.condition, y.condition) == 0
+              || joshua_npc_action_same(x.action, y.action) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
 # Adds an action, or gives it back when that fails.
 #must_use
 fn _joshua_strategy_take_action(s: *JoshuaReasoningStrategy, a: *JoshuaNpcAction, err: *JoshuaError): Result {

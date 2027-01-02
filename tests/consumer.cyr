@@ -117,8 +117,24 @@ fn main(): i64 {
     t, v = joshua_simulation_load_scene(sim, scene, &err);
     if (t == Err || vec_len(v) != 1 || joshua_world_count(joshua_simulation_world(sim)) != 1) { return 23; }
     joshua_npcs_free(v);
-    joshua_scene_definition_free(scene);
     joshua_simulation_free(sim);
+    # An editor for it, in which the guard is moved and comes back.
+    t, v = joshua_scene_editor_open(scene, &err);
+    joshua_scene_definition_free(scene);
+    if (t == Err) { return 24; }
+    var editor: *JoshuaSceneEditor = joshua_scene_editor_of(v);
+    var first = 0;
+    guard = joshua_world_next(joshua_scene_editor_world(editor), &first);
+    hvec3d_set(&here, 0.25, 0.0, 0.0);
+    joshua_scene_editor_set_grid(editor, 1, 0.1, 1);
+    t, v = joshua_editor_command_move_entity(joshua_entity_id(guard), &here, &err);
+    if (t == Ok) { t, v = joshua_scene_editor_run(editor, joshua_editor_command_of(v), &err); }
+    first = 0;
+    guard = joshua_world_next(joshua_scene_editor_world(editor), &first);
+    if (t == Err || guard.position.x != 0.3) { return 25; }
+    joshua_scene_editor_undo(editor);
+    if (joshua_scene_editor_is_modified(editor) == 1) { return 26; }
+    joshua_scene_editor_free(editor);
     # Nothing of this takes memory.
     var used = alloc_used();
     for (var i = 0; i < 1000; i += 1) {

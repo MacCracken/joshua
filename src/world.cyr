@@ -113,13 +113,11 @@ fn joshua_world_reserve(w: *JoshuaWorld, more, err: *JoshuaError): Result {
 fn joshua_world_spawn(w: *JoshuaWorld, e: *JoshuaEntity, err: *JoshuaError): Result {
     var slot = _joshua_world_slot(w, joshua_entity_id(e));
     if (slot >= 0) {
-        var old: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, slot));
-        map_set_a(w.index_al, w.index, _joshua_world_key(e), slot + 1);      # the key of the new one; takes no memory
-        vec_set(w.slots, slot, e);
+        var old: *JoshuaEntity = _joshua_world_trade(w, slot, e);
         if (old != e) { joshua_entity_free(old); }
     } else {
-        if (vec_push_a(fl_allocator(), w.slots, e) < 0) { return _joshua_world_no_memory(err); }
-        if (map_set_a(w.index_al, w.index, _joshua_world_key(e), vec_len(w.slots)) != 0) {
+        if (vec_push_a(fl_allocator(), w.slots, 0) < 0) { return _joshua_world_no_memory(err); }
+        if (_joshua_world_enter(w, e, vec_len(w.slots) - 1) == 0) {
             vec_pop(w.slots);
             return _joshua_world_no_memory(err);
         }
@@ -134,6 +132,102 @@ fn joshua_world_spawn(w: *JoshuaWorld, e: *JoshuaEntity, err: *JoshuaError): Res
     _joshua_event_end(&event);
     #endif
     return Ok(e);
+}
+
+# Puts an entity into the place `slot` of one with the same ID, which belongs to the caller then. Takes no memory.
+#must_use
+fn _joshua_world_trade(w: *JoshuaWorld, slot, e: *JoshuaEntity): *JoshuaEntity {
+    var old: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, slot));
+    map_set_a(w.index_al, w.index, _joshua_world_key(e), slot + 1);          # the key of the new one
+    vec_set(w.slots, slot, e);
+    w.indexed = 0;
+    return old;
+}
+
+# The entity that comes right after the one with this ID, or 0.
+#must_use
+fn _joshua_world_after(w: *JoshuaWorld, id: *JoshuaEntityId): *JoshuaEntity {
+    for (var i = _joshua_world_slot(w, id) + 1; i > 0 && i < vec_len(w.slots); i += 1) {
+        if (vec_get(w.slots, i) != 0) { return joshua_entity_of(vec_get(w.slots, i)); }
+    }
+    return joshua_entity_of(0);
+}
+
+# Puts an entity that isn't there right before the one with the ID `next`, or behind all when that is 0 or not there
+# either. The world owns it then: 1, or 0 without memory. It takes none as long as there aren't more entities than
+# there ever were.
+#must_use
+fn _joshua_world_put_before(w: *JoshuaWorld, e: *JoshuaEntity, next: *JoshuaEntityId): i64 {
+    var at = _joshua_world_opening(w, next);
+    if (at < 0) { return 0; }
+    w.indexed = 0;
+    return _joshua_world_enter(w, e, at);
+}
+
+# Puts an entity that isn't there into the free place `slot`, and its ID into the table: 1, or 0 without memory, and
+# nobody has come or gone then.
+#must_use
+fn _joshua_world_enter(w: *JoshuaWorld, e: *JoshuaEntity, slot): i64 {
+    if (map_set_a(w.index_al, w.index, _joshua_world_key(e), slot + 1) != 0) {
+        # The table wanted to grow, and could not. But it still has marks of those who have gone. Without them there is
+        # room for as many as there ever were.
+        map_clear(w.index);
+        for (var i = 0; i < vec_len(w.slots); i += 1) {
+            var other: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, i));
+            if (other != 0) { map_set_a(w.index_al, w.index, _joshua_world_key(other), i + 1); }
+        }
+        if (map_set_a(w.index_al, w.index, _joshua_world_key(e), slot + 1) != 0) { return 0; }
+    }
+    vec_set(w.slots, slot, e);
+    return 1;
+}
+
+# A free place right before the one with the ID `next`, or behind all: see above. -1 without memory.
+#must_use
+fn _joshua_world_opening(w: *JoshuaWorld, next: *JoshuaEntityId): i64 {
+    var at = _joshua_world_before(w, next);
+    if (at > 0 && vec_get(w.slots, at - 1) == 0) { return at - 1; }
+    var gap = at;
+    while (gap < vec_len(w.slots) && vec_get(w.slots, gap) != 0) { gap = gap + 1; }
+    if (gap < vec_len(w.slots)) {
+        _joshua_world_shift(w, at, gap, 1);
+        return at;
+    }
+    if (vec_len(w.slots) == vec_cap(w.slots) && vec_len(w.slots) > joshua_world_count(w)) {
+        _joshua_world_compact(w);
+        at = _joshua_world_before(w, next);
+    }
+    # All behind it have to move. As many places as that are left free in front of it, if the list has room, for the
+    # next ones to come: whoever undoes many deletions puts one before the other.
+    var end = vec_len(w.slots);
+    var more = end - at + 1;
+    if (vec_cap(w.slots) - end < more) { more = vec_cap(w.slots) - end; }
+    if (more < 1) { more = 1; }
+    for (var i = 0; i < more; i += 1) {
+        if (vec_push_a(fl_allocator(), w.slots, 0) < 0) { return -1; }
+    }
+    _joshua_world_shift(w, at, end, more);
+    return at + more - 1;
+}
+
+# Where the entity with this ID is in `slots`, or the end for 0 and for one that isn't there.
+#must_use
+fn _joshua_world_before(w: *JoshuaWorld, id: *JoshuaEntityId): i64 {
+    var at = -1;
+    if (id != 0) { at = _joshua_world_slot(w, id); }
+    if (at < 0) { return vec_len(w.slots); }
+    return at;
+}
+
+# Moves all from place `from` to before `to` by `far` places to the right, which are free. Takes no memory.
+fn _joshua_world_shift(w: *JoshuaWorld, from, to, far): i64 {
+    for (var i = to - 1; i >= from; i = i - 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(w.slots, i));
+        vec_set(w.slots, i, 0);
+        vec_set(w.slots, i + far, e);
+        map_set_a(w.index_al, w.index, _joshua_world_key(e), i + far + 1);
+    }
+    return 0;
 }
 
 # Takes an entity out of the world. It belongs to the caller then, who gives it back with joshua_entity_free. 0 when

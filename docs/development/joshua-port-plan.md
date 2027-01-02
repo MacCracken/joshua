@@ -218,7 +218,8 @@ joshua can be used without a window.
 
 ### M5 — Editor (530 lines, 20 tests)
 
-- [ ] **5.1** `SceneEditor`, with exact undo and redo.
+- [x] **5.1 The editor** (2027-01-01): commands that change a scene, a selection, a grid, and up to 1,000 steps to undo and do again, which takes no memory and leads back to the last byte. It can be saved with
+      its history. *C13, C34, C35, D17*
 
 ### M6 — Feelings, creatures, navigation (648 lines and the bhava part of `npc`, 17 tests)
 
@@ -294,6 +295,7 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K15 | garjan | Another name for `rng_seed`, which is tyche's as well. **Repaired in 2.9.3** (2027-01-01): it is `rng_reseed` | games with kiran's sound, until kiran moves its garjan (K17) |
 | K16 | cyrius | A call that gives a hash table back. Filed: `2027-01-01-a-hash-table-cant-be-given-back.md` | nothing: the table of a world lies in an arena |
 | K17 | kiran | garjan 2.9.3, and the new name in one line of `src/sound_made.cyr`. Filed: `2027-01-01-garjan-2.9.3-renames-rng-seed.md` | a game with kiran's sound and joshua |
+| K18 | cyrius | A hash table that can't grow refuses what it has held before. Filed: `2027-01-01-a-table-that-cant-grow-refuses-what-has-room.md` | nothing: a world empties its table and enters all again, by the public calls |
 
 **K6 and K8 need a conversation with the maintainer**: in both joshua goes around a library, or plans to ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
 

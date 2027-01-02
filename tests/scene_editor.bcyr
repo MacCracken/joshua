@@ -1,0 +1,118 @@
+# scene_editor.bcyr — what editing costs: the benchmark of 0.2.0, whole selections, and a long history.
+
+var editor = 0;
+var scene = 0;
+var middle = 0;
+var json = 0;
+
+# A scene with 1,000 props.
+fn props(): *JoshuaSceneDefinition {
+    var t, s = joshua_scene_definition_new("bench", 0);
+    for (var i = 0; i < 1000; i += 1) {
+        var u, e = joshua_scene_entity_new("prop", JOSHUA_ENTITY_PROP, 0, 0);
+        hvec3d_set(joshua_entity_position(joshua_scene_entity_of(e).entity), f64_from(i) + 0.3, 0.0, 0.0);
+        u, e = joshua_scene_definition_add_entity(s, e, 0);
+    }
+    return joshua_scene_definition_of(s);
+}
+
+# rust benches/benchmarks.rs: editor_delete_undo_1000
+fn delete_undo() {
+    var t, c = joshua_editor_command_delete_entity(middle, 0);
+    t, c = joshua_scene_editor_run(editor, c, 0);
+    joshua_scene_editor_undo(editor);
+    return t;
+}
+# Moving one of 1,000.
+fn move_one() {
+    var p: HVec3d;
+    hvec3d_set(&p, 1.3, 0.0, 0.0);
+    var t, c = joshua_editor_command_move_entity(middle, &p, 0);
+    t, c = joshua_scene_editor_run(editor, c, 0);
+    joshua_scene_editor_undo(editor);
+    return t;
+}
+# Moving all 1,000 on a grid, and back.
+fn move_all() {
+    var p: HVec3d;
+    hvec3d_set(&p, 5.0, 0.0, 0.0);
+    var t, v = joshua_scene_editor_move_selection(editor, &p, 0);
+    joshua_scene_editor_undo(editor);
+    return t;
+}
+# Deleting all 1,000, and back.
+fn delete_all() {
+    var t, v = joshua_scene_editor_delete_selection(editor, 0);
+    joshua_scene_editor_undo(editor);
+    return t;
+}
+# Opening, and the scene again.
+fn open() {
+    var t, e = joshua_scene_editor_open(scene, 0);
+    joshua_scene_editor_free(e);
+    return t;
+}
+# The scene of an editor.
+fn to_scene() {
+    var t, s = joshua_scene_editor_to_scene(editor, 0);
+    joshua_scene_definition_free(s);
+    return t;
+}
+# Loading an editor with 500 steps.
+fn load() {
+    var t, e = joshua_scene_editor_from_json(json, 0);
+    joshua_scene_editor_free(e);
+    return t;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times, rounds) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    scene = props();
+    var t, v = joshua_scene_editor_open(scene, 0);
+    editor = v;
+    var at = 0;
+    var one: *JoshuaEntity = joshua_world_next(joshua_scene_editor_world(editor), &at);
+    middle = alloc(sizeof(JoshuaEntityId));
+    for (var i = 0; i < 1000; i += 1) {
+        if (i == 500) { memcpy(middle, joshua_entity_id(one), sizeof(JoshuaEntityId)); }
+        one = joshua_world_next(joshua_scene_editor_world(editor), &at);
+    }
+    measure("editor_delete_undo_1000", &delete_undo, 50, 40);
+    measure("editor/move one of 1,000, and back", &move_one, 50, 40);
+    measure("editor/open a scene of 1,000", &open, 1, 30);
+    measure("editor/the scene of 1,000", &to_scene, 1, 30);
+    for (var i = 0; i < 500; i += 1) {
+        var p: HVec3d;
+        hvec3d_set(&p, f64_from(i), 0.0, 0.0);
+        var u, c = joshua_editor_command_move_entity(middle, &p, 0);
+        u, c = joshua_scene_editor_run(editor, c, 0);
+    }
+    t, v = joshua_scene_editor_to_json(editor, default_alloc(), 0);
+    json = v;
+    measure("editor/load 1,000 entities and 500 steps", &load, 1, 10);
+    at = 0;
+    one = joshua_world_next(joshua_scene_editor_world(editor), &at);
+    while (one != 0) {
+        var u, c = joshua_editor_command_toggle_selection(joshua_entity_id(one), 0);
+        u, c = joshua_scene_editor_run(editor, c, 0);
+        one = joshua_world_next(joshua_scene_editor_world(editor), &at);
+    }
+    joshua_scene_editor_set_grid(editor, 1, 1.0, 1);
+    measure("editor/move 1,000 on a grid, and back", &move_all, 1, 20);
+    measure("editor/delete 1,000, and back", &delete_all, 1, 20);
+    joshua_scene_editor_free(editor);
+    joshua_scene_definition_free(scene);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -72,6 +72,39 @@ fn joshua_scene_npc_config_free(c: *JoshuaSceneNpcConfig): i64 {
     return free_via(fl_allocator(), c);
 }
 
+# A second one like this.
+#must_use
+fn joshua_scene_npc_config_copy(c: *JoshuaSceneNpcConfig, err: *JoshuaError): Result {
+    var made = joshua_scene_npc_config_new(c.personality_prompt, err)?;
+    var own: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(made);
+    own.perception_radius = c.perception_radius;
+    own.memory_capacity = c.memory_capacity;
+    own.speed = c.speed;
+    var t, s = joshua_reasoning_strategy_copy(c.strategy, err);
+    if (t == Err) {
+        joshua_scene_npc_config_free(own);
+        return Err(s);
+    }
+    joshua_scene_npc_config_set_strategy(own, joshua_reasoning_strategy_of(s));
+    return Ok(own);
+}
+
+# The same for one that there need not be: `Ok(0)` for 0.
+#must_use
+fn _joshua_scene_npc_maybe_copy(c: *JoshuaSceneNpcConfig, err: *JoshuaError): Result {
+    if (c == 0) { return Ok(0); }
+    return joshua_scene_npc_config_copy(c, err);
+}
+
+# Whether two of them say the same. Each can be 0, which is nobody.
+#must_use
+fn joshua_scene_npc_config_same(a: *JoshuaSceneNpcConfig, b: *JoshuaSceneNpcConfig): i64 {
+    if (a == 0 || b == 0) { return a == b; }
+    if (str_eq(a.personality_prompt, b.personality_prompt) == 0) { return 0; }
+    if (a.perception_radius != b.perception_radius || a.speed != b.speed) { return 0; }
+    return a.memory_capacity == b.memory_capacity && joshua_reasoning_strategy_same(a.strategy, b.strategy) == 1;
+}
+
 # Gives it another strategy, which it owns from then on.
 # rust src/scene.rs: SceneNpcConfig::with_strategy
 fn joshua_scene_npc_config_set_strategy(c: *JoshuaSceneNpcConfig, s: *JoshuaReasoningStrategy): i64 {
@@ -167,7 +200,32 @@ fn _joshua_scene_entity_make(e: *JoshuaEntity, npc: *JoshuaSceneNpcConfig, like:
     s.entity = e;
     s.npc = npc;
     s.template = name;
+    e.part_of = s;
     return Ok(s);
+}
+
+# A second template like this one.
+#must_use
+fn joshua_entity_template_copy(t: *JoshuaEntityTemplate, err: *JoshuaError): Result {
+    var e: *JoshuaEntity = joshua_entity_of(joshua_entity_copy(t.entity, err)?);
+    var x, npc = _joshua_scene_npc_maybe_copy(t.npc, err);
+    if (x == Err) {
+        joshua_entity_free(e);
+        return Err(npc);
+    }
+    return _joshua_entity_template_make(e, npc, err);
+}
+
+# A second entity of a scene like this one, with the same ID if it has one.
+#must_use
+fn joshua_scene_entity_copy(s: *JoshuaSceneEntity, err: *JoshuaError): Result {
+    var e: *JoshuaEntity = joshua_entity_of(joshua_entity_copy(s.entity, err)?);
+    var x, npc = _joshua_scene_npc_maybe_copy(s.npc, err);
+    if (x == Err) {
+        joshua_entity_free(e);
+        return Err(npc);
+    }
+    return _joshua_scene_entity_make(e, npc, s.template, err);
 }
 
 # Gives a template back with all that is in it. 0 is fine.
@@ -271,6 +329,28 @@ fn joshua_scene_definition_free(s: *JoshuaSceneDefinition): i64 {
     return free_via(fl_allocator(), s);
 }
 
+# A second scene like this one, but without its entities.
+#must_use
+fn _joshua_scene_without_entities(s: *JoshuaSceneDefinition, err: *JoshuaError): Result {
+    var made = _joshua_scene_definition_make(s.name, s.description, err)?;
+    var c: *JoshuaSceneDefinition = joshua_scene_definition_of(made);
+    c.has_seed = s.has_seed;
+    c.seed = s.seed;
+    for (var i = 0; i < vec_len(s.templates); i += 1) {
+        var t, v = joshua_entity_template_copy(vec_get(s.templates, i), err);
+        if (t == Ok) {
+            var one: *JoshuaEntityTemplate = joshua_entity_template_of(v);
+            t, v = joshua_scene_definition_add_template(c, one, err);
+            if (t == Err) { joshua_entity_template_free(one); }
+        }
+        if (t == Err) {
+            joshua_scene_definition_free(c);
+            return Err(v);
+        }
+    }
+    return Ok(c);
+}
+
 # Says in words what the scene is.
 #must_use
 fn joshua_scene_definition_describe(s: *JoshuaSceneDefinition, description: Str, err: *JoshuaError): Result {
@@ -350,16 +430,19 @@ fn _joshua_scene_check(s: *JoshuaSceneDefinition, al, err: *JoshuaError): Result
             return _joshua_scene_wrong(s, "template '", e.template, "' of entity '", e.entity.name, "' not found",
               err);
         }
-        var p: *f64 = joshua_entity_position(e.entity);
-        var r: *f64 = joshua_entity_rotation(e.entity);
-        for (var k = 0; k < 3; k += 1) {
-            if (f64_is_finite(p[k]) == 1 && f64_is_finite(r[k]) == 1) { continue; }
-            return _joshua_scene_wrong(s, "position or rotation of entity '", e.entity.name, "' is not finite", 0, 0,
-              err);
-        }
-        _joshua_scene_check_npc(s, "entity '", e.entity, e.npc, err)?;
+        _joshua_scene_check_entity(s, e, err)?;
     }
     return Ok(named);
+}
+
+# Looks at an entity, but not for its template.
+#must_use
+fn _joshua_scene_check_entity(s: *JoshuaSceneDefinition, e: *JoshuaSceneEntity, err: *JoshuaError): Result {
+    if (hvec3d_is_finite(joshua_entity_position(e.entity)) == 0
+      || hvec3d_is_finite(joshua_entity_rotation(e.entity)) == 0) {
+        return _joshua_scene_wrong(s, "position or rotation of entity '", e.entity.name, "' is not finite", 0, 0, err);
+    }
+    return _joshua_scene_check_npc(s, "entity '", e.entity, e.npc, err);
 }
 
 # Looks at the NPC of a template or an entity, or 0.
@@ -877,7 +960,12 @@ fn _joshua_entity_template_value(d: *JoshuaJson, t: *JoshuaEntityTemplate): i64 
 
 # An entity of a scene as bayan's value.
 fn _joshua_scene_entity_value(d: *JoshuaJson, s: *JoshuaSceneEntity): i64 {
-    var v = _joshua_entity_put_who(d, bayan_json_v_obj_new_a(d.tree), s.entity);
+    return _joshua_scene_entity_put(d, bayan_json_v_obj_new_a(d.tree), s);
+}
+
+# The same into an object that there is.
+fn _joshua_scene_entity_put(d: *JoshuaJson, v, s: *JoshuaSceneEntity): i64 {
+    v = _joshua_entity_put_who(d, v, s.entity);
     v = _joshua_entity_put_where(d, v, s.entity);
     v = _joshua_entity_put_what(d, v, s.entity);
     v = _joshua_json_put(d, v, "npc", _joshua_scene_npc_config_value(d, s.npc));
@@ -969,7 +1057,9 @@ fn _joshua_entity_template_read(d: *JoshuaJson, v, cyml): Result {
     var words = "name kind tags properties npc";
     if (cyml == 1) { words = "entry name kind tags properties npc"; }
     _joshua_json_only(d, v, 0, words)?;
-    var e: *JoshuaEntity = joshua_entity_of(_joshua_scene_entity_body_read(d, v)?);
+    var none: JoshuaEntityId;
+    memset(&none, 0, sizeof(JoshuaEntityId));
+    var e: *JoshuaEntity = joshua_entity_of(_joshua_entity_read_as(d, v, &none, 0)?);
     var t, npc = _joshua_scene_npc_read(d, v);
     if (t == Err) {
         joshua_entity_free(e);
@@ -984,26 +1074,26 @@ fn _joshua_scene_entity_read(d: *JoshuaJson, v, cyml): Result {
     var words = "name kind position rotation active tags properties npc template";
     if (cyml == 1) { words = "entry name kind position rotation active tags properties npc template"; }
     _joshua_json_only(d, v, 0, words)?;
+    var none: JoshuaEntityId;
+    memset(&none, 0, sizeof(JoshuaEntityId));
+    return _joshua_scene_entity_read_as(d, v, &none);
+}
+
+# The same with an ID that there is, and whatever words there are.
+#must_use
+fn _joshua_scene_entity_read_as(d: *JoshuaJson, v, id: *JoshuaEntityId): Result {
     var like = 0;
     if (_joshua_json_left_out(d, v, "template") == 0
       && bayan_json_v_is_null(_joshua_json_need(d, v, "template")?) == false) {
         like = _joshua_json_need_text(d, v, "template")?;
     }
-    var e: *JoshuaEntity = joshua_entity_of(_joshua_scene_entity_body_read(d, v)?);
+    var e: *JoshuaEntity = joshua_entity_of(_joshua_entity_read_as(d, v, id, 1)?);
     var t, npc = _joshua_scene_npc_read(d, v);
     if (t == Err) {
         joshua_entity_free(e);
         return Err(npc);
     }
     return _joshua_scene_entity_make(e, npc, like, d.err);
-}
-
-# The entity in one of the two, without an ID.
-#must_use
-fn _joshua_scene_entity_body_read(d: *JoshuaJson, v): Result {
-    var none: JoshuaEntityId;
-    memset(&none, 0, sizeof(JoshuaEntityId));
-    return _joshua_entity_read_as(d, v, &none);
 }
 
 # Makes a new scene of bayan's value.

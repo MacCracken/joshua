@@ -1,0 +1,47 @@
+# scene_editor.tcyr — what is told of a command in an editor.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write of an editor.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (level != SK_DEBUG || msg_len < 14 || memeq(msg, "joshua::editor", 14) == 0) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    var err: JoshuaError;
+    var t, v = joshua_scene_definition_from_toml("name = 's'\n[[templates]]\nname = 'crate'\nkind = 'Prop'\n", &err);
+    var scene: *JoshuaSceneDefinition = joshua_scene_definition_of(v);
+    t, v = joshua_scene_editor_open(scene, &err);
+    var e: *JoshuaSceneEditor = joshua_scene_editor_of(v);
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_DEBUG);
+    test_group("what an editor tells");
+    var p: HVec3d;
+    hvec3d_set(&p, 0.0, 0.0, 0.0);
+    t, v = joshua_editor_command_spawn_from_template("crate", &p, &err);
+    t, v = joshua_scene_editor_run(e, joshua_editor_command_of(v), &err);
+    assert_streq(&line, "joshua::editor: editor command command=SpawnFromTemplate changes=1", "a command");
+    var id: JoshuaEntityId;
+    joshua_entity_id_from_seed(&id, 1, 1);
+    t, v = joshua_editor_command_select(&id, &err);
+    var bad: *JoshuaEditorCommand = joshua_editor_command_of(v);
+    t, v = joshua_scene_editor_run(e, bad, &err);
+    assert(t == Err && told == 1, "and not one that fails");
+    joshua_editor_command_free(bad);
+    joshua_scene_editor_free(e);
+    joshua_scene_definition_free(scene);
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

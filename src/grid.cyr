@@ -1,0 +1,84 @@
+# grid.cyr — the grid of an editor: which of its points is the nearest to a place.
+#
+# The spacing is a setting, so 0.1 is a tenth (ADR 0003). A point is a multiple of that, to the nearest f64: on a grid
+# of 0.1 the third one is 0.3, and not 0.30000000000000004 (C13).
+
+# The multiple of `spacing`, which is above 0 and finite, that is nearest to `x`, and of two that are as near the one
+# farther from 0. 1 when it is in `out`, or 0 without memory, which only a spacing with many digits needs, and a place
+# that is far out. What is no number stays as it is.
+#must_use
+fn _joshua_snap(x: f64, spacing: f64, out: *f64): i64 {
+    out[0] = x;
+    if (f64_is_finite(x) == 0) { return 1; }
+    var size: f64 = f64_abs(x);
+    # Far out the f64s are farther apart than the points of the grid. `x` is the nearest one then.
+    var half: f64 = size * 0.5;
+    if (spacing * 8.0 < (_joshua_above(half) - half) * 2.0) { return 1; }
+    if (_joshua_snap_quickly(size, spacing, out) == 0 && _joshua_snap_exactly(size, spacing, out) == 0) { return 0; }
+    if (x < 0.0 && out[0] != 0.0) { out[0] = -out[0]; }
+    return 1;
+}
+
+# The same for a `size` that is not below 0, in whole numbers. 0 when they would be too large for that.
+#must_use
+fn _joshua_snap_quickly(size: f64, spacing: f64, out: *f64): i64 {
+    var s: JoshuaSetting;
+    var limit = 1 << 51;
+    if (_joshua_setting_of(&s, spacing) == 0) { return 0; }
+    var whole = s.digits;                                  # the spacing is whole / parts
+    var parts = 1;
+    while (s.power > 0 && whole < limit) {
+        whole = whole * 10;
+        s.power = s.power - 1;
+    }
+    while (s.power < 0 && parts < limit) {
+        parts = parts * 10;
+        s.power = s.power + 1;
+    }
+    if (s.power != 0 || whole >= limit || parts >= limit) { return 0; }
+    var times: f64 = f64_from(parts);
+    var high: f64 = size * times;                          # high + low is exactly size · parts
+    if (high >= 2251799813685248.0) { return 0; }          # 2^51
+    var low: f64 = f64_fma(size, times, -high);
+    var n = f64_to(f64_floor(high / f64_from(whole) + 0.5));
+    # The division may be off by one step. Twice the size has to be from 2n - 1 to below 2n + 1 spacings, and both are
+    # whole numbers below 2^53. Close to them the difference is exact, and elsewhere only its sign counts.
+    if ((2.0 * high - f64_from((2 * n + 1) * whole)) + 2.0 * low >= 0.0) { n = n + 1; }
+    if ((2.0 * high - f64_from((2 * n - 1) * whole)) + 2.0 * low < 0.0) { n = n - 1; }
+    out[0] = f64_from(n * whole) / times;
+    return 1;
+}
+
+# The same by abaco, in which `x` is the f64 that it is, and the spacing the decimal that is written.
+#must_use
+fn _joshua_snap_exactly(size: f64, spacing: f64, out: *f64): i64 {
+    if (_joshua_judge_there() == 0) { return 0; }
+    Evaluator_set_variable(_joshua_judge, "x", size);
+    var digits: u8[32];
+    var n = fmt_float_serde_buf(spacing, &digits);
+    var b: u8[128];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 128);
+    _joshua_text_cstr(&t, "floor(x/(");
+    _joshua_text_bytes(&t, &digits, n);
+    _joshua_text_cstr(&t, ")+1/2)*(");
+    _joshua_text_bytes(&t, &digits, n);
+    _joshua_text_cstr(&t, ")");
+    out[0] = Evaluator_eval_exact(_joshua_judge, &b);
+    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
+}
+
+# Where somebody is who stands at `x` and moves as far as from `from` to `to`, to the nearest f64: 1, or 0 without
+# memory.
+#must_use
+fn _joshua_go_along(x: f64, from: f64, to: f64, out: *f64): i64 {
+    var far: f64 = to - from;
+    out[0] = x + far;
+    if (_joshua_difference_off(to, from, far) == 0.0 || f64_is_finite(out[0]) == 0) { return 1; }
+    if (_joshua_judge_there() == 0) { return 0; }
+    Evaluator_set_variable(_joshua_judge, "x", x);
+    Evaluator_set_variable(_joshua_judge, "a", from);
+    Evaluator_set_variable(_joshua_judge, "b", to);
+    out[0] = Evaluator_eval_exact(_joshua_judge, "x+b-a");
+    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
+}

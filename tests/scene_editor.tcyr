@@ -1,0 +1,1012 @@
+# scene_editor.tcyr — editing a scene: what each command does, that undoing leads back exactly, what counts as a change,
+# and that an editor which is saved and loaded goes on as the original does.
+
+var err = 0;                                               # a JoshuaError
+
+# Ends the suite when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# A scene from TOML.
+fn toml(text: Str): *JoshuaSceneDefinition {
+    var t, s = joshua_scene_definition_from_toml(text, err);
+    return joshua_scene_definition_of(must(t, s));
+}
+
+# A yard with a gate, a guard who is made by a template, and one who isn't.
+fn yard(): *JoshuaSceneDefinition {
+    return toml("name = 'Yard'\ndescription = 'A yard with a guard'\nseed = 7\n\n"
+      + "[[templates]]\nname = 'guard'\nkind = 'Npc'\ntags = ['armed']\nproperties = { armor = 3, rank = 'sergeant' }\n"
+      + "[templates.npc]\npersonality_prompt = 'You are a guard.'\n\n[[templates]]\nname = 'crate'\nkind = 'Prop'\n\n"
+      + "[[entities]]\nname = 'gate'\nkind = 'Trigger'\nposition = [1.0, 0.0, 0.0]\ntags = ['exit']\n\n"
+      + "[[entities]]\nname = 'alice'\nkind = 'Npc'\ntemplate = 'guard'\nposition = [2.0, 0.0, 0.0]\n"
+      + "tags = ['night shift']\nproperties = { armor = 5 }\n\n"
+      + "[[entities]]\nname = 'bob'\nkind = 'Npc'\nposition = [3.0, 0.0, 0.0]\nactive = false\n"
+      + "[entities.npc]\npersonality_prompt = 'You are Bob.'\nspeed = 1.5\n");
+}
+
+# An editor for a scene, which is given back.
+fn opened(s: *JoshuaSceneDefinition): *JoshuaSceneEditor {
+    var t, e = joshua_scene_editor_open(s, err);
+    joshua_scene_definition_free(s);
+    return joshua_scene_editor_of(must(t, e));
+}
+
+# Finds somebody by name.
+fn named(e: *JoshuaSceneEditor, name: cstring): *JoshuaEntity {
+    var at = 0;
+    var one: *JoshuaEntity = joshua_world_next(joshua_scene_editor_world(e), &at);
+    while (one != 0 && str_eq_cstr(one.name, name) == 0) { one = joshua_world_next(joshua_scene_editor_world(e), &at); }
+    return one;
+}
+
+# The ID of somebody.
+fn id_named(e: *JoshuaSceneEditor, name: cstring, out: *JoshuaEntityId): i64 {
+    var one: *JoshuaEntity = named(e, name);
+    *out = one.id;
+    return 0;
+}
+
+# All names, each with a comma behind it.
+fn names(e: *JoshuaSceneEditor): cstring {
+    var sb = str_builder_new();
+    var at = 0;
+    var one: *JoshuaEntity = joshua_world_next(joshua_scene_editor_world(e), &at);
+    while (one != 0) {
+        str_builder_add(sb, one.name);
+        str_builder_add_cstr(sb, ",");
+        one = joshua_world_next(joshua_scene_editor_world(e), &at);
+    }
+    return str_cstr(str_builder_build(sb));
+}
+
+# The scene as it is, as JSON.
+fn scene_json(e: *JoshuaSceneEditor): Str {
+    var t, s = joshua_scene_editor_to_scene(e, err);
+    var u, text = joshua_scene_definition_to_json(must(t, s), default_alloc(), err);
+    joshua_scene_definition_free(joshua_scene_definition_of(s));
+    return must(u, text);
+}
+
+# All that somebody would see or save, in one text.
+fn look(e: *JoshuaSceneEditor): Str {
+    var sb = str_builder_new();
+    str_builder_add(sb, scene_json(e));
+    var t, text = joshua_world_to_json(joshua_scene_editor_world(e), default_alloc(), err);
+    str_builder_add(sb, must(t, text));
+    t, text = joshua_selection_to_json(joshua_scene_editor_state(e).selection, default_alloc(), err);
+    str_builder_add(sb, must(t, text));
+    return str_builder_build(sb);
+}
+
+# A command that there has to be.
+fn made(t, c): *JoshuaEditorCommand { return joshua_editor_command_of(must(t, c)); }
+
+# Commands for somebody.
+fn select(id: *JoshuaEntityId): *JoshuaEditorCommand {
+    var t, c = joshua_editor_command_select(id, err);
+    return made(t, c);
+}
+# Selecting somebody too, or no longer.
+fn toggle(id: *JoshuaEntityId): *JoshuaEditorCommand {
+    var t, c = joshua_editor_command_toggle_selection(id, err);
+    return made(t, c);
+}
+# Moving.
+fn move_to(id: *JoshuaEntityId, x: f64, y: f64, z: f64): *JoshuaEditorCommand {
+    var p: HVec3d;
+    hvec3d_set(&p, x, y, z);
+    var t, c = joshua_editor_command_move_entity(id, &p, err);
+    return made(t, c);
+}
+# Turning.
+fn turn_to(id: *JoshuaEntityId, x: f64, y: f64, z: f64): *JoshuaEditorCommand {
+    var p: HVec3d;
+    hvec3d_set(&p, x, y, z);
+    var t, c = joshua_editor_command_rotate_entity(id, &p, err);
+    return made(t, c);
+}
+# Deleting.
+fn delete(id: *JoshuaEntityId): *JoshuaEditorCommand {
+    var t, c = joshua_editor_command_delete_entity(id, err);
+    return made(t, c);
+}
+# Somebody new.
+fn spawn_at(template: Str, x: f64, y: f64, z: f64): *JoshuaEditorCommand {
+    var p: HVec3d;
+    hvec3d_set(&p, x, y, z);
+    var t, c = joshua_editor_command_spawn_from_template(template, &p, err);
+    return made(t, c);
+}
+# Somebody new at (9, 0, 9).
+fn spawn(template: Str): *JoshuaEditorCommand { return spawn_at(template, 9.0, 0.0, 9.0); }
+# Who somebody is.
+fn set_npc(id: *JoshuaEntityId, prompt: Str, speed: f64): *JoshuaEditorCommand {
+    var t, v = joshua_scene_npc_config_new(prompt, err);
+    var npc: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(must(t, v));
+    npc.speed = speed;
+    t, v = joshua_editor_command_set_npc(id, npc, err);
+    return made(t, v);
+}
+# A copy of somebody to be changed.
+fn copy_of(one: *JoshuaEntity): *JoshuaEntity {
+    var t, c = joshua_entity_copy(one, err);
+    return joshua_entity_of(must(t, c));
+}
+# Making somebody what an entity is.
+fn update(one: *JoshuaEntity): *JoshuaEditorCommand {
+    var t, c = joshua_editor_command_update_entity(one, err);
+    return made(t, c);
+}
+# A group.
+fn group(): *JoshuaEditorCommand {
+    var t, c = joshua_editor_command_group(err);
+    return made(t, c);
+}
+# Adds one to it.
+fn add(g: *JoshuaEditorCommand, c: *JoshuaEditorCommand): i64 {
+    var t, v = joshua_editor_command_add(g, c, err);
+    return must(t, v);
+}
+
+# Carries out a command that has to work.
+fn run(e: *JoshuaSceneEditor, c: *JoshuaEditorCommand): i64 {
+    var t, v = joshua_scene_editor_run(e, c, err);
+    return must(t, v);
+}
+
+# Moves all who are selected.
+fn move_all(e: *JoshuaSceneEditor, x: f64, y: f64, z: f64): i64 {
+    var by: HVec3d;
+    hvec3d_set(&by, x, y, z);
+    var t, v = joshua_scene_editor_move_selection(e, &by, err);
+    return must(t, v);
+}
+
+# Adds a tag or a property.
+fn tag(one: *JoshuaEntity, name: Str): i64 {
+    var t, v = joshua_entity_tag(one, name, err);
+    return must(t, v);
+}
+# A whole number.
+fn number(one: *JoshuaEntity, name: Str, n): i64 {
+    var t, v = joshua_entity_set(one, name, bayan_json_v_int_new_a(default_alloc(), n), err);
+    return must(t, v);
+}
+
+# The example of 0.2.0.
+# rust src/editor.rs: doc 7
+fn test_example() {
+    test_group("a crate in a yard");
+    var e: *JoshuaSceneEditor = opened(toml("name = 'Yard'\n[[templates]]\nname = 'crate'\nkind = 'Prop'\n"));
+    run(e, spawn_at("crate", 1.0, 0.0, 2.0));
+    move_all(e, 5.0, 0.0, 0.0);
+    var t, v = joshua_scene_editor_to_scene(e, err);
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(must(t, v));
+    var p: *HVec3d = joshua_entity_position(joshua_scene_entity_of(vec_get(s.entities, 0)).entity);
+    assert(p.x == 6.0 && p.y == 0.0 && p.z == 2.0, "it is moved");
+    joshua_scene_definition_free(s);
+    joshua_scene_editor_undo(e);
+    assert_eq(named(e, "crate").position.x == 1.0, 1, "and back again");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# rust src/editor/scene_editor/tests.rs: opening_and_saving_changes_nothing
+fn test_open() {
+    test_group("opening and saving");
+    var s: *JoshuaSceneDefinition = yard();
+    var t, text = joshua_scene_definition_to_json(s, default_alloc(), err);
+    must(t, text);
+    var e: *JoshuaSceneEditor = opened(s);
+    assert_streq(str_cstr(scene_json(e)), str_cstr(text), "changes nothing");
+    assert_eq(vec_len(joshua_scene_editor_templates(e)), 2, "the templates are there");
+    var id: JoshuaEntityId;
+    id_named(e, "gate", &id);
+    assert_eq(joshua_scene_editor_npc(e, &id), 0, "a gate is nobody");
+    id_named(e, "alice", &id);
+    assert_eq(str_eq_cstr(joshua_scene_editor_npc(e, &id).personality_prompt, "You are a guard."), 1,
+      "who alice is comes from the template");
+    id_named(e, "bob", &id);
+    assert_eq(joshua_scene_editor_npc(e, &id).speed == 1.5, 1, "and bob says it himself");
+    joshua_entity_id_from_seed(&id, 1, 1);
+    assert_eq(joshua_scene_editor_npc(e, &id), 0, "a stranger is nobody");
+    joshua_scene_editor_set_mode(e, JOSHUA_EDITOR_PLAY);
+    assert_eq(joshua_scene_editor_state(e).mode, JOSHUA_EDITOR_PLAY, "a mode is a word for the user interface");
+    joshua_scene_editor_free(e);
+    s = toml("name='s'\n[[entities]]\nname='e'\nkind='Prop'\ntemplate='t'");
+    var u, none = joshua_scene_editor_open(s, err);
+    refused(u, "invalid parameter: scene 's': template 't' of entity 'e' not found");
+    joshua_scene_definition_free(s);
+    return 0;
+}
+
+# Carries a command out, and keeps how all looks then.
+fn step(e: *JoshuaSceneEditor, looks, c: *JoshuaEditorCommand): i64 {
+    run(e, c);
+    var now: Str = look(e);
+    assert_eq(str_eq(now, vec_get(looks, vec_len(looks) - 1)), 0, "something has changed");
+    return vec_push(looks, now);
+}
+
+# rust src/editor/scene_editor/tests.rs: commands_change_the_scene_and_are_undone
+fn test_commands() {
+    test_group("each command, undone and done again");
+    var e: *JoshuaSceneEditor = opened(yard());
+    var gate: JoshuaEntityId;
+    var alice: JoshuaEntityId;
+    var bob: JoshuaEntityId;
+    id_named(e, "gate", &gate);
+    id_named(e, "alice", &alice);
+    id_named(e, "bob", &bob);
+    var looks = vec_new();
+    vec_push(looks, look(e));
+    step(e, looks, select(&alice));
+    step(e, looks, toggle(&bob));
+    step(e, looks, move_to(&bob, 4.0, 5.0, 6.0));
+    step(e, looks, turn_to(&alice, 0.0, 1.0, 0.0));
+    var door: *JoshuaEntity = copy_of(named(e, "gate"));
+    var t, v = joshua_entity_rename(door, "door", err);
+    must(t, v);
+    joshua_entity_untag(door, "exit");
+    tag(door, "locked");
+    step(e, looks, update(door));
+    step(e, looks, set_npc(&alice, "You are asleep.", 3.0));
+    step(e, looks, spawn("crate"));
+    step(e, looks, delete(&alice));
+    t, v = joshua_editor_command_deselect_all(err);
+    step(e, looks, made(t, v));
+    assert_streq(names(e), "door,bob,crate,", "who is there");
+    assert_eq(named(e, "bob").position.z == 6.0, 1, "bob has moved");
+    var c: *JoshuaEditorCommand =
+    joshua_editor_command_of(vec_get(joshua_scene_editor_state(e).undo_stack, 2));
+    assert(c.kind == JOSHUA_EDITOR_MOVE_ENTITY && c.from.x == 3.0, "the command says from where");
+    for (var i = 8; i >= 0; i = i - 1) {
+        assert(joshua_scene_editor_undo(e) != 0, "undone");
+        assert_eq(str_eq(look(e), vec_get(looks, i)), 1, "all is as before");
+    }
+    assert_eq(joshua_scene_editor_undo(e), 0, "there is no more");
+    assert_streq(names(e), "gate,alice,bob,", "in the old order");
+    for (var i = 1; i <= 9; i += 1) {
+        assert(joshua_scene_editor_redo(e) != 0, "done again");
+        assert_eq(str_eq(look(e), vec_get(looks, i)), 1, "all is as after that");
+    }
+    assert_eq(joshua_scene_editor_redo(e), 0, "there is no more");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# rust src/editor/scene_editor/tests.rs: spawned_entity_is_selected_and_has_a_name_of_its_own
+fn test_names() {
+    test_group("names of new ones");
+    var e: *JoshuaSceneEditor = opened(yard());
+    for (var i = 0; i < 3; i += 1) { run(e, spawn("guard")); }
+    assert_streq(names(e), "gate,alice,bob,guard,guard 2,guard 3,", "each has its own");
+    var third: JoshuaEntityId;
+    id_named(e, "guard 3", &third);
+    assert(joshua_selection_count(joshua_scene_editor_state(e).selection) == 1
+      && joshua_selection_contains(joshua_scene_editor_state(e).selection, &third) == 1, "and is selected");
+    var one: *JoshuaEntity = named(e, "guard 3");
+    assert(one.kind == JOSHUA_ENTITY_NPC && one.position.x == 9.0 && joshua_entity_has_tag(one, "armed") == 1,
+      "as the template says");
+    assert_eq(str_eq_cstr(joshua_scene_editor_npc(e, &third).personality_prompt, "You are a guard."), 1, "who it is");
+    joshua_scene_editor_undo(e);
+    joshua_scene_editor_redo(e);
+    var again: JoshuaEntityId;
+    id_named(e, "guard 3", &again);
+    assert_eq(joshua_entity_id_same(&third, &again), 1, "done again it is the same one");
+    # The first number that is free, also in the middle. "guard 02", "guard 1" and "guards" are other names.
+    var id: JoshuaEntityId;
+    id_named(e, "guard 2", &id);
+    run(e, delete(&id));
+    var others = vec_new();
+    vec_push(others, str_from("guard 02"));
+    vec_push(others, str_from("guard 1"));
+    vec_push(others, str_from("guards"));
+    vec_push(others, str_from("guard 99999999999999999999"));
+    for (var i = 0; i < 4; i += 1) {
+        run(e, spawn("crate"));
+        one = copy_of(named(e, "crate"));
+        var t, v = joshua_entity_rename(one, vec_get(others, i), err);
+        must(t, v);
+        run(e, update(one));
+    }
+    run(e, spawn("guard"));
+    run(e, spawn("guard"));
+    assert_streq(names(e), "gate,alice,bob,guard,guard 3,guard 02,guard 1,guards,guard 99999999999999999999,"
+      + "guard 2,guard 4,", "the first number that is free");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# rust src/editor/scene_editor/tests.rs: deleted_entity_comes_back_to_its_place
+fn test_deleted() {
+    test_group("who is deleted and comes back");
+    var e: *JoshuaSceneEditor = opened(yard());
+    var who = vec_new();
+    vec_push(who, "gate");
+    vec_push(who, "alice");
+    vec_push(who, "bob");
+    for (var i = 0; i < 3; i += 1) {
+        var before: Str = look(e);
+        var id: JoshuaEntityId;
+        id_named(e, vec_get(who, i), &id);
+        run(e, delete(&id));
+        assert_eq(joshua_world_count(joshua_scene_editor_world(e)), 2, "one is gone");
+        joshua_scene_editor_undo(e);
+        assert_eq(str_eq(look(e), before), 1, "and is in its place again");
+    }
+    joshua_scene_editor_free(e);
+    # So many that the world closes its gaps in between, from both ends.
+    var s: *JoshuaSceneDefinition = toml("name = 's'\n[[templates]]\nname = 'c'\nkind = 'Prop'\n");
+    e = opened(s);
+    for (var i = 0; i < 150; i += 1) { run(e, spawn("c")); }
+    var all: Str = look(e);
+    for (var i = 0; i < 70; i += 1) {
+        var at = 0;
+        var one: *JoshuaEntity = joshua_world_next(joshua_scene_editor_world(e), &at);
+        for (var k = 0; k < i % 3 * 20; k += 1) { one = joshua_world_next(joshua_scene_editor_world(e), &at); }
+        var id: JoshuaEntityId;
+        id = one.id;
+        run(e, delete(&id));
+    }
+    for (var i = 0; i < 70; i += 1) { joshua_scene_editor_undo(e); }
+    assert_eq(str_eq(look(e), all), 1, "70 of 150 come back in their order");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# rust src/editor/scene_editor/tests.rs: selection_is_moved_and_deleted_as_one
+fn test_selection() {
+    test_group("all who are selected");
+    var e: *JoshuaSceneEditor = opened(yard());
+    var before: Str = look(e);
+    move_all(e, 1.0, 1.0, 1.0);
+    var t, v = joshua_scene_editor_delete_selection(e, err);
+    must(t, v);
+    assert_eq(joshua_editor_state_can_undo(joshua_scene_editor_state(e)), 0, "nobody was");
+    var id: JoshuaEntityId;
+    id_named(e, "gate", &id);
+    run(e, toggle(&id));
+    id_named(e, "bob", &id);
+    run(e, toggle(&id));
+    move_all(e, 0.0, 0.0, 5.0);
+    assert(named(e, "gate").position.z == 5.0 && named(e, "alice").position.z == 0.0
+      && named(e, "bob").position.z == 5.0, "two of them move");
+    t, v = joshua_scene_editor_delete_selection(e, err);
+    must(t, v);
+    assert_streq(names(e), "alice,", "and go");
+    assert_eq(joshua_selection_is_empty(joshua_scene_editor_state(e).selection), 1, "nobody is selected then");
+    for (var i = 0; i < 4; i += 1) { joshua_scene_editor_undo(e); }
+    assert_eq(str_eq(look(e), before), 1, "four commands lead back");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# A command is refused, alone and as the last one of a group, and nothing has changed, neither the scene nor the
+# command. Both are given back.
+fn fails(e: *JoshuaSceneEditor, c: *JoshuaEditorCommand, why: cstring): i64 {
+    var before: Str = look(e);
+    var gate: JoshuaEntityId;
+    id_named(e, "gate", &gate);
+    var t, v = joshua_scene_editor_run(e, c, err);
+    refused(t, why);
+    assert_eq(str_eq(look(e), before), 1, "nothing has changed");
+    var g: *JoshuaEditorCommand = group();
+    add(g, move_to(&gate, 1.3, 2.3, 3.3));
+    add(g, delete(&gate));
+    add(g, spawn_at("guard", 0.3, 0.3, 0.3));
+    add(g, c);
+    t, v = joshua_scene_editor_run(e, g, err);               # for somebody who was deleted, it fails for that
+    assert_eq(t, Err, "a group fails with it");
+    assert_eq(str_eq(look(e), before), 1, "and nothing of it has happened");
+    var first: *JoshuaEditorCommand = joshua_editor_command_of(vec_get(g.commands, 0));
+    var third: *JoshuaEditorCommand = joshua_editor_command_of(vec_get(g.commands, 2));
+    assert(first.to.x == 1.3 && first.from.x == 0.0 && third.to.z == 0.3, "and the commands are as they were");
+    return joshua_editor_command_free(g);
+}
+
+# rust src/editor/scene_editor/tests.rs: failed_commands_change_nothing
+fn test_failures() {
+    test_group("commands that fail");
+    var e: *JoshuaSceneEditor = opened(yard());
+    joshua_scene_editor_set_grid(e, 1, 1.0, 1);
+    var gate: JoshuaEntityId;
+    id_named(e, "gate", &gate);
+    run(e, select(&gate));
+    run(e, move_to(&gate, 8.0, 8.0, 8.0));
+    joshua_scene_editor_undo(e);
+    var who: JoshuaEntityId;
+    joshua_entity_id_from_seed(&who, 1, 1);
+    var b: u8[JOSHUA_ID_TEXT];
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "invalid parameter: there is no such entity in the scene: ");
+    str_builder_add_cstr(sb, joshua_entity_id_text(&who, &b));
+    var stranger = str_cstr(str_builder_build(sb));
+    fails(e, select(&who), stranger);
+    fails(e, toggle(&who), stranger);
+    fails(e, delete(&who), stranger);
+    fails(e, move_to(&who, 0.0, 0.0, 0.0), stranger);
+    fails(e, set_npc(&who, "", 3.0), stranger);
+    var nowhere = "invalid parameter: scene 'Yard': position or rotation of entity 'gate' is not finite";
+    fails(e, move_to(&gate, F64_NAN, 0.0, 0.0), nowhere);
+    fails(e, turn_to(&gate, 0.0, F64_INFINITY, 0.0), nowhere);
+    var one: *JoshuaEntity = copy_of(named(e, "gate"));
+    hvec3d_set(joshua_entity_position(one), F64_INFINITY, 0.0, 0.0);
+    fails(e, update(one), nowhere);
+    one = copy_of(named(e, "gate"));
+    joshua_entity_set_id(one, &who);
+    fails(e, update(one), stranger);
+    fails(e, set_npc(&gate, "", -1.0), "invalid parameter: scene 'Yard': entity 'gate' has a bad speed");
+    fails(e, spawn("dragon"), "invalid parameter: scene 'Yard': template 'dragon' not found");
+    var t, v = joshua_editor_command_deselect_all(err);
+    var odd: *JoshuaEditorCommand = made(t, v);
+    odd.kind = 99;
+    odd.entity_id = gate;
+    fails(e, odd, "invalid parameter: there is no such command");
+    var c: *JoshuaEditorCommand = spawn_at("crate", F64_NAN, 0.0, 0.0);
+    t, v = joshua_scene_editor_run(e, c, err);
+    refused(t, "invalid parameter: scene 'Yard': position or rotation of entity 'crate' is not finite");
+    joshua_editor_command_free(c);
+    var by: HVec3d;
+    hvec3d_set(&by, 0.0, 0.0, F64_NAN);
+    t, v = joshua_scene_editor_move_selection(e, &by, err);
+    refused(t, nowhere);
+    assert(joshua_scene_editor_redo(e) != 0, "what was undone can still be done again");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# rust src/editor/scene_editor/tests.rs: positions_snap_to_the_grid
+fn test_grid() {
+    test_group("places on a grid");
+    var e: *JoshuaSceneEditor = opened(yard());
+    var gate: JoshuaEntityId;
+    id_named(e, "gate", &gate);
+    run(e, move_to(&gate, 1.3, -0.2, 7.6));
+    var p: *HVec3d = joshua_entity_position(named(e, "gate"));
+    assert(p.x == 1.3 && p.y == -0.2 && p.z == 7.6, "without one it is where it is put");
+    joshua_scene_editor_set_grid(e, 1, 0.5, 1);
+    run(e, move_to(&gate, 1.3, -0.2, 7.6));
+    p = joshua_entity_position(named(e, "gate"));
+    assert(p.x == 1.5 && p.y == 0.0 && p.z == 7.5, "and with one at its nearest point");
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(vec_get(joshua_scene_editor_state(e).undo_stack, 1));
+    assert(c.to.x == 1.5 && c.from.x == 1.3, "which the command says too");
+    run(e, spawn_at("crate", 0.3, 0.2, -0.3));
+    p = joshua_entity_position(named(e, "crate"));
+    assert(p.x == 0.5 && p.y == 0.0 && p.z == -0.5, "somebody new as well");
+    for (var i = 0; i < 3; i += 1) {
+        var spacing: f64 = 0.0;
+        if (i == 1) { spacing = -1.0; }
+        if (i == 2) { spacing = F64_NAN; }
+        joshua_scene_editor_set_grid(e, 1, spacing, 1);
+        run(e, move_to(&gate, 1.3, -0.2, 7.6));
+        assert_eq(named(e, "gate").position.x == 1.3, 1, "no grid, no snapping");
+    }
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# C34: on a grid the one who was selected first goes to it, and the others keep their distance to that one.
+fn test_arrangement() {
+    test_group("a table with two chairs");
+    var e: *JoshuaSceneEditor = opened(toml("name = 's'\n[[entities]]\nname = 'table'\nkind = 'Prop'\n"
+        + "[[entities]]\nname = 'left'\nkind = 'Prop'\nposition = [-0.6, 0.0, 0.25]\n"
+        + "[[entities]]\nname = 'right'\nkind = 'Prop'\nposition = [0.6, 0.0, 0.0]\n"));
+    joshua_scene_editor_set_grid(e, 1, 1.0, 1);
+    var id: JoshuaEntityId;
+    id_named(e, "table", &id);
+    run(e, toggle(&id));
+    id_named(e, "left", &id);
+    run(e, toggle(&id));
+    id_named(e, "right", &id);
+    run(e, toggle(&id));
+    var before: Str = look(e);
+    move_all(e, 1.0, 0.0, 0.4);
+    assert(named(e, "table").position.x == 1.0 && named(e, "table").position.z == 0.0, "the table is on the grid");
+    assert(named(e, "left").position.x == 0.4 && named(e, "left").position.z == 0.25
+      && named(e, "right").position.x == 1.6, "the chairs are where they belong");
+    joshua_scene_editor_undo(e);
+    assert_eq(str_eq(look(e), before), 1, "one command");
+    # With a chair first, that one goes to the grid: from -0.6 to 0, which is 0.6 for the table.
+    id_named(e, "left", &id);
+    run(e, select(&id));
+    id_named(e, "table", &id);
+    run(e, toggle(&id));
+    move_all(e, 0.3, 0.0, 0.0);
+    assert(named(e, "left").position.x == 0.0 && named(e, "left").position.z == 0.0, "a chair on the grid");
+    assert(named(e, "table").position.x == 0.6 && named(e, "table").position.z == -0.25, "and the table with it");
+    assert_eq(named(e, "right").position.x == 0.6, 1, "who isn't selected stays");
+    joshua_scene_editor_set_grid(e, 1, 1.0, 0);
+    move_all(e, 0.3, 0.0, 0.0);
+    assert(named(e, "left").position.x == 0.3 && named(e, "table").position.x == 0.8999999999999999,
+      "without snapping each moves by itself");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# The entity of alice in the scene, loaded, is what it is in the editor. Returns it as the scene has it.
+fn alices(e: *JoshuaSceneEditor): Str {
+    var t, v = joshua_scene_editor_to_scene(e, err);
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(must(t, v));
+    var u, w = joshua_world_new(err);
+    must(u, w);
+    var x, list = joshua_scene_definition_spawn_into(s, w, err);
+    var one: *JoshuaSceneSpawned = joshua_scene_spawned_of(vec_get(must(x, list), 1));
+    var id: JoshuaEntityId;
+    id = one.entity_id;
+    assert_eq(joshua_entity_same(joshua_world_get(w, &id), named(e, "alice")), 1, "loaded it is the same");
+    assert_eq(str_eq_cstr(one.config.personality_prompt, "You are a guard."), 1, "and is the same one");
+    joshua_scene_spawned_free(list);
+    joshua_world_free(w);
+    var y, text = joshua_scene_entity_to_json(vec_get(s.entities, 1), default_alloc(), err);
+    joshua_scene_definition_free(s);
+    return must(y, text);
+}
+
+# rust src/editor/scene_editor/tests.rs: templates_are_kept_as_long_as_they_fit
+fn test_templates() {
+    test_group("entities and their templates");
+    var e: *JoshuaSceneEditor = opened(yard());
+    var one: *JoshuaEntity = copy_of(named(e, "alice"));
+    tag(one, "tired");
+    number(one, "armor", 3);
+    number(one, "mood", 1);
+    run(e, update(one));
+    assert_streq(str_cstr(alices(e)), "{\"name\":\"alice\",\"kind\":\"Npc\",\"position\":[2.0,0.0,0.0],"
+      + "\"rotation\":[0.0,0.0,0.0],\"active\":true,\"tags\":[\"night shift\",\"tired\"],\"properties\":{\"mood\":1},"
+      + "\"npc\":null,\"template\":\"guard\"}", "what it has of the template isn't written");
+    for (var i = 0; i < 3; i += 1) {
+        one = copy_of(named(e, "alice"));
+        if (i == 0) { joshua_entity_untag(one, "armed"); }
+        if (i == 1) { joshua_entity_unset(one, "rank"); }
+        if (i == 2) { one.kind = JOSHUA_ENTITY_PLAYER; }
+        run(e, update(one));
+        assert(strstr(str_cstr(alices(e)), "\"template\":null") > 0, "without what the template gives it isn't of it");
+        joshua_scene_editor_undo(e);
+    }
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# A template that an editor takes.
+fn lamp(kind): *JoshuaEntityTemplate {
+    var t, v = joshua_entity_template_new("lamp", kind, 0, err);
+    return joshua_entity_template_of(must(t, v));
+}
+
+# C35: only what changes the scene counts as a change.
+# rust src/editor/scene_editor/tests.rs: it_knows_whether_there_is_something_to_save
+fn test_modified() {
+    test_group("whether there is something to save");
+    var e: *JoshuaSceneEditor = opened(yard());
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "not at the beginning");
+    run(e, spawn("crate"));
+    assert_eq(joshua_scene_editor_is_modified(e), 1, "after a change");
+    joshua_scene_editor_undo(e);
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "not when it was undone");
+    joshua_scene_editor_redo(e);
+    joshua_scene_editor_mark_saved(e);
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "nor when it was saved");
+    joshua_scene_editor_undo(e);
+    assert_eq(joshua_scene_editor_is_modified(e), 1, "but when that is undone");
+    run(e, spawn("guard"));
+    assert_eq(joshua_scene_editor_is_modified(e), 1, "there is no way back to the saved scene");
+    joshua_scene_editor_undo(e);
+    assert_eq(joshua_scene_editor_is_modified(e), 1, "from nowhere");
+    joshua_scene_editor_mark_saved(e);
+    # Selecting, and commands that leave all as it is.
+    var gate: JoshuaEntityId;
+    id_named(e, "gate", &gate);
+    run(e, select(&gate));
+    run(e, move_to(&gate, 1.0, 0.0, 0.0));
+    run(e, turn_to(&gate, 0.0, 0.0, 0.0));
+    run(e, update(copy_of(named(e, "gate"))));
+    var bob: JoshuaEntityId;
+    id_named(e, "bob", &bob);
+    run(e, set_npc(&bob, "You are Bob.", 1.5));
+    var t, v = joshua_editor_command_set_npc(&gate, 0, err);
+    run(e, made(t, v));
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "selecting changes nothing, nor does what stays as it is");
+    assert_eq(vec_len(joshua_scene_editor_state(e).undo_stack), 6, "though each can be undone");
+    joshua_scene_editor_mark_saved(e);
+    joshua_scene_editor_undo(e);
+    joshua_scene_editor_undo(e);
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "which changes nothing either");
+    run(e, toggle(&bob));
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "and leads back still when the rest is forgotten");
+    run(e, set_npc(&bob, "You are Bob.", 1.25));
+    assert_eq(joshua_scene_editor_is_modified(e), 1, "a speed is a change");
+    joshua_scene_editor_undo(e);
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "that can be undone");
+    t, v = joshua_scene_editor_add_template(e, lamp(JOSHUA_ENTITY_PROP), err);
+    must(t, v);
+    assert_eq(joshua_scene_editor_is_modified(e), 1, "a template can't");
+    run(e, spawn("lamp"));
+    var second: *JoshuaEntityTemplate = lamp(JOSHUA_ENTITY_NPC);
+    t, v = joshua_scene_editor_add_template(e, second, err);
+    refused(t, "invalid parameter: scene 'Yard': there are two templates 'lamp'");
+    joshua_entity_template_free(second);
+    assert_eq(vec_len(joshua_scene_editor_templates(e)), 3, "and one of them is there");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# rust src/editor/scene_editor/tests.rs: history_has_an_end
+fn test_history() {
+    test_group("1,000 commands");
+    var e: *JoshuaSceneEditor = opened(yard());
+    var gate: JoshuaEntityId;
+    id_named(e, "gate", &gate);
+    for (var i = 0; i < 1010; i += 1) { run(e, move_to(&gate, 10.0 + f64_from(i), 0.0, 0.0)); }
+    var count = 0;
+    while (joshua_scene_editor_undo(e) != 0) { count = count + 1; }
+    assert_eq(count, 1000, "can be undone");
+    assert_eq(named(e, "gate").position.x == 19.0, 1, "back to the tenth");
+    assert(joshua_editor_state_can_undo(joshua_scene_editor_state(e)) == 0, "and no farther");
+    assert_eq(joshua_scene_editor_is_modified(e), 1, "which is not where it began");
+    while (joshua_scene_editor_redo(e) != 0) {}
+    joshua_scene_editor_mark_saved(e);
+    run(e, move_to(&gate, 0.5, 0.0, 0.0));
+    joshua_scene_editor_undo(e);
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "a saved scene is found again when the list moves on");
+    for (var i = 0; i < 1001; i += 1) { run(e, toggle(&gate)); }
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "selecting 1,001 times changes nothing");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# rust src/editor/scene_editor/tests.rs: edited_scene_runs_in_a_simulation
+fn test_simulation() {
+    test_group("an edited scene in a simulation");
+    var e: *JoshuaSceneEditor = opened(yard());
+    run(e, spawn("guard"));
+    var t, s = joshua_scene_editor_to_scene(e, err);
+    var u, sim = joshua_simulation_new(0, err);
+    var x, npcs = joshua_simulation_load_scene(must(u, sim), must(t, s), err);
+    must(x, npcs);
+    assert(joshua_world_count(joshua_simulation_world(sim)) == 4 && vec_len(npcs) == 3, "all are there");
+    assert_eq(joshua_npc_of(vec_get(npcs, 1)).config.speed == 1.5, 1, "as they were set");
+    joshua_npcs_free(npcs);
+    joshua_simulation_free(sim);
+    joshua_scene_definition_free(s);
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# ── saving an editor ────────────────────
+
+# An editor as JSON.
+fn json(e: *JoshuaSceneEditor): Str {
+    var t, v = joshua_scene_editor_to_json(e, default_alloc(), err);
+    return must(t, v);
+}
+
+# An editor from that.
+fn loaded(text: Str): *JoshuaSceneEditor {
+    var t, v = joshua_scene_editor_from_json(text, err);
+    return joshua_scene_editor_of(must(t, v));
+}
+
+# Somebody of the entities in a world, or nobody, by chance.
+fn pick(r: *JoshuaRng, e: *JoshuaSceneEditor, out: *JoshuaEntityId): i64 {
+    var k = joshua_rng_u32(r) % (joshua_world_count(joshua_scene_editor_world(e)) + 1);
+    memset(out, 0, sizeof(JoshuaEntityId));
+    var at = 0;
+    var one: *JoshuaEntity = joshua_world_next(joshua_scene_editor_world(e), &at);
+    while (one != 0 && k > 0) {
+        *out = one.id;
+        k = k - 1;
+        one = joshua_world_next(joshua_scene_editor_world(e), &at);
+    }
+    return 0;
+}
+
+# A command by chance.
+fn random(r: *JoshuaRng, e: *JoshuaSceneEditor, kind): *JoshuaEditorCommand {
+    var id: JoshuaEntityId;
+    pick(r, e, &id);
+    if (kind == 0) { return select(&id); }
+    if (kind == 1) { return toggle(&id); }
+    if (kind < 4) { return move_to(&id, f64_from(joshua_rng_u32(r) % 100), 0.0, 1.0); }
+    if (kind < 6) { return spawn("guard"); }
+    if (kind < 8) { return delete(&id); }
+    return set_npc(&id, "x", 3.0);
+}
+
+# Any commands in any order: undoing all leads back to the start, doing all again to the end, and an editor that is
+# saved and loaded in between does the same.
+# rust src/editor/scene_editor/tests.rs: random_edits_can_be_undone
+fn test_random() {
+    test_group("edits by chance");
+    var wrong = 0;
+    for (var seed = 0; seed < 40; seed += 1) {
+        var r: JoshuaRng;
+        joshua_rng_init(&r, seed, 0);
+        var e: *JoshuaSceneEditor = opened(yard());
+        var start: Str = look(e);
+        for (var i = 0; i < 60; i += 1) {
+            var kind = joshua_rng_u32(&r) % 12;
+            if (kind == 10) { joshua_scene_editor_undo(e); }
+            if (kind == 11) { joshua_scene_editor_redo(e); }
+            if (kind >= 10) { continue; }
+            var c: *JoshuaEditorCommand = joshua_editor_command_of(0);
+            if (kind < 9) { c = random(&r, e, kind); } else {
+                c = group();
+                add(c, random(&r, e, joshua_rng_u32(&r) % 9));
+                add(c, random(&r, e, joshua_rng_u32(&r) % 9));
+            }
+            var t, v = joshua_scene_editor_run(e, c, err);
+            if (t == Err) { joshua_editor_command_free(c); }                  # some of them fail, and that is fine
+        }
+        var text: Str = json(e);
+        joshua_scene_editor_free(e);
+        e = loaded(text);
+        wrong = wrong + (str_eq(json(e), text) == 0);
+        while (joshua_scene_editor_redo(e) != 0) {}
+        var end: Str = look(e);
+        while (joshua_scene_editor_undo(e) != 0) {}
+        wrong = wrong + (str_eq(look(e), start) == 0);
+        while (joshua_scene_editor_redo(e) != 0) {}
+        wrong = wrong + (str_eq(look(e), end) == 0);
+        joshua_scene_editor_free(e);
+    }
+    return assert_eq(wrong, 0, "lead back and forth, also after loading");
+}
+
+# An editor as text in which somebody was deleted, and somebody new was undone.
+fn small(): Str {
+    return str_from("{\"scene\":{\"name\":\"s\",\"description\":\"\",\"seed\":null,\"templates\":[{\"name\":\"t\","
+      + "\"kind\":\"Prop\",\"tags\":[],\"properties\":{},\"npc\":null}],\"entities\":[]},"
+      + "\"entities\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"name\":\"a\",\"kind\":\"Prop\","
+      + "\"position\":[0.0,0.0,0.0],\"rotation\":[0.0,0.0,0.0],\"active\":true,\"tags\":[],\"properties\":{},"
+      + "\"npc\":null,\"template\":null}],"
+      + "\"state\":{\"mode\":\"Select\",\"selection\":{\"entities\":[\"00000000-0000-4000-8000-000000000001\"]},"
+      + "\"undo_stack\":[{\"DeleteEntity\":{\"entity_id\":\"00000000-0000-4000-8000-000000000002\"}}],"
+      + "\"redo_stack\":[{\"SpawnFromTemplate\":{\"template\":\"t\",\"position\":[1.0,0.0,0.0]}}],"
+      + "\"show_grid\":true,\"grid_spacing\":1.0,\"snap_to_grid\":false},"
+      + "\"undo\":[{\"changes\":[{\"entity_id\":\"00000000-0000-4000-8000-000000000002\",\"other\":{\"name\":\"b\","
+      + "\"kind\":\"Prop\",\"position\":[2.0,0.0,0.0],\"rotation\":[0.0,0.0,0.0],\"active\":true,\"tags\":[],"
+      + "\"properties\":{},\"npc\":null,\"template\":null},\"next\":\"00000000-0000-4000-8000-000000000001\"}],"
+      + "\"selected\":null}],"
+      + "\"redo\":[{\"changes\":[{\"entity_id\":\"00000000-0000-4000-8000-000000000003\",\"other\":{\"name\":\"t\","
+      + "\"kind\":\"Prop\",\"position\":[1.0,0.0,0.0],\"rotation\":[0.0,0.0,0.0],\"active\":true,\"tags\":[],"
+      + "\"properties\":{},\"npc\":null,\"template\":\"t\"},\"next\":null}],"
+      + "\"selected\":[\"00000000-0000-4000-8000-000000000003\"]}],\"saved_at\":1}");
+}
+
+# A text with one piece of it changed, the last one that reads `old`.
+fn changed(text: Str, old: cstring, new: cstring): Str {
+    var at = str_len(text) - strlen(old);
+    while (at >= 0 && memeq(str_data(text) + at, old, strlen(old)) == 0) { at = at - 1; }
+    if (at < 0) {
+        assert_streq("", old, "the text has it");
+        return text;
+    }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_sub(text, 0, at));
+    str_builder_add_cstr(sb, new);
+    str_builder_add(sb, str_sub(text, at + strlen(old), str_len(text) - at - strlen(old)));
+    return str_builder_build(sb);
+}
+
+# The text above with one piece of it changed is refused with these words.
+fn refused_with(old: cstring, new: cstring, why: cstring): i64 {
+    var t, v = joshua_scene_editor_from_json(changed(small(), old, new), err);
+    return refused(t, why);
+}
+
+# D17: a history that contradicts itself, or what is there, is refused.
+fn test_json() {
+    test_group("an editor as JSON");
+    var text: Str = small();
+    var e: *JoshuaSceneEditor = loaded(text);
+    assert_streq(str_cstr(json(e)), str_cstr(text), "comes back as it was");
+    assert_eq(joshua_scene_editor_is_modified(e), 0, "and knows that it was saved");
+    joshua_scene_editor_undo(e);
+    assert_streq(names(e), "b,a,", "b is where it was");
+    joshua_scene_editor_redo(e);
+    joshua_scene_editor_redo(e);
+    assert_streq(names(e), "a,t,", "and t comes");
+    joshua_scene_editor_free(e);
+    refused_with("\"saved_at\":1", "\"saved_at\":3", "invalid parameter: `saved_at` is beyond the last step");
+    refused_with("\"saved_at\":1", "\"saved\":1", "invalid parameter: `saved_at` is missing");
+    refused_with("\"entities\":[]}", "\"entities\":[{\"name\":\"e\",\"kind\":\"Prop\",\"position\":[0,0,0],"
+      + "\"rotation\":[0,0,0],\"active\":true,\"tags\":[],\"properties\":{},\"npc\":null,\"template\":null}]}",
+      "invalid parameter: `scene` has `entities`, which stand beside it in an editor");
+    refused_with("\"undo_stack\":[", "\"undo_stack\":[\"DeselectAll\",",
+      "invalid parameter: `state` has to have as many commands as there are steps");
+    refused_with("\"selection\":{\"entities\":[\"00000000-0000-4000-8000-000000000001\"]}",
+      "\"selection\":{\"entities\":[\"00000000-0000-4000-8000-000000000002\"]}",
+      "invalid parameter: `selected` has somebody who isn't in the scene then");
+    refused_with("\"next\":\"00000000-0000-4000-8000-000000000001\"",
+      "\"next\":\"00000000-0000-4000-8000-000000000003\"",
+      "invalid parameter: undo[0].changes[0]: `next` is not in the scene then");
+    refused_with("{\"DeleteEntity\":{\"entity_id\":\"00000000-0000-4000-8000-000000000002\"}}",
+      "{\"DeleteEntity\":{\"entity_id\":\"00000000-0000-4000-8000-000000000001\"}}",
+      "invalid parameter: undo[0]: this has other changes than its command");
+    refused_with("{\"DeleteEntity\":{\"entity_id\":\"00000000-0000-4000-8000-000000000002\"}}", "\"DeselectAll\"",
+      "invalid parameter: undo[0]: this has other changes than its command");
+    refused_with("{\"SpawnFromTemplate\":{\"template\":\"t\",\"position\":[1.0,0.0,0.0]}}",
+      "{\"DeleteEntity\":{\"entity_id\":\"00000000-0000-4000-8000-000000000003\"}}",
+      "invalid parameter: redo[0]: this has other changes than its command");
+    refused_with("\"selected\":[\"00000000-0000-4000-8000-000000000003\"]",
+      "\"selected\":[\"00000000-0000-4000-8000-000000000002\"]",
+      "invalid parameter: redo[0]: `selected` has somebody who isn't in the scene then");
+    refused_with("\"entity_id\":\"00000000-0000-4000-8000-000000000003\",\"other\":",
+      "\"entity_id\":\"00000000-0000-4000-8000-000000000003\",\"other\":null,\"was\":",
+      "invalid parameter: redo[0].changes[0]: `other` can't be null for somebody who isn't there");
+    refused_with("\"entity_id\":\"00000000-0000-4000-8000-000000000002\",\"other\":",
+      "\"entity_id\":\"00000000-0000-4000-8000-000000000001\",\"other\":",
+      "invalid parameter: undo[0].changes[0]: `next` has to be null for somebody who is there");
+    refused_with("\"template\":\"t\"},\"next\"", "\"template\":\"u\"},\"next\"",
+      "invalid parameter: redo[0].changes[0]: `template` is not in the scene");
+    refused_with("\"template\":null}],", "\"template\":null},{\"id\":\"00000000-0000-4000-8000-000000000001\"}],",
+      "invalid parameter: entities[1]: `id` is that of another one");
+    # Somebody who is selected, and was not there yet before the step.
+    text = changed(small(), "{\"DeleteEntity\":{\"entity_id\":\"00000000-0000-4000-8000-000000000002\"}}",
+      "{\"SpawnFromTemplate\":{\"template\":\"t\",\"position\":[0.0,0.0,0.0]}}");
+    text = changed(text, "\"next\":\"00000000-0000-4000-8000-000000000001\"", "\"next\":null");
+    text = changed(text, "\"entity_id\":\"00000000-0000-4000-8000-000000000002\",\"other\":",
+      "\"entity_id\":\"00000000-0000-4000-8000-000000000001\",\"other\":null,\"was\":");
+    var t, v = joshua_scene_editor_from_json(text, err);
+    refused(t, "invalid parameter: undo[0]: `selected` has somebody who isn't in the scene then");
+    return refused_with("\"position\":[2.0,0.0,0.0]", "\"position\":[1e999,0.0,0.0]",
+      "invalid parameter: undo[0].changes[0]: `position` has a number that is too large");
+}
+
+# ── without memory ────────────────────
+
+# With one allocation after the other refused, a command is carried out or not at all, and undoing needs none.
+fn test_no_memory() {
+    test_group("without memory");
+    var e: *JoshuaSceneEditor = opened(yard());
+    joshua_scene_editor_set_grid(e, 1, 0.5, 1);
+    var alice: JoshuaEntityId;
+    var bob: JoshuaEntityId;
+    id_named(e, "alice", &alice);
+    id_named(e, "bob", &bob);
+    run(e, select(&bob));
+    run(e, toggle(&alice));
+    var g: *JoshuaEditorCommand = group();
+    add(g, move_to(&alice, 1.3, 0.0, 0.0));
+    add(g, spawn_at("guard", 0.3, 0.0, 0.0));
+    add(g, set_npc(&bob, "You are tired.", 0.5));
+    add(g, delete(&alice));
+    var before: Str = look(e);
+    var t, v = joshua_editor_command_to_json(g, default_alloc(), err);
+    var said: Str = must(t, v);
+    var saved: Str = json(e);
+    var s: *JoshuaSceneDefinition = yard();
+    var failed = 0;
+    var whole = 1;
+    var done = 0;
+    for (var n = 0; n < 250 && whole == 1; n += 1) {
+        var live = fl_live_count();
+        if (done == 0) {
+            fl_fail_after(n);
+            t, v = joshua_scene_editor_run(e, g, err);
+            fl_fail_after(-1);
+            done = t == Ok;
+            failed = failed + (t == Err);
+            if (t == Err) {
+                var u, again = joshua_editor_command_to_json(g, default_alloc(), err);
+                whole = str_eq(look(e), before) == 1 && str_eq(must(u, again), said) == 1 && fl_live_count() == live;
+            }
+        }
+        live = fl_live_count();
+        fl_fail_after(n);
+        var x, scene = joshua_scene_editor_to_scene(e, err);
+        fl_fail_after(-1);
+        failed = failed + (x == Err);
+        if (x == Ok) { joshua_scene_definition_free(joshua_scene_definition_of(scene)); }
+        fl_fail_after(n);
+        var y, other = joshua_scene_editor_open(s, err);
+        fl_fail_after(-1);
+        failed = failed + (y == Err);
+        if (y == Ok) { joshua_scene_editor_free(joshua_scene_editor_of(other)); }
+        fl_fail_after(n);
+        var z, back = joshua_scene_editor_from_json(saved, err);
+        fl_fail_after(-1);
+        failed = failed + (z == Err);
+        if (z == Ok) { joshua_scene_editor_free(joshua_scene_editor_of(back)); }
+        whole = whole == 1 && fl_live_count() == live;
+    }
+    assert(failed > 200 && done == 1, "much of it was refused");
+    assert_eq(whole, 1, "what fails has changed nothing, and nothing is lost");
+    var after: Str = look(e);
+    fl_fail_after(0);
+    joshua_scene_editor_undo(e);
+    fl_fail_after(-1);
+    assert_eq(str_eq(look(e), before), 1, "undoing takes no memory");
+    fl_fail_after(0);
+    joshua_scene_editor_redo(e);
+    fl_fail_after(-1);
+    assert_eq(str_eq(look(e), after), 1, "nor does doing again");
+    joshua_scene_definition_free(s);
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# A world's table keeps marks of those who have gone until there are too many. Of 600 half go, and then so many come and
+# go that the table drops all marks. When all that is undone, it would have to grow, and it can't.
+fn test_table() {
+    test_group("a table that can't grow");
+    var e: *JoshuaSceneEditor = opened(toml("name = 's'\n[[templates]]\nname = 'c'\nkind = 'Prop'\n"));
+    var g: *JoshuaEditorCommand = group();
+    for (var i = 0; i < 600; i += 1) { add(g, spawn("c")); }
+    run(e, g);
+    var before: Str = look(e);
+    var w: *JoshuaWorld = joshua_scene_editor_world(e);
+    g = group();
+    var at = 0;
+    for (var i = 0; i < 600; i += 1) {
+        var one: *JoshuaEntity = joshua_world_next(w, &at);
+        if (i % 2 == 0) { add(g, delete(joshua_entity_id(one))); }
+    }
+    run(e, g);
+    for (var i = 0; i < 400; i += 1) {
+        run(e, spawn("c"));
+        var t, v = joshua_scene_editor_delete_selection(e, err);
+        must(t, v);
+    }
+    var after: Str = look(e);
+    var nothing = test_allocator();
+    test_allocator_fail_after(nothing, 0);
+    var index_al = w.index_al;
+    w.index_al = nothing;
+    fl_fail_after(0);
+    for (var i = 0; i < 801; i += 1) { joshua_scene_editor_undo(e); }
+    w.index_al = index_al;
+    fl_fail_after(-1);
+    assert_eq(str_eq(look(e), before), 1, "all come back");
+    for (var i = 0; i < 801; i += 1) { joshua_scene_editor_redo(e); }
+    assert_eq(str_eq(look(e), after), 1, "and go again");
+    joshua_scene_editor_free(e);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var live = fl_live_count();
+    test_example();
+    test_open();
+    test_commands();
+    test_names();
+    test_deleted();
+    test_selection();
+    test_failures();
+    test_grid();
+    test_arrangement();
+    test_templates();
+    test_modified();
+    test_history();
+    test_simulation();
+    test_random();
+    test_json();
+    test_no_memory();
+    test_table();
+    assert_eq(fl_live_count(), live, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

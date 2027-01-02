@@ -180,9 +180,18 @@ fn tenths(): i64 {
     return 1;
 }
 
+# Where a place snaps to on a grid. Returns 1 when the call was for it.
+fn grid(): i64 {
+    if (asked("editor.snap") == 0) { return 0; }
+    var x: f64[1];
+    if (_joshua_snap(double(0), double(1), &x) == 0) { return 0; }
+    put_f64(x[0]);
+    return 1;
+}
+
 # Answers a call, if joshua has the function. Returns 1 then.
 fn known(): i64 {
-    return foundation() == 1 || reach() == 1 || time() == 1 || walk() == 1 || tenths() == 1;
+    return foundation() == 1 || reach() == 1 || time() == 1 || walk() == 1 || tenths() == 1 || grid() == 1;
 }
 
 # Reads one argument, the bytes from p to before e. The text of a decimal is not kept: nothing takes one yet.

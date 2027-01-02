@@ -1,0 +1,881 @@
+# editor.cyr — what an editor for scenes consists of: its modes and panels, what is selected, the commands, and the list
+# of those that can be undone. Carrying them out is up to JoshuaSceneEditor (scene_editor.cyr). joshua draws nothing:
+# the user interface is the application's.
+
+# ── modes and panels ────────────────────
+
+# What somebody is doing in the editor. They are never renumbered.
+# rust src/editor.rs: EditorMode
+enum JoshuaEditorMode {
+    JOSHUA_EDITOR_SELECT = 0;
+    JOSHUA_EDITOR_TRANSLATE = 1;                           # moving what is selected
+    JOSHUA_EDITOR_ROTATE = 2;
+    JOSHUA_EDITOR_SCALE = 3;
+    JOSHUA_EDITOR_PLACE = 4;                               # putting new entities down
+    JOSHUA_EDITOR_PLAY = 5;                                # the simulation runs, and the editor waits
+}
+
+# Which panel shows an entity. They are never renumbered.
+# rust src/editor.rs: InspectorPanel
+enum JoshuaInspectorPanel {
+    JOSHUA_PANEL_TRANSFORM = 0;
+    JOSHUA_PANEL_PROPERTIES = 1;
+    JOSHUA_PANEL_TAGS = 2;
+    JOSHUA_PANEL_NPC = 3;
+    JOSHUA_PANEL_SCRIPTS = 4;
+}
+
+# The name of a mode, or 0 for a number that is none.
+#must_use
+fn joshua_editor_mode_name(mode): cstring {
+    match mode {
+        JOSHUA_EDITOR_SELECT => { return "Select"; }
+        JOSHUA_EDITOR_TRANSLATE => { return "Translate"; }
+        JOSHUA_EDITOR_ROTATE => { return "Rotate"; }
+        JOSHUA_EDITOR_SCALE => { return "Scale"; }
+        JOSHUA_EDITOR_PLACE => { return "Place"; }
+        JOSHUA_EDITOR_PLAY => { return "Play"; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# The name of a panel, or 0 for a number that is none.
+#must_use
+fn joshua_inspector_panel_name(panel): cstring {
+    match panel {
+        JOSHUA_PANEL_TRANSFORM => { return "Transform"; }
+        JOSHUA_PANEL_PROPERTIES => { return "Properties"; }
+        JOSHUA_PANEL_TAGS => { return "Tags"; }
+        JOSHUA_PANEL_NPC => { return "Npc"; }
+        JOSHUA_PANEL_SCRIPTS => { return "Scripts"; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_editor_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room in the editor");
+}
+
+# ── the selection ────────────────────
+
+# What is selected: `entities` has the two halves of each ID, in the order of selecting, and nobody twice.
+# rust src/editor.rs: Selection
+struct JoshuaSelection { entities; }
+
+# What an address of a selection is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_selection_of(p): *JoshuaSelection { return p; }
+
+# An empty selection. Whoever makes it gives it back with joshua_selection_free.
+# rust src/editor.rs: Selection::new, Selection::default
+#must_use
+fn joshua_selection_new(err: *JoshuaError): Result {
+    var s: *JoshuaSelection = joshua_selection_of(alloc_via(fl_allocator(), sizeof(JoshuaSelection)));
+    if (s == 0) { return _joshua_editor_no_memory(err); }
+    s.entities = vec_with_capacity_a(fl_allocator(), 0);
+    if (s.entities != 0) { return Ok(s); }
+    free_via(fl_allocator(), s);
+    return _joshua_editor_no_memory(err);
+}
+
+# Gives a selection back. 0 is fine.
+fn joshua_selection_free(s: *JoshuaSelection): i64 {
+    if (s == 0) { return 0; }
+    vec_free_a(fl_allocator(), s.entities);
+    return free_via(fl_allocator(), s);
+}
+
+# How many are selected.
+# rust src/editor.rs: Selection::count
+#must_use
+fn joshua_selection_count(s: *JoshuaSelection): i64 { return vec_len(s.entities) / 2; }
+
+# Whether nobody is.
+# rust src/editor.rs: Selection::is_empty
+#must_use
+fn joshua_selection_is_empty(s: *JoshuaSelection): i64 { return vec_len(s.entities) == 0; }
+
+# The ID of the one that was selected as number i, from 0.
+fn joshua_selection_entity(s: *JoshuaSelection, i, id: *JoshuaEntityId): i64 {
+    return _joshua_ids_get(s.entities, i, id);
+}
+
+# Whether an entity is selected.
+# rust src/editor.rs: Selection::contains
+#must_use
+fn joshua_selection_contains(s: *JoshuaSelection, id: *JoshuaEntityId): i64 {
+    return _joshua_ids_find(s.entities, id) >= 0;
+}
+
+# Selects this one alone. After an `Err`, which there is only without memory, all is as it was.
+# rust src/editor.rs: Selection::select
+#must_use
+fn joshua_selection_select(s: *JoshuaSelection, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    if (vec_reserve_a(fl_allocator(), s.entities, 2) != 0) { return _joshua_editor_no_memory(err); }
+    joshua_selection_clear(s);
+    return joshua_selection_add(s, id, err);
+}
+
+# Selects this one too.
+# rust src/editor.rs: Selection::add
+#must_use
+fn joshua_selection_add(s: *JoshuaSelection, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    if (joshua_selection_contains(s, id) == 1) { return Ok(0); }
+    if (_joshua_room(s.entities, 2) != 0) { return _joshua_editor_no_memory(err); }
+    vec_push_a(fl_allocator(), s.entities, id.high);
+    vec_push_a(fl_allocator(), s.entities, id.low);
+    return Ok(0);
+}
+
+# Selects this one no longer.
+# rust src/editor.rs: Selection::remove
+fn joshua_selection_remove(s: *JoshuaSelection, id: *JoshuaEntityId): i64 {
+    var at = _joshua_ids_find(s.entities, id);
+    if (at < 0) { return 0; }
+    vec_remove(s.entities, 2 * at);
+    vec_remove(s.entities, 2 * at);
+    return 0;
+}
+
+# Selects this one too, or no longer if it is.
+# rust src/editor.rs: Selection::toggle
+#must_use
+fn joshua_selection_toggle(s: *JoshuaSelection, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    if (joshua_selection_contains(s, id) == 0) { return joshua_selection_add(s, id, err); }
+    return Ok(joshua_selection_remove(s, id));
+}
+
+# Selects nobody.
+# rust src/editor.rs: Selection::clear
+fn joshua_selection_clear(s: *JoshuaSelection): i64 { return vec_truncate(s.entities, 0); }
+
+# The ID number i of a list that has two halves for each.
+fn _joshua_ids_get(list, i, id: *JoshuaEntityId): i64 {
+    id.high = vec_get(list, 2 * i);
+    id.low = vec_get(list, 2 * i + 1);
+    return 0;
+}
+
+# Which one of such a list an ID is, or -1.
+#must_use
+fn _joshua_ids_find(list, id: *JoshuaEntityId): i64 {
+    for (var i = 0; i < vec_len(list); i += 2) {
+        if (vec_get(list, i) == id.high && vec_get(list, i + 1) == id.low) { return i / 2; }
+    }
+    return -1;
+}
+
+# A second list like this one, or 0 without memory.
+#must_use
+fn _joshua_ids_copy(list): i64 {
+    var c = vec_with_capacity_a(fl_allocator(), vec_len(list));
+    if (c == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { vec_push_a(fl_allocator(), c, vec_get(list, i)); }
+    return c;
+}
+
+# Whether two such lists are the same.
+#must_use
+fn _joshua_ids_same(a, b): i64 {
+    if (vec_len(a) != vec_len(b)) { return 0; }
+    for (var i = 0; i < vec_len(a); i += 1) {
+        if (vec_get(a, i) != vec_get(b, i)) { return 0; }
+    }
+    return 1;
+}
+
+# ── commands ────────────────────
+
+# What a command does. They are never renumbered.
+# rust src/editor.rs: EditorCommand
+enum JoshuaEditorCommandKind {
+    JOSHUA_EDITOR_SELECT_ENTITY = 0;                       # this one alone
+    JOSHUA_EDITOR_TOGGLE_SELECTION = 1;                    # this one too, or no longer if it is selected
+    JOSHUA_EDITOR_DESELECT_ALL = 2;
+    JOSHUA_EDITOR_MOVE_ENTITY = 3;
+    JOSHUA_EDITOR_ROTATE_ENTITY = 4;
+    JOSHUA_EDITOR_DELETE_ENTITY = 5;
+    JOSHUA_EDITOR_SPAWN_FROM_TEMPLATE = 6;                 # and selects it
+    JOSHUA_EDITOR_UPDATE_ENTITY = 7;                       # its name, kind, tags, properties and so on
+    JOSHUA_EDITOR_SET_NPC = 8;
+    JOSHUA_EDITOR_GROUP = 9;                               # several that are done and undone together
+}
+
+# A command. Of these it has what its kind needs, and the others are 0: the `entity_id` that it is for; where the
+# entity was, `from`, which the editor fills in, and where it will be, `to`, as a place, a rotation or the place of a
+# new one; the name of a `template`; the `entity` as it should be, whose ID says which one it is; the `npc` that it
+# gets, or 0 for that of its template; and the `commands` of a group.
+struct JoshuaEditorCommand {
+    kind;
+    entity_id: JoshuaEntityId;
+    from: HVec3d;
+    to: HVec3d;
+    template: Str;
+    entity: *JoshuaEntity;
+    npc: *JoshuaSceneNpcConfig;
+    commands;
+}
+
+# What an address of a command is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_editor_command_of(p): *JoshuaEditorCommand { return p; }
+
+# Selects an entity. Whoever makes a command gives it back with joshua_editor_command_free, until an editor or a group
+# takes it.
+#must_use
+fn joshua_editor_command_select(id: *JoshuaEntityId, err: *JoshuaError): Result {
+    return _joshua_editor_command_make(JOSHUA_EDITOR_SELECT_ENTITY, id, 0, err);
+}
+
+# Selects an entity too, or no longer.
+#must_use
+fn joshua_editor_command_toggle_selection(id: *JoshuaEntityId, err: *JoshuaError): Result {
+    return _joshua_editor_command_make(JOSHUA_EDITOR_TOGGLE_SELECTION, id, 0, err);
+}
+
+# Selects nobody.
+#must_use
+fn joshua_editor_command_deselect_all(err: *JoshuaError): Result {
+    return _joshua_editor_command_make(JOSHUA_EDITOR_DESELECT_ALL, 0, 0, err);
+}
+
+# Moves an entity to a place.
+#must_use
+fn joshua_editor_command_move_entity(id: *JoshuaEntityId, to: *HVec3d, err: *JoshuaError): Result {
+    return _joshua_editor_command_make(JOSHUA_EDITOR_MOVE_ENTITY, id, to, err);
+}
+
+# Turns an entity: `to` is its pitch, yaw and roll in radians.
+#must_use
+fn joshua_editor_command_rotate_entity(id: *JoshuaEntityId, to: *HVec3d, err: *JoshuaError): Result {
+    return _joshua_editor_command_make(JOSHUA_EDITOR_ROTATE_ENTITY, id, to, err);
+}
+
+# Deletes an entity.
+#must_use
+fn joshua_editor_command_delete_entity(id: *JoshuaEntityId, err: *JoshuaError): Result {
+    return _joshua_editor_command_make(JOSHUA_EDITOR_DELETE_ENTITY, id, 0, err);
+}
+
+# Puts an entity made by a template of the scene somewhere, and selects it.
+#must_use
+fn joshua_editor_command_spawn_from_template(template: Str, place: *HVec3d, err: *JoshuaError): Result {
+    _joshua_need_utf8(template, err)?;
+    var made = _joshua_editor_command_make(JOSHUA_EDITOR_SPAWN_FROM_TEMPLATE, 0, place, err)?;
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(made);
+    c.template = _joshua_keep(template);
+    if (c.template != 0) { return Ok(c); }
+    joshua_editor_command_free(c);
+    return _joshua_editor_no_memory(err);
+}
+
+# Makes an entity what `e` is: a changed copy of it, with its ID. The command owns `e` from then on, but not after an
+# `Err`.
+#must_use
+fn joshua_editor_command_update_entity(e: *JoshuaEntity, err: *JoshuaError): Result {
+    var made = _joshua_editor_command_make(JOSHUA_EDITOR_UPDATE_ENTITY, joshua_entity_id(e), 0, err)?;
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(made);
+    c.entity = e;
+    return Ok(c);
+}
+
+# Says who an entity is, or with 0 that its template does, if it has one. The command owns `npc` from then on, but not
+# after an `Err`.
+#must_use
+fn joshua_editor_command_set_npc(id: *JoshuaEntityId, npc: *JoshuaSceneNpcConfig, err: *JoshuaError): Result {
+    var made = _joshua_editor_command_make(JOSHUA_EDITOR_SET_NPC, id, 0, err)?;
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(made);
+    c.npc = npc;
+    return Ok(c);
+}
+
+# A group without commands yet: see joshua_editor_command_add. They are undone together, and if one fails, none is
+# done.
+#must_use
+fn joshua_editor_command_group(err: *JoshuaError): Result {
+    var made = _joshua_editor_command_make(JOSHUA_EDITOR_GROUP, 0, 0, err)?;
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(made);
+    c.commands = vec_with_capacity_a(fl_allocator(), 0);
+    if (c.commands != 0) { return Ok(c); }
+    joshua_editor_command_free(c);
+    return _joshua_editor_no_memory(err);
+}
+
+# Adds a command behind the others of a group, which owns it from then on, but not after an `Err`.
+#must_use
+fn joshua_editor_command_add(group: *JoshuaEditorCommand, c: *JoshuaEditorCommand, err: *JoshuaError): Result {
+    if (group.kind != JOSHUA_EDITOR_GROUP) {
+        return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "only a group has commands");
+    }
+    if (vec_push_a(fl_allocator(), group.commands, c) < 0) { return _joshua_editor_no_memory(err); }
+    return Ok(0);
+}
+
+# A command with an ID and a place, each of which can be 0.
+#must_use
+fn _joshua_editor_command_make(kind, id: *JoshuaEntityId, to: *HVec3d, err: *JoshuaError): Result {
+    var own = alloc_via(fl_allocator(), sizeof(JoshuaEditorCommand));
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(own);
+    if (c == 0) { return _joshua_editor_no_memory(err); }
+    memset(c, 0, sizeof(JoshuaEditorCommand));
+    c.kind = kind;
+    if (id != 0) { c.entity_id = *id; }
+    if (to != 0) { c.to = *to; }
+    return Ok(c);
+}
+
+# Gives a command back with all that is in it. 0 is fine.
+fn joshua_editor_command_free(c: *JoshuaEditorCommand): i64 {
+    if (c == 0) { return 0; }
+    _joshua_give_back(c.template);
+    joshua_entity_free(c.entity);
+    joshua_scene_npc_config_free(c.npc);
+    if (c.commands != 0) { _joshua_editor_commands_free(c.commands); }
+    return free_via(fl_allocator(), c);
+}
+
+# Gives a list of commands back with all of them.
+fn _joshua_editor_commands_free(list): i64 {
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_editor_command_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# The name of a kind of command, or 0 for a number that is none.
+#must_use
+fn joshua_editor_command_kind_name(kind): cstring {
+    match kind {
+        JOSHUA_EDITOR_SELECT_ENTITY => { return "Select"; }
+        JOSHUA_EDITOR_TOGGLE_SELECTION => { return "ToggleSelection"; }
+        JOSHUA_EDITOR_DESELECT_ALL => { return "DeselectAll"; }
+        JOSHUA_EDITOR_MOVE_ENTITY => { return "MoveEntity"; }
+        JOSHUA_EDITOR_ROTATE_ENTITY => { return "RotateEntity"; }
+        JOSHUA_EDITOR_DELETE_ENTITY => { return "DeleteEntity"; }
+        JOSHUA_EDITOR_SPAWN_FROM_TEMPLATE => { return "SpawnFromTemplate"; }
+        JOSHUA_EDITOR_UPDATE_ENTITY => { return "UpdateEntity"; }
+        JOSHUA_EDITOR_SET_NPC => { return "SetNpc"; }
+        JOSHUA_EDITOR_GROUP => { return "Group"; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# The place of a command in memory where it moves something from, and to.
+#must_use
+fn _joshua_editor_command_from(c: *JoshuaEditorCommand): *HVec3d {
+    var p = c;
+    return p + offsetof(JoshuaEditorCommand, from);
+}
+
+# See _joshua_editor_command_from.
+#must_use
+fn _joshua_editor_command_to(c: *JoshuaEditorCommand): *HVec3d {
+    var p = c;
+    return p + offsetof(JoshuaEditorCommand, to);
+}
+
+# The ID that a command is for.
+#must_use
+fn joshua_editor_command_entity_id(c: *JoshuaEditorCommand): *JoshuaEntityId {
+    var p = c;
+    return p + offsetof(JoshuaEditorCommand, entity_id);
+}
+
+# ── the state ────────────────────
+
+# What a user interface shows besides the scene: the mode, what is selected, the grid, and the commands that can be
+# undone and done again, each list with the last one at its end. The lists only name them. JoshuaSceneEditor has what it
+# takes to undo them, and it alone changes the state that is in it.
+# rust src/editor.rs: EditorState
+struct JoshuaEditorState {
+    mode;
+    selection: *JoshuaSelection;
+    undo_stack;
+    redo_stack;
+    show_grid;
+    grid_spacing: f64;
+    snap_to_grid;
+}
+
+# What an address of a state is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_editor_state_of(p): *JoshuaEditorState { return p; }
+
+# The state of an editor that has just been opened: selecting, nobody selected, a visible grid of 1 that nothing snaps
+# to. Whoever makes it gives it back with joshua_editor_state_free.
+# rust src/editor.rs: EditorState::new, EditorState::default
+#must_use
+fn joshua_editor_state_new(err: *JoshuaError): Result {
+    var s: *JoshuaEditorState = joshua_editor_state_of(alloc_via(fl_allocator(), sizeof(JoshuaEditorState)));
+    if (s == 0) { return _joshua_editor_no_memory(err); }
+    memset(s, 0, sizeof(JoshuaEditorState));
+    s.mode = JOSHUA_EDITOR_SELECT;
+    s.show_grid = 1;
+    s.grid_spacing = 1.0;
+    s.undo_stack = vec_with_capacity_a(fl_allocator(), 0);
+    s.redo_stack = vec_with_capacity_a(fl_allocator(), 0);
+    var t, v = joshua_selection_new(err);
+    if (t == Ok) { s.selection = joshua_selection_of(v); }
+    if (t == Ok && s.undo_stack != 0 && s.redo_stack != 0) { return Ok(s); }
+    joshua_editor_state_free(s);
+    return _joshua_editor_no_memory(err);
+}
+
+# Gives a state back with its commands. 0 is fine.
+fn joshua_editor_state_free(s: *JoshuaEditorState): i64 {
+    if (s == 0) { return 0; }
+    joshua_selection_free(s.selection);
+    if (s.undo_stack != 0) { _joshua_editor_commands_free(s.undo_stack); }
+    if (s.redo_stack != 0) { _joshua_editor_commands_free(s.redo_stack); }
+    return free_via(fl_allocator(), s);
+}
+
+# Whether places snap to the grid. They don't on one whose spacing is 0, negative, infinite or no number.
+#must_use
+fn _joshua_editor_state_snaps(s: *JoshuaEditorState): i64 {
+    return s.snap_to_grid != 0 && s.grid_spacing > 0.0 && f64_is_finite(s.grid_spacing) == 1;
+}
+
+# The point of the grid that is nearest to a place, or the place itself when snapping is off: 1 when it is in `out`, and
+# 0 without memory. The spacing is the decimal that is written, so the third point on a grid of 0.1 is 0.3 (C13).
+# rust src/editor.rs: EditorState::snap
+#must_use
+fn joshua_editor_state_snap(s: *JoshuaEditorState, place: *HVec3d, out: *HVec3d): i64 {
+    var p: HVec3d;
+    p = *place;
+    if (_joshua_editor_state_snaps(s) == 1) {
+        var x: *f64 = &p;
+        for (var i = 0; i < 3; i += 1) {
+            var one: f64[1];
+            if (_joshua_snap(x[i], s.grid_spacing, &one) == 0) { return 0; }
+            x[i] = one[0];
+        }
+    }
+    *out = p;
+    return 1;
+}
+
+# Notes a command that was done: it can be undone, and what was undone before can't be done again. The state owns it
+# from then on, but not after an `Err`. This doesn't do the command. joshua_scene_editor_run does both.
+# rust src/editor.rs: EditorState::execute
+#must_use
+fn joshua_editor_state_execute(s: *JoshuaEditorState, c: *JoshuaEditorCommand, err: *JoshuaError): Result {
+    if (_joshua_editor_state_room(s) == 0) { return _joshua_editor_no_memory(err); }
+    for (var i = 0; i < vec_len(s.redo_stack); i += 1) { joshua_editor_command_free(vec_get(s.redo_stack, i)); }
+    vec_truncate(s.redo_stack, 0);
+    vec_push_a(fl_allocator(), s.undo_stack, c);
+    return Ok(0);
+}
+
+# Makes room for one more command, wherever it goes: 1, or 0 without memory. Undoing and doing again take none then.
+#must_use
+fn _joshua_editor_state_room(s: *JoshuaEditorState): i64 {
+    return _joshua_lists_room(s.undo_stack, s.redo_stack);
+}
+
+# The same for any two lists between which things go back and forth.
+#must_use
+fn _joshua_lists_room(a, b): i64 {
+    var all = vec_len(a) + vec_len(b) + 1;
+    if (vec_cap(a) < all && vec_reserve_a(fl_allocator(), a, 2 * all - vec_len(a)) != 0) { return 0; }
+    return vec_cap(b) >= all || vec_reserve_a(fl_allocator(), b, 2 * all - vec_len(b)) == 0;
+}
+
+# Takes the last command that can be undone, and notes that it can be done again. It belongs to the state still. 0 when
+# there is none.
+# rust src/editor.rs: EditorState::undo
+fn joshua_editor_state_undo(s: *JoshuaEditorState): *JoshuaEditorCommand {
+    return joshua_editor_command_of(_joshua_lists_pass(s.undo_stack, s.redo_stack));
+}
+
+# The same the other way round.
+# rust src/editor.rs: EditorState::redo
+fn joshua_editor_state_redo(s: *JoshuaEditorState): *JoshuaEditorCommand {
+    return joshua_editor_command_of(_joshua_lists_pass(s.redo_stack, s.undo_stack));
+}
+
+# Takes the last one of a list and puts it at the end of another, which has room for it. 0 when there is none.
+fn _joshua_lists_pass(from, to): i64 {
+    if (vec_len(from) == 0) { return 0; }
+    var one = vec_pop(from);
+    vec_push_a(fl_allocator(), to, one);
+    return one;
+}
+
+# Whether there is something to undo.
+# rust src/editor.rs: EditorState::can_undo
+#must_use
+fn joshua_editor_state_can_undo(s: *JoshuaEditorState): i64 { return vec_len(s.undo_stack) > 0; }
+
+# Whether there is something to do again.
+# rust src/editor.rs: EditorState::can_redo
+#must_use
+fn joshua_editor_state_can_redo(s: *JoshuaEditorState): i64 { return vec_len(s.redo_stack) > 0; }
+
+# ── JSON ────────────────────
+
+# A mode as JSON: `"Select"`. `Ok` with a Str in the memory of `al`.
+# rust src/editor.rs: EditorMode::json
+#must_use
+fn joshua_editor_mode_to_json(mode, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_editor_mode_value, mode, al, err);
+}
+
+# `Ok` with the mode that such a text names.
+#must_use
+fn joshua_editor_mode_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_editor_mode_read(&d, v, 0); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A panel as JSON: `"Transform"`.
+# rust src/editor.rs: InspectorPanel::json
+#must_use
+fn joshua_inspector_panel_to_json(panel, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_inspector_panel_value, panel, al, err);
+}
+
+# `Ok` with the panel that such a text names.
+#must_use
+fn joshua_inspector_panel_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_inspector_panel_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A selection as JSON: `{"entities":["…"]}`.
+# rust src/editor.rs: Selection::json
+#must_use
+fn joshua_selection_to_json(s: *JoshuaSelection, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_selection_value, s, al, err);
+}
+
+# A new selection from such a text.
+#must_use
+fn joshua_selection_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_selection_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A command as JSON, in the shape of 0.2.0: `"DeselectAll"`, `{"Select":{"entity_id":"…"}}`. Groups in groups can be so
+# deep that nobody could load them: that is an error (C23).
+# rust src/editor.rs: EditorCommand::json
+#must_use
+fn joshua_editor_command_to_json(c: *JoshuaEditorCommand, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_editor_command_document, c, al, err);
+}
+
+# A new command from such a text.
+#must_use
+fn joshua_editor_command_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_editor_command_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A state as JSON: `{"mode":"Select","selection":{"entities":[]},"undo_stack":[],"redo_stack":[],"show_grid":true,
+# "grid_spacing":1.0,"snap_to_grid":false}`.
+# rust src/editor.rs: EditorState::json
+#must_use
+fn joshua_editor_state_to_json(s: *JoshuaEditorState, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_editor_state_document, s, al, err);
+}
+
+# A new state from such a text.
+#must_use
+fn joshua_editor_state_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_editor_state_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A mode as bayan's value. See _joshua_entity_value for 0.
+fn _joshua_editor_mode_value(d: *JoshuaJson, mode): i64 { return _joshua_json_name(d, joshua_editor_mode_name(mode)); }
+
+# A panel as bayan's value.
+fn _joshua_inspector_panel_value(d: *JoshuaJson, panel): i64 {
+    return _joshua_json_name(d, joshua_inspector_panel_name(panel));
+}
+
+# The name of something as bayan's value. One that has none, 0, can't be saved.
+fn _joshua_json_name(d: *JoshuaJson, name: cstring): i64 {
+    if (name != 0) { return _joshua_json_cstr(d, name); }
+    d.why = "has a number that stands for nothing, and can't be saved";
+    return 0;
+}
+
+# The mode that a value names.
+#must_use
+fn _joshua_editor_mode_read(d: *JoshuaJson, v, key: cstring): Result {
+    for (var mode = JOSHUA_EDITOR_SELECT; mode <= JOSHUA_EDITOR_PLAY; mode += 1) {
+        if (bayan_json_v_is_str(v) == true && str_eq_cstr(bayan_json_v_str(v), joshua_editor_mode_name(mode)) == 1) {
+            return Ok(mode);
+        }
+    }
+    return _joshua_json_wrong(d, key, "has to be Select, Translate, Rotate, Scale, Place or Play");
+}
+
+# The panel that a value names.
+#must_use
+fn _joshua_inspector_panel_read(d: *JoshuaJson, v): Result {
+    for (var panel = JOSHUA_PANEL_TRANSFORM; panel <= JOSHUA_PANEL_SCRIPTS; panel += 1) {
+        if (bayan_json_v_is_str(v) == true
+          && str_eq_cstr(bayan_json_v_str(v), joshua_inspector_panel_name(panel)) == 1) { return Ok(panel); }
+    }
+    return _joshua_json_wrong(d, 0, "has to be Transform, Properties, Tags, Npc or Scripts");
+}
+
+# A selection as bayan's value.
+fn _joshua_selection_value(d: *JoshuaJson, s: *JoshuaSelection): i64 {
+    return _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), "entities", _joshua_ids_value(d, s.entities));
+}
+
+# A list of IDs as bayan's value.
+fn _joshua_ids_value(d: *JoshuaJson, list): i64 {
+    var all = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < vec_len(list) / 2 && all != 0; i += 1) {
+        var id: JoshuaEntityId;
+        _joshua_ids_get(list, i, &id);
+        var one = _joshua_uuid_value(d, &id);
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { return 0; }
+    }
+    return all;
+}
+
+# Makes a new selection of bayan's value.
+#must_use
+fn _joshua_selection_read(d: *JoshuaJson, v): Result {
+    var list = _joshua_ids_read(d, _joshua_json_need_list(d, v, "entities")?, "entities")?;
+    var t, s = joshua_selection_new(d.err);
+    if (t == Err) {
+        vec_free_a(fl_allocator(), list);
+        return Err(s);
+    }
+    var made: *JoshuaSelection = joshua_selection_of(s);
+    vec_free_a(fl_allocator(), made.entities);
+    made.entities = list;
+    return Ok(made);
+}
+
+# Makes a new list of the IDs in the list `all` of the field `key`. Nobody is in it twice.
+#must_use
+fn _joshua_ids_read(d: *JoshuaJson, all, key: cstring): Result {
+    var n = bayan_json_v_arr_len(all);
+    var there = map_new_str_a(d.tree);
+    var ids = alloc_via(d.tree, sizeof(JoshuaEntityId) * n + 8);
+    if (there == 0 || ids == 0) { return _joshua_json_no_memory(d); }
+    for (var i = 0; i < n; i += 1) {
+        var id = ids + sizeof(JoshuaEntityId) * i;
+        _joshua_uuid_read(d, bayan_json_v_arr_get(all, i), key, id)?;
+        var name = str_new_a(d.tree, id, sizeof(JoshuaEntityId));
+        if (name == 0) { return _joshua_json_no_memory(d); }
+        if (map_has(there, name) == 1) { return _joshua_json_wrong(d, key, "has somebody twice"); }
+        if (map_set_a(d.tree, there, name, 1) != 0) { return _joshua_json_no_memory(d); }
+    }
+    var list = vec_with_capacity_a(fl_allocator(), 2 * n);
+    if (list == 0) { return _joshua_editor_no_memory(d.err); }
+    for (var i = 0; i < 2 * n; i += 1) { vec_push_a(fl_allocator(), list, load64(ids + 8 * i)); }
+    return Ok(list);
+}
+
+# A command as a document of its own.
+fn _joshua_editor_command_document(d: *JoshuaJson, c: *JoshuaEditorCommand): i64 {
+    return _joshua_json_loadable(d, _joshua_editor_command_value(d, c));
+}
+
+# A command as bayan's value.
+fn _joshua_editor_command_value(d: *JoshuaJson, c: *JoshuaEditorCommand): i64 {
+    var name = joshua_editor_command_kind_name(c.kind);
+    if (c.kind == JOSHUA_EDITOR_DESELECT_ALL || name == 0) { return _joshua_json_name(d, name); }
+    var v = bayan_json_v_obj_new_a(d.tree);
+    if (c.kind == JOSHUA_EDITOR_GROUP) {
+        v = _joshua_json_put(d, v, "commands", _joshua_editor_commands_value(d, c.commands));
+    } elif (c.kind == JOSHUA_EDITOR_SPAWN_FROM_TEMPLATE) {
+        v = _joshua_json_put(d, v, "template", bayan_json_v_str_new_a(d.tree, c.template));
+        v = _joshua_json_put(d, v, "position", _joshua_json_three(d, "position", _joshua_editor_command_to(c)));
+    } elif (c.kind == JOSHUA_EDITOR_UPDATE_ENTITY) {
+        v = _joshua_json_put(d, v, "entity", _joshua_entity_value(d, c.entity));
+    } else { v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, joshua_editor_command_entity_id(c))); }
+    if (c.kind == JOSHUA_EDITOR_MOVE_ENTITY || c.kind == JOSHUA_EDITOR_ROTATE_ENTITY) {
+        v = _joshua_json_put(d, v, "from", _joshua_json_three(d, "from", _joshua_editor_command_from(c)));
+        v = _joshua_json_put(d, v, "to", _joshua_json_three(d, "to", _joshua_editor_command_to(c)));
+    }
+    if (c.kind == JOSHUA_EDITOR_SET_NPC) {
+        v = _joshua_json_put(d, v, "npc", _joshua_scene_npc_config_value(d, c.npc));
+    }
+    return _joshua_json_put(d, bayan_json_v_obj_new_a(d.tree), name, v);
+}
+
+# A list of commands as bayan's value.
+fn _joshua_editor_commands_value(d: *JoshuaJson, list): i64 {
+    var all = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < vec_len(list) && all != 0; i += 1) {
+        var one = _joshua_editor_command_value(d, vec_get(list, i));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { return 0; }
+    }
+    return all;
+}
+
+# Makes a new command of bayan's value.
+#must_use
+fn _joshua_editor_command_read(d: *JoshuaJson, v): Result {
+    if (bayan_json_v_is_str(v) == true && str_eq_cstr(bayan_json_v_str(v), "DeselectAll") == 1) {
+        return joshua_editor_command_deselect_all(d.err);
+    }
+    var what = "has to be a command of the editor";
+    if (bayan_json_v_is_str(v) == true) { return _joshua_json_wrong(d, 0, what); }
+    var inner = _joshua_json_need_one(d, v, 0)?;
+    var kind = JOSHUA_EDITOR_SELECT_ENTITY;
+    while (kind <= JOSHUA_EDITOR_GROUP
+      && str_eq_cstr(bayan_json_v_obj_key(v, 0), joshua_editor_command_kind_name(kind)) == 0) { kind = kind + 1; }
+    if (kind > JOSHUA_EDITOR_GROUP || kind == JOSHUA_EDITOR_DESELECT_ALL) { return _joshua_json_wrong(d, 0, what); }
+    if (kind == JOSHUA_EDITOR_GROUP) { return _joshua_editor_group_read(d, inner); }
+    if (kind == JOSHUA_EDITOR_SPAWN_FROM_TEMPLATE) {
+        var name: Str = _joshua_json_need_text(d, inner, "template")?;
+        var place: HVec3d;
+        _joshua_json_need_three(d, inner, "position", &place)?;
+        return joshua_editor_command_spawn_from_template(name, &place, d.err);
+    }
+    if (kind == JOSHUA_EDITOR_UPDATE_ENTITY) {
+        var e: *JoshuaEntity = joshua_entity_of(_joshua_entity_read(d, _joshua_json_need(d, inner, "entity")?)?);
+        var t, c = joshua_editor_command_update_entity(e, d.err);
+        if (t == Ok) { return Ok(c); }
+        joshua_entity_free(e);
+        return Err(c);
+    }
+    var id: JoshuaEntityId;
+    _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_id")?, "entity_id", &id)?;
+    if (kind == JOSHUA_EDITOR_SET_NPC) {
+        _joshua_json_need(d, inner, "npc")?;
+        var npc: *JoshuaSceneNpcConfig = joshua_scene_npc_config_of(_joshua_scene_npc_read(d, inner)?);
+        var t, c = joshua_editor_command_set_npc(&id, npc, d.err);
+        if (t == Ok) { return Ok(c); }
+        joshua_scene_npc_config_free(npc);
+        return Err(c);
+    }
+    var from: HVec3d;
+    var to: HVec3d;
+    hvec3d_set(&from, 0.0, 0.0, 0.0);
+    hvec3d_set(&to, 0.0, 0.0, 0.0);
+    if (kind == JOSHUA_EDITOR_MOVE_ENTITY || kind == JOSHUA_EDITOR_ROTATE_ENTITY) {
+        _joshua_json_need_three(d, inner, "from", &from)?;
+        _joshua_json_need_three(d, inner, "to", &to)?;
+    }
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(_joshua_editor_command_make(kind, &id, &to, d.err)?);
+    c.from = from;
+    return Ok(c);
+}
+
+# Makes a new group of what is behind its name.
+#must_use
+fn _joshua_editor_group_read(d: *JoshuaJson, inner): Result {
+    var all = _joshua_json_need_list(d, inner, "commands")?;
+    var list = _joshua_editor_commands_read(d, all)?;
+    var t, v = joshua_editor_command_group(d.err);
+    if (t == Err) {
+        _joshua_editor_commands_free(list);
+        return Err(v);
+    }
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(v);
+    vec_free_a(fl_allocator(), c.commands);
+    c.commands = list;
+    return Ok(c);
+}
+
+# Makes a new list of all commands in bayan's list.
+#must_use
+fn _joshua_editor_commands_read(d: *JoshuaJson, all): Result {
+    var list = vec_with_capacity_a(fl_allocator(), bayan_json_v_arr_len(all));
+    if (list == 0) { return _joshua_editor_no_memory(d.err); }
+    for (var i = 0; i < bayan_json_v_arr_len(all); i += 1) {
+        var t, c = _joshua_editor_command_read(d, bayan_json_v_arr_get(all, i));
+        if (t == Err) {
+            _joshua_editor_commands_free(list);
+            return Err(c);
+        }
+        vec_push_a(fl_allocator(), list, c);
+    }
+    return Ok(list);
+}
+
+# A state as a document of its own.
+fn _joshua_editor_state_document(d: *JoshuaJson, s: *JoshuaEditorState): i64 {
+    return _joshua_json_loadable(d, _joshua_editor_state_value(d, s));
+}
+
+# A state as bayan's value.
+fn _joshua_editor_state_value(d: *JoshuaJson, s: *JoshuaEditorState): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "mode", _joshua_editor_mode_value(d, s.mode));
+    v = _joshua_json_put(d, v, "selection", _joshua_selection_value(d, s.selection));
+    v = _joshua_json_put(d, v, "undo_stack", _joshua_editor_commands_value(d, s.undo_stack));
+    v = _joshua_json_put(d, v, "redo_stack", _joshua_editor_commands_value(d, s.redo_stack));
+    v = _joshua_json_put(d, v, "show_grid", bayan_json_v_bool_new_a(d.tree, s.show_grid != 0));
+    v = _joshua_json_put(d, v, "grid_spacing", _joshua_json_f64(d, "grid_spacing", s.grid_spacing));
+    return _joshua_json_put(d, v, "snap_to_grid", bayan_json_v_bool_new_a(d.tree, s.snap_to_grid != 0));
+}
+
+# Makes a new state of bayan's value.
+#must_use
+fn _joshua_editor_state_read(d: *JoshuaJson, v): Result {
+    var spacing: f64[1];
+    var mode = _joshua_editor_mode_read(d, _joshua_json_need(d, v, "mode")?, "mode")?;
+    _joshua_json_need_f64(d, v, "grid_spacing", &spacing)?;
+    var show = _joshua_json_need_bool(d, v, "show_grid")?;
+    var snap = _joshua_json_need_bool(d, v, "snap_to_grid")?;
+    var selected = _joshua_json_need(d, v, "selection")?;
+    var undo = _joshua_json_need_list(d, v, "undo_stack")?;
+    var redo = _joshua_json_need_list(d, v, "redo_stack")?;
+    var s: *JoshuaEditorState = joshua_editor_state_of(joshua_editor_state_new(d.err)?);
+    s.mode = mode;
+    s.grid_spacing = spacing[0];
+    s.show_grid = show;
+    s.snap_to_grid = snap;
+    var t, x = _joshua_selection_read(d, selected);
+    if (t == Ok) {
+        joshua_selection_free(s.selection);
+        s.selection = joshua_selection_of(x);
+        t, x = _joshua_editor_commands_read(d, undo);
+    }
+    if (t == Ok) {
+        _joshua_editor_commands_free(s.undo_stack);
+        s.undo_stack = x;
+        t, x = _joshua_editor_commands_read(d, redo);
+    }
+    if (t == Ok) {
+        _joshua_editor_commands_free(s.redo_stack);
+        s.redo_stack = x;
+        if (_joshua_editor_state_room(s) == 0) { t, x = _joshua_editor_no_memory(d.err); }
+    }
+    if (t == Ok) { return Ok(s); }
+    joshua_editor_state_free(s);
+    return Err(x);
+}

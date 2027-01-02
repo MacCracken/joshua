@@ -139,7 +139,7 @@ FAULTS = [
     ("elf aarch64", "an answer that is another one on aarch64", [("tests/answers.cyr", ASKED, ASKED + "#ifdef CYRIUS_ARCH_AARCH64\n        put_int(1);\n#endif\n")], "=== same on aarch64: FAILED"),
     ("bench", "a benchmark that ends with an error", [("tests/idle.bcyr", None, BENCH % "3")], "the benchmarks in"),
     ("fuzz", "a text that is a byte longer than its room", [("src/text.cyr", "    if (n < t.room - t.len) {", "    if (n <= t.room - t.len) {")], "fuzzing, tests/errors.fcyr"),
-    ("fuzz", "an entity that is replaced and not given back", [("src/world.cyr", "        vec_set(w.slots, slot, e);\n        if (old != e) { joshua_entity_free(old); }\n    } else {", "        vec_set(w.slots, slot, e);\n    } else {")], "fuzzing, tests/world.fcyr"),
+    ("fuzz", "an entity that is replaced and not given back", [("src/world.cyr", "if (old != e) { joshua_entity_free(old); }", "if (old == e) { joshua_entity_free(old); }")], "fuzzing, tests/world.fcyr"),
     ("fuzz", "a search that forgets who stands at the edge", [("src/reach.cyr", "return far < radius; }", "return far < radius; }\n    if (radius > 1.0) { return 0; }")], "fuzzing, tests/world.fcyr"),
     ("fuzz", "a clock that has no time at tick 0", [("src/clock.cyr", "    c.parts = 1.0;", "    c.parts = 0.0;")], "fuzzing, tests/simulation.fcyr"),
     ("fuzz", "an event that is lost in loading", [("src/event.cyr", "        vec_push_a(fl_allocator(), list, e);\n    }\n    d.list = 0;", "        if (i > 0) { vec_push_a(fl_allocator(), list, e); } else { joshua_tick_event_free(e); }\n    }\n    d.list = 0;")], "fuzzing, tests/"),
@@ -149,6 +149,13 @@ FAULTS = [
     ("elf", "a seed that stays after a scene was refused", [("src/scene.cyr", "        sim.config.seed = seed;", "        sim.config.seed = sim.config.seed;")], "scene on elf"),
     ("fuzz", "a template whose properties win", [("src/scene.cyr", "if (order < 0) {\n            list = from;", "if (order <= 0) {\n            list = from;")], "fuzzing, tests/scene.fcyr"),
     ("fuzz", "a text in CYML that is somebody else's", [("src/scene.cyr", "_joshua_scene_cyml_text(d, bayan_cyml_entry_body(e), bayan_cyml_entry_body_len(e))", "_joshua_scene_cyml_text(d, bayan_cyml_entry_body(e), bayan_cyml_entry_body_len(e) - 1)")], "fuzzing, tests/scene.fcyr"),
+    ("elf", "a deletion that is undone at the end of the list", [("src/scene_editor.cyr", "if (c.has_next == 1) { next = _joshua_editor_change_next(c); }", "if (c.has_next == 2) { next = _joshua_editor_change_next(c); }")], "scene_editor on elf"),
+    ("elf", "a selection in which each snaps by itself", [("src/scene_editor.cyr", "if (snaps == 1 && i == 0) {", "if (snaps == 1) {")], "scene_editor on elf"),
+    ("elf", "a table that keeps the marks of those who have gone", [("src/world.cyr", "        map_clear(w.index);\n", "")], "scene_editor on elf"),
+    ("elf", "selecting that counts as a change", [("src/scene_editor.cyr", "return e.saved_at < 0 || _joshua_scene_editor_changes(e, e.saved_at) == 1;", "return e.saved_at != vec_len(e.undo);")], "scene_editor on elf"),
+    ("truth", "a place between two points that goes to the nearer one to 0", [("src/grid.cyr", "+ 2.0 * low >= 0.0) { n = n + 1; }", "+ 2.0 * low > 0.0) { n = n + 1; }"), ("src/grid.cyr", "f64_from(whole) + 0.5));", "f64_from(whole) + 0.49));")], "an answer past 1 ulp"),
+    ("fuzz", "a command that failed and is another one then", [("src/scene_editor.cyr", "if (g.said != 0) { _joshua_editor_unsay(g.said); }", "if (g.said != 0) { vec_free_a(fl_allocator(), g.said); }")], "fuzzing, tests/scene_editor.fcyr"),
+    ("fuzz", "somebody who comes back beside their place", [("src/world.cyr", "{ return vec_len(w.slots); }\n    return at;", "{ return vec_len(w.slots); }\n    return at + 1;")], "fuzzing, tests/scene_editor.fcyr"),
     ("fuzz", "who hears by where others are now", [("src/npc.cyr", "        a.place = e.position;", "        a.place = *joshua_entity_position(joshua_world_next(w, &v));")], "fuzzing, tests/acting.fcyr"),
     ("fuzz", "a write past the end, in a folder", [("tests/logging/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
     ("fuzz", "a read past the end", [("tests/reach.fcyr", None, FUZZER % ("fmt_int(load64(p + 16));\n    println(\"\");\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
@@ -168,6 +175,21 @@ def edit(where, file, old, new):
         raise SystemExit(f"gates_faults.py: {file} has no {old[:60]!r}")
     with open(path, "w") as f:
         f.write(text.replace(old, new, 1))
+
+
+def stale(edits):
+    """What can't be planted, because the project has changed. Each edit of a file sees what those before it made of it."""
+    texts = {}
+    for file, old, new in edits:
+        path = os.path.join(ROOT, file)
+        if old is None:
+            texts[file] = new
+            continue
+        text = texts.get(file) or open(path).read()
+        if old not in text:
+            return f"{file} has no {old[:60]!r}"
+        texts[file] = text.replace(old, new, 1)
+    return None
 
 
 def plant(job):
@@ -197,6 +219,9 @@ def main():
     jobs = [(k, f) for k, f in enumerate(FAULTS) if not asked or set(f[0].split()) <= set(asked)]
     if not jobs:
         sys.exit(__doc__)
+    old = [f"{f[1]}: {why}" for _, f in jobs if (why := stale(f[2]))]
+    if old:                                          # before minutes are spent on the others
+        sys.exit("gates_faults.py: these can't be planted any more\n" + "\n".join(old))
     shutil.rmtree(COPIES, ignore_errors=True)
     wine = dict(os.environ, WINEPREFIX=os.path.join(ROOT, "build", "gates", "wine"), WINEDEBUG="-all")
     server = shutil.which("wineserver") if any("pe" in f[0].split() for _, f in jobs) and os.path.isfile(os.path.join(wine["WINEPREFIX"], "system.reg")) else None
@@ -204,13 +229,15 @@ def main():
         subprocess.run([server, "-w"], env=wine)
         subprocess.run([server, "-p"], env=wine)
     missed = 0
-    with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
-        for parts, what, good, how in pool.map(plant, jobs):
-            missed += not good
-            print(f"{parts:12}{what}: {how}", flush=True)
-    if server:
-        subprocess.run([server, "-k"], env=wine)
-    shutil.rmtree(COPIES, ignore_errors=True)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
+            for parts, what, good, how in pool.map(plant, jobs):
+                missed += not good
+                print(f"{parts:12}{what}: {how}", flush=True)
+    finally:                                         # whatever happens, or the next gates find a server that isn't theirs
+        if server:
+            subprocess.run([server, "-k"], env=wine)
+        shutil.rmtree(COPIES, ignore_errors=True)
     planted = sum(f[3] is not None for _, f in jobs)
     print(f"{planted} faults planted, {missed} wrong")
     sys.exit(missed > 0)

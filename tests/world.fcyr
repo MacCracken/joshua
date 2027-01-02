@@ -12,6 +12,7 @@ var ids: i64[MOST];
 var xs: f64[MOST];
 var on: i64[MOST];
 var next = 0;
+var nothing = 0;                                           # an allocator that gives nothing
 
 # A whole number from 0 to below n.
 fn below(n): i64 { return joshua_rng_u32(r) % n; }
@@ -59,6 +60,31 @@ fn leave(w: *JoshuaWorld): i64 {
         on[i] = on[i + 1];
     }
     return 1;
+}
+
+# Takes some out of the world, and puts them back where they were, the last one first, as an editor does that undoes.
+# That changes nothing in the simple world.
+fn come_back(w: *JoshuaWorld): i64 {
+    var gone = vec_new();
+    var behind = vec_new();                                # who came after each of them
+    for (var k = 1 + below(many); k > 0; k = k - 1) {
+        var at = 0;
+        var e: *JoshuaEntity = joshua_world_next(w, &at);
+        for (var i = below(joshua_world_count(w)); i > 0; i = i - 1) { e = joshua_world_next(w, &at); }
+        vec_push(behind, _joshua_world_after(w, joshua_entity_id(e)));
+        vec_push(gone, joshua_world_despawn(w, joshua_entity_id(e)));
+    }
+    fl_fail_after(0);                                      # for which there is no need for memory, nor for the table
+    var index_al = w.index_al;
+    w.index_al = nothing;
+    var fine = 1;
+    while (vec_len(gone) > 0) {
+        var next = vec_pop(behind);                        # an entity begins with its ID
+        fine = _joshua_world_put_before(w, vec_pop(gone), next) == 1 && fine == 1;
+    }
+    w.index_al = index_al;
+    fl_fail_after(-1);
+    return fine == 1 && same(w) == 1;
 }
 
 # Moves somebody in both.
@@ -149,6 +175,8 @@ fn main() {
     alloc_init();
     fl_init();
     r = alloc(sizeof(JoshuaRng));
+    nothing = test_allocator();
+    test_allocator_fail_after(nothing, 0);
     al = arena_allocator_growable(65536);
     joshua_rng_init(r, 1983, 4);
     var live = fl_live_count();
@@ -159,7 +187,8 @@ fn main() {
         reset_via(al);
         var what = below(100);
         var right = 1;
-        if (many == 0 || what < 35) { right = come(w); } elif (what < 60) { right = leave(w); }
+        if (many == 0 || what < 33) { right = come(w); } elif (what < 57) { right = leave(w); }
+        elif (what < 60) { right = come_back(w); }
         elif (what < 75) { right = move(w); }
         elif (what < 98) { right = finds(w); } else { right = saved(w); }
         if (right == 0 || (i % 16 == 0 && same(w) == 0)) {

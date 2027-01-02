@@ -1,0 +1,352 @@
+# scene_editor.fcyr — edits scenes by chance, and keeps its own record of how all looked after each step. Undoing and
+# doing again have to lead to exactly these, a command that fails may change nothing, and whether there is something to
+# save has to be what the record says. Editors are saved and loaded in between, and saved texts with a few bytes changed
+# are loaded, which gives an editor that goes back and forth as well, or an error with words.
+
+const ROUNDS = 260;
+const MOVES = 45;
+
+var r = 0;
+var al = 0;                                                # for texts
+var err = 0;
+var e = 0;                                                 # the editor
+var looks = 0;                                             # the record: how all looked at each place of the history
+var changes = 0;                                           # and whether the step after that changes the scene
+var now = 0;                                               # where in it the editor is
+var saved = 0;                                             # where it was saved, or -1
+var nothing = 0;                                           # an allocator that gives nothing
+var index_al = 0;                                          # that of the world's table meanwhile
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# A number that all bytes of a text go into.
+fn hash(h, text: Str): i64 {
+    for (var k = 0; k < str_len(text); k += 1) { h = (h ^ load8(str_data(text) + k)) * 0x100000001B3; }
+    return h;
+}
+
+# A text that there has to be.
+fn text_of(t, v): Str {
+    if (t == Ok) { return v; }
+    println(joshua_error_text(err));
+    return str_from_a(al, "");
+}
+
+# How the scene looks, and the order and IDs of who is in it.
+fn scene_look(x: *JoshuaSceneEditor): i64 {
+    var t, s = joshua_scene_editor_to_scene(x, err);
+    if (t == Err) { return 0; }
+    var u, text = joshua_scene_definition_to_json(s, al, err);
+    var h = hash(0xCBF29CE484222325, text_of(u, text));
+    joshua_scene_definition_free(joshua_scene_definition_of(s));
+    u, text = joshua_world_to_json(joshua_scene_editor_world(x), al, err);
+    return hash(h, text_of(u, text));
+}
+
+# The same with who is selected.
+fn look(x: *JoshuaSceneEditor): i64 {
+    var t, text = joshua_selection_to_json(joshua_scene_editor_state(x).selection, al, err);
+    return hash(scene_look(x), text_of(t, text));
+}
+
+# A place, most often between the points of a grid.
+fn place(p: *HVec3d): i64 {
+    return hvec3d_set(p, f64_from(below(200)) / 16.0, f64_from(below(7)) / 10.0, -(f64_from(below(200)) / 7.0));
+}
+
+# A short word.
+fn word(): Str {
+    var sb = str_builder_new_a(al);
+    for (var i = 1 + below(2); i > 0; i = i - 1) { str_builder_putc(sb, 97 + below(3)); }
+    return str_builder_build_a(al, sb);
+}
+
+# The ID of somebody who is there, or now and then of nobody.
+fn somebody(id: *JoshuaEntityId): i64 {
+    joshua_entity_id_from_seed(id, 5, 5);
+    var k = below(joshua_world_count(joshua_scene_editor_world(e)) + 1);
+    if (below(20) == 0) { return 0; }
+    var at = 0;
+    var one: *JoshuaEntity = joshua_world_next(joshua_scene_editor_world(e), &at);
+    while (one != 0) {
+        *id = one.id;
+        if (k == 0) { return 1; }
+        k = k - 1;
+        one = joshua_world_next(joshua_scene_editor_world(e), &at);
+    }
+    return 1;
+}
+
+# A changed copy of somebody.
+fn changed(id: *JoshuaEntityId) {
+    var one: *JoshuaEntity = joshua_world_get(joshua_scene_editor_world(e), id);
+    var t = Ok;
+    var v = 0;
+    if (one == 0) { t, v = joshua_entity_new("nobody", JOSHUA_ENTITY_PROP, err); } else {
+        t, v = joshua_entity_copy(one, err);
+    }
+    var c: *JoshuaEntity = joshua_entity_of(v);
+    var what = below(7);
+    if (what == 0) { t, v = joshua_entity_rename(c, word(), err); }
+    if (what == 1) { t, v = joshua_entity_tag(c, word(), err); }
+    if (what == 2 && vec_len(c.tags) > 0) { joshua_entity_untag(c, vec_get(c.tags, 0)); }
+    if (what == 3) { t, v = joshua_entity_set(c, word(), bayan_json_v_int_new_a(al, below(3)), err); }
+    if (what == 4 && vec_len(c.properties) > 0) { joshua_entity_unset(c, joshua_entity_property_name(c, 0)); }
+    if (what == 5) { c.active = below(2); }
+    t, v = joshua_editor_command_update_entity(c, err);
+    return v;
+}
+
+# A command by chance. Groups have groups in them up to three times.
+fn command(deep) {
+    var id: JoshuaEntityId;
+    var p: HVec3d;
+    somebody(&id);
+    place(&p);
+    var t = Ok;
+    var v = 0;
+    var what = below(20);
+    if (what < 2) { t, v = joshua_editor_command_select(&id, err); }
+    elif (what < 5) { t, v = joshua_editor_command_toggle_selection(&id, err); }
+    elif (what == 5) { t, v = joshua_editor_command_deselect_all(err); }
+    elif (what < 8) { t, v = joshua_editor_command_move_entity(&id, &p, err); }
+    elif (what == 8) { t, v = joshua_editor_command_rotate_entity(&id, &p, err); }
+    elif (what < 11) { t, v = joshua_editor_command_delete_entity(&id, err); }
+    elif (what < 14) { t, v = joshua_editor_command_spawn_from_template(word(), &p, err); }
+    elif (what < 16) { v = changed(&id); }
+    elif (what < 18 || deep == 0) {
+        var npc = 0;
+        if (below(3) > 0) {
+            t, npc = joshua_scene_npc_config_new(word(), err);
+            joshua_scene_npc_config_of(npc).speed = f64_from(below(4) - 1);                # -1 is refused
+        }
+        t, v = joshua_editor_command_set_npc(&id, npc, err);
+    } else {
+        t, v = joshua_editor_command_group(err);
+        for (var i = below(4); i > 0; i = i - 1) {
+            var u, x = joshua_editor_command_add(v, command(deep - 1), err);
+        }
+    }
+    return v;
+}
+
+# A scene by chance, whose templates have short words as names.
+fn scene() {
+    var t, v = joshua_scene_definition_new("fuzz", err);
+    var s: *JoshuaSceneDefinition = joshua_scene_definition_of(v);
+    for (var i = 0; i < 3; i += 1) {
+        t, v = joshua_entity_template_new(word(), below(5), 0, err);
+        var like: *JoshuaEntityTemplate = joshua_entity_template_of(v);
+        if (joshua_scene_definition_find_template(s, like.entity.name) != 0) {
+            joshua_entity_template_free(like);
+            continue;
+        }
+        t, v = joshua_entity_tag(like.entity, word(), err);
+        t, v = joshua_entity_set(like.entity, word(), bayan_json_v_int_new_a(al, below(3)), err);
+        if (below(2) == 0) {
+            t, v = joshua_scene_npc_config_new(word(), err);
+            joshua_entity_template_set_npc(like, v);
+        }
+        t, v = joshua_scene_definition_add_template(s, like, err);
+    }
+    for (var i = below(12); i > 0; i = i - 1) {
+        t, v = joshua_scene_entity_new(word(), below(5), 0, err);
+        var one: *JoshuaSceneEntity = joshua_scene_entity_of(v);
+        place(joshua_entity_position(one.entity));
+        if (below(2) == 0) {
+            var which = below(vec_len(s.templates));
+            var like: *JoshuaEntityTemplate = joshua_entity_template_of(vec_get(s.templates, which));
+            t, v = joshua_scene_entity_set_template(one, like.entity.name, err);
+        }
+        t, v = joshua_scene_definition_add_entity(s, one, err);
+    }
+    return s;
+}
+
+# Whether anything changes between two places of the record.
+fn differs(a, b): i64 {
+    for (var i = a; i < b; i += 1) {
+        if (vec_get(changes, i) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Notes a command that has worked.
+fn note(before): i64 {
+    var step: *JoshuaEditorStep = _joshua_editor_step_of(vec_get(joshua_scene_editor_of(e).undo, now));
+    var has = vec_len(step.changes) > 0;
+    if (saved > now) {
+        if (differs(now, saved) == 1) { saved = -1; } else { saved = now; }
+    }
+    vec_truncate(looks, now + 1);
+    vec_truncate(changes, now);
+    vec_push(looks, look(e));
+    vec_push(changes, has);
+    now = now + 1;
+    # Without a change the scene has to look as before.
+    return has == 1 || scene_look(e) == before;
+}
+
+# Has all memory refused, also for the table of the world, or no longer. Undoing and doing again need none.
+fn refuse(all): i64 {
+    var w: *JoshuaWorld = joshua_scene_editor_world(e);
+    if (all == 0) {
+        w.index_al = index_al;
+        return fl_fail_after(-1);
+    }
+    index_al = w.index_al;
+    w.index_al = nothing;
+    return fl_fail_after(0);
+}
+
+# One move. Returns whether all is right.
+fn move(): i64 {
+    var x: *JoshuaSceneEditor = joshua_scene_editor_of(e);
+    var what = below(20);
+    var before = scene_look(x);
+    var all = look(x);
+    var t = Ok;
+    var v = 0;
+    if (what < 3) {
+        refuse(1);
+        v = joshua_scene_editor_undo(x);
+        refuse(0);
+        if ((v != 0) != (now > 0)) { return 0; }
+        now = now - (now > 0);
+        return look(x) == vec_get(looks, now);
+    }
+    if (what < 5) {
+        refuse(1);
+        v = joshua_scene_editor_redo(x);
+        refuse(0);
+        if ((v != 0) != (now + 1 < vec_len(looks))) { return 0; }
+        now = now + (now + 1 < vec_len(looks));
+        return look(x) == vec_get(looks, now);
+    }
+    if (what == 5) {
+        joshua_scene_editor_mark_saved(x);
+        saved = now;
+        return joshua_scene_editor_is_modified(x) == 0;
+    }
+    if (what == 6) {
+        joshua_scene_editor_set_grid(x, 1, f64_from(below(5)) / 4.0, below(2));
+        return look(x) == all;
+    }
+    if (what < 9) {
+        if (joshua_selection_is_empty(joshua_scene_editor_state(x).selection) == 1) { return 1; }
+        var by: HVec3d;
+        place(&by);
+        if (what == 7) { t, v = joshua_scene_editor_move_selection(x, &by, err); } else {
+            t, v = joshua_scene_editor_delete_selection(x, err);
+        }
+        return t == Ok && note(before) == 1;
+    }
+    if (what == 9) { return again(); }
+    var c: *JoshuaEditorCommand = joshua_editor_command_of(command(3));
+    t, v = joshua_editor_command_to_json(c, al, err);
+    var said: Str = text_of(t, v);
+    t, v = joshua_scene_editor_run(x, c, err);
+    if (t == Ok) { return note(before); }
+    t, v = joshua_editor_command_to_json(c, al, err);
+    var same = str_eq(said, text_of(t, v));
+    joshua_editor_command_free(c);
+    return same == 1 && look(x) == all;
+}
+
+# Saves the editor and goes on with the one that is loaded. A damaged text is loaded as well.
+fn again(): i64 {
+    var t, v = joshua_scene_editor_to_json(e, al, err);
+    var text: Str = text_of(t, v);
+    if (damaged(text) == 0) { return 0; }
+    t, v = joshua_scene_editor_from_json(text, err);
+    if (t == Err) {
+        println(joshua_error_text(err));
+        return 0;
+    }
+    joshua_scene_editor_free(e);
+    e = v;
+    t, v = joshua_scene_editor_to_json(e, al, err);
+    return str_eq(text, text_of(t, v)) == 1 && look(e) == vec_get(looks, now);
+}
+
+# Changes some bytes of a saved editor and loads it. One that is loaded goes to both ends of its history, and is saved
+# as the same text before and after that.
+fn damaged(text: Str): i64 {
+    var live = fl_live_count();
+    var n = str_len(text);
+    var p = alloc_via(al, n);                              # in a block of its own, so that a byte too far is seen
+    memcpy(p, str_data(text), n);
+    for (var i = 1 + below(2); i > 0; i = i - 1) {
+        var c = below(256);
+        if (below(2) == 0) { c = load8("[]{}:\"0123456789abcdef,-n" + below(24)); }
+        store8(p + below(n), c);
+    }
+    var t, v = joshua_scene_editor_from_json(str_new_a(al, p, n), err);
+    if (t == Err) { return strlen(joshua_error_text(err)) > 20 && fl_live_count() == live; }
+    var x: *JoshuaSceneEditor = joshua_scene_editor_of(v);
+    var u, a = joshua_scene_editor_to_json(x, al, err);
+    var back = 0;
+    while (joshua_scene_editor_undo(x) != 0) { back = back + 1; }
+    while (joshua_scene_editor_redo(x) != 0) { back = back - 1; }
+    while (back < 0) {
+        joshua_scene_editor_undo(x);
+        back = back + 1;
+    }
+    var w, b = joshua_scene_editor_to_json(x, al, err);
+    var same = u == Ok && w == Ok && str_eq(a, b) == 1;
+    joshua_scene_editor_free(x);
+    return same && fl_live_count() == live;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    r = alloc(sizeof(JoshuaRng));
+    nothing = test_allocator();
+    test_allocator_fail_after(nothing, 0);
+    err = alloc(sizeof(JoshuaError));
+    al = arena_allocator_growable(65536);
+    joshua_rng_init(r, 1983, 51);
+    looks = vec_new();
+    changes = vec_new();
+    var live = fl_live_count();
+    var wrong = 0;
+    for (var i = 0; i < ROUNDS && wrong < 5; i += 1) {
+        reset_via(al);
+        var s: *JoshuaSceneDefinition = joshua_scene_definition_of(scene());
+        var t, v = joshua_scene_editor_open(s, err);
+        joshua_scene_definition_free(s);
+        e = v;
+        now = 0;
+        saved = 0;
+        vec_truncate(looks, 0);
+        vec_truncate(changes, 0);
+        vec_push(looks, look(e));
+        for (var k = 0; k < MOVES; k += 1) {
+            var right = move();
+            var low = saved;
+            var high = now;
+            if (low > high) {
+                low = now;
+                high = saved;
+            }
+            var modified = saved < 0 || differs(low, high) == 1;
+            if (right == 1 && joshua_scene_editor_is_modified(e) == modified) { continue; }
+            wrong = wrong + 1;
+            fmt_int(k);
+            println(" goes wrong");
+            break;
+        }
+        joshua_scene_editor_free(e);
+    }
+    assert_eq(wrong, 0, "each step leads where the record says");
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

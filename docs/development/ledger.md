@@ -14,7 +14,7 @@
 | 4.1, done | 30 of 30 | 42 of 42 | 2 of 2 |
 | 4.2, done | 21 of 21 | 23 of 23 | 1 of 1 |
 | 4.3 | 0 of 1 | 0 of 1 |  |
-| 5.1 | 0 of 22 | 0 of 46 | 0 of 1 |
+| 5.1, done | 22 of 22 | 46 of 46 | 1 of 1 |
 | 6.1 | 0 of 12 | 0 of 11 |  |
 | 6.2 | 0 of 20 | 0 of 12 |  |
 | 6.3 | 0 of 15 | 0 of 25 |  |
@@ -27,7 +27,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 154 of 347 | 214 of 542 | 14 of 18 |
+| **All** | 176 of 347 | 260 of 542 | 15 of 18 |
 
 ## Not carried
 
@@ -55,27 +55,27 @@
 | `src/creature.rs` | `creature_state_serde_roundtrip` | 6.2 |  |
 | `src/creature.rs` | `creature_tick_drives_increase` | 6.2 |  |
 | `src/creature.rs` | `doc 9` | 6.2 |  |
-| `src/editor.rs` | `selection_operations` | 5.1 |  |
-| `src/editor.rs` | `editor_state_undo_redo` | 5.1 |  |
-| `src/editor.rs` | `editor_state_execute_clears_redo` | 5.1 |  |
-| `src/editor.rs` | `editor_mode_serde_roundtrip` | 5.1 |  |
-| `src/editor.rs` | `editor_command_serde_roundtrip` | 5.1 |  |
-| `src/editor.rs` | `editor_state_serde_roundtrip` | 5.1 |  |
-| `src/editor.rs` | `selection_serde_roundtrip` | 5.1 |  |
-| `src/editor.rs` | `inspector_panel_serde_roundtrip` | 5.1 |  |
-| `src/editor.rs` | `doc 7` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `opening_and_saving_changes_nothing` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `commands_change_the_scene_and_are_undone` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `spawned_entity_is_selected_and_has_a_name_of_its_own` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `deleted_entity_comes_back_to_its_place` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `selection_is_moved_and_deleted_as_one` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `failed_commands_change_nothing` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `positions_snap_to_the_grid` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `templates_are_kept_as_long_as_they_fit` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `it_knows_whether_there_is_something_to_save` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `history_has_an_end` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `edited_scene_runs_in_a_simulation` | 5.1 |  |
-| `src/editor/scene_editor/tests.rs` | `random_edits_can_be_undone` | 5.1 |  |
+| `src/editor.rs` | `selection_operations` | 5.1 | `tests/editor.tcyr:44` |
+| `src/editor.rs` | `editor_state_undo_redo` | 5.1 | `tests/editor.tcyr:81` |
+| `src/editor.rs` | `editor_state_execute_clears_redo` | 5.1 | `tests/editor.tcyr:81` |
+| `src/editor.rs` | `editor_mode_serde_roundtrip` | 5.1 | `tests/editor.tcyr:116` |
+| `src/editor.rs` | `editor_command_serde_roundtrip` | 5.1 | `tests/editor.tcyr:153` |
+| `src/editor.rs` | `editor_state_serde_roundtrip` | 5.1 | `tests/editor.tcyr:211` |
+| `src/editor.rs` | `selection_serde_roundtrip` | 5.1 | `tests/editor.tcyr:211` |
+| `src/editor.rs` | `inspector_panel_serde_roundtrip` | 5.1 | `tests/editor.tcyr:116` |
+| `src/editor.rs` | `doc 7` | 5.1 | `tests/scene_editor.tcyr:191` |
+| `src/editor/scene_editor/tests.rs` | `opening_and_saving_changes_nothing` | 5.1 | `tests/scene_editor.tcyr:208` |
+| `src/editor/scene_editor/tests.rs` | `commands_change_the_scene_and_are_undone` | 5.1 | `tests/scene_editor.tcyr:245` |
+| `src/editor/scene_editor/tests.rs` | `spawned_entity_is_selected_and_has_a_name_of_its_own` | 5.1 | `tests/scene_editor.tcyr:292` |
+| `src/editor/scene_editor/tests.rs` | `deleted_entity_comes_back_to_its_place` | 5.1 | `tests/scene_editor.tcyr:335` |
+| `src/editor/scene_editor/tests.rs` | `selection_is_moved_and_deleted_as_one` | 5.1 | `tests/scene_editor.tcyr:372` |
+| `src/editor/scene_editor/tests.rs` | `failed_commands_change_nothing` | 5.1 | `tests/scene_editor.tcyr:422` |
+| `src/editor/scene_editor/tests.rs` | `positions_snap_to_the_grid` | 5.1 | `tests/scene_editor.tcyr:473` |
+| `src/editor/scene_editor/tests.rs` | `templates_are_kept_as_long_as_they_fit` | 5.1 | `tests/scene_editor.tcyr:560` |
+| `src/editor/scene_editor/tests.rs` | `it_knows_whether_there_is_something_to_save` | 5.1 | `tests/scene_editor.tcyr:592` |
+| `src/editor/scene_editor/tests.rs` | `history_has_an_end` | 5.1 | `tests/scene_editor.tcyr:648` |
+| `src/editor/scene_editor/tests.rs` | `edited_scene_runs_in_a_simulation` | 5.1 | `tests/scene_editor.tcyr:672` |
+| `src/editor/scene_editor/tests.rs` | `random_edits_can_be_undone` | 5.1 | `tests/scene_editor.tcyr:732` |
 | `src/engine.rs` | `engine_config_serde_roundtrip` | 7.2 |  |
 | `src/engine.rs` | `render_hint_serde_roundtrip` | 7.2 |  |
 | `src/engine.rs` | `engine_entity_mapping_serde_roundtrip` | 7.2 |  |
@@ -340,7 +340,7 @@
 | `tests/integration.rs` | `npc_perceive_and_tick` | 4.1 | `tests/npc.tcyr:270` |
 | `tests/integration.rs` | `multiplayer_session` | 9.1 |  |
 | `tests/integration.rs` | `script_registry` | 8.1 |  |
-| `tests/integration.rs` | `editor_undo_redo` | 5.1 |  |
+| `tests/integration.rs` | `editor_undo_redo` | 5.1 | `tests/editor.tcyr:82` |
 | `tests/npcs.rs` | `npc_walks_at_its_speed_until_it_arrives` | 4.1 | `tests/acting.tcyr:119` |
 | `tests/npcs.rs` | `npc_faces_where_it_goes` | 4.1 | `tests/acting.tcyr:170` |
 | `tests/npcs.rs` | `npc_can_change_its_mind` | 4.1 | `tests/acting.tcyr:192` |
@@ -432,52 +432,52 @@
 | `src/creature.rs` | `CreatureState::instinct_action` | 6.2 |  | not carried |
 | `src/creature.rs` | `CreatureState::act` | 6.2 | `creature.drive`, `creature.wander`, `creature.flee`, `creature.keeps_going` |  |
 | `src/creature.rs` | `CreatureState::tick` | 6.2 | `creature.drive` |  |
-| `src/editor.rs` | `EditorMode` | 5.1 |  |  |
-| `src/editor.rs` | `EditorMode::json` | 5.1 |  |  |
-| `src/editor.rs` | `Selection` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::default` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::json` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::new` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::is_empty` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::count` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::select` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::add` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::remove` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::toggle` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::clear` | 5.1 |  |  |
-| `src/editor.rs` | `Selection::contains` | 5.1 |  |  |
-| `src/editor.rs` | `EditorCommand` | 5.1 |  |  |
-| `src/editor.rs` | `EditorCommand::json` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::json` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::default` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::new` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::snap` | 5.1 | `editor.snap` |  |
-| `src/editor.rs` | `EditorState::execute` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::undo` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::redo` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::can_undo` | 5.1 |  |  |
-| `src/editor.rs` | `EditorState::can_redo` | 5.1 |  |  |
-| `src/editor.rs` | `InspectorPanel` | 5.1 |  |  |
-| `src/editor.rs` | `InspectorPanel::json` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::json` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::open` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::to_scene` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::world` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::state` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::templates` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::npc` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::set_mode` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::set_grid` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::add_template` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::run` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::undo` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::redo` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::is_modified` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::mark_saved` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::move_selection` | 5.1 |  |  |
-| `src/editor/scene_editor.rs` | `SceneEditor::delete_selection` | 5.1 |  |  |
+| `src/editor.rs` | `EditorMode` | 5.1 |  | `src/editor.cyr:8` |
+| `src/editor.rs` | `EditorMode::json` | 5.1 |  | `src/editor.cyr:524` |
+| `src/editor.rs` | `Selection` | 5.1 |  | `src/editor.cyr:66` |
+| `src/editor.rs` | `Selection::default` | 5.1 |  | `src/editor.cyr:75` |
+| `src/editor.rs` | `Selection::json` | 5.1 |  | `src/editor.cyr:562` |
+| `src/editor.rs` | `Selection::new` | 5.1 |  | `src/editor.cyr:75` |
+| `src/editor.rs` | `Selection::is_empty` | 5.1 |  | `src/editor.cyr:99` |
+| `src/editor.rs` | `Selection::count` | 5.1 |  | `src/editor.cyr:94` |
+| `src/editor.rs` | `Selection::select` | 5.1 |  | `src/editor.cyr:116` |
+| `src/editor.rs` | `Selection::add` | 5.1 |  | `src/editor.cyr:125` |
+| `src/editor.rs` | `Selection::remove` | 5.1 |  | `src/editor.cyr:136` |
+| `src/editor.rs` | `Selection::toggle` | 5.1 |  | `src/editor.cyr:146` |
+| `src/editor.rs` | `Selection::clear` | 5.1 |  | `src/editor.cyr:154` |
+| `src/editor.rs` | `Selection::contains` | 5.1 |  | `src/editor.cyr:109` |
+| `src/editor.rs` | `EditorCommand` | 5.1 |  | `src/editor.cyr:195` |
+| `src/editor.rs` | `EditorCommand::json` | 5.1 |  | `src/editor.cyr:582` |
+| `src/editor.rs` | `EditorState` | 5.1 |  | `src/editor.cyr:394` |
+| `src/editor.rs` | `EditorState::json` | 5.1 |  | `src/editor.cyr:602` |
+| `src/editor.rs` | `EditorState::default` | 5.1 |  | `src/editor.cyr:412` |
+| `src/editor.rs` | `EditorState::new` | 5.1 |  | `src/editor.cyr:412` |
+| `src/editor.rs` | `EditorState::snap` | 5.1 | `editor.snap` | `src/editor.cyr:447` |
+| `src/editor.rs` | `EditorState::execute` | 5.1 |  | `src/editor.cyr:466` |
+| `src/editor.rs` | `EditorState::undo` | 5.1 |  | `src/editor.cyr:492` |
+| `src/editor.rs` | `EditorState::redo` | 5.1 |  | `src/editor.cyr:498` |
+| `src/editor.rs` | `EditorState::can_undo` | 5.1 |  | `src/editor.cyr:512` |
+| `src/editor.rs` | `EditorState::can_redo` | 5.1 |  | `src/editor.cyr:517` |
+| `src/editor.rs` | `InspectorPanel` | 5.1 |  | `src/editor.cyr:19` |
+| `src/editor.rs` | `InspectorPanel::json` | 5.1 |  | `src/editor.cyr:543` |
+| `src/editor/scene_editor.rs` | `SceneEditor` | 5.1 |  | `src/scene_editor.cyr:22` |
+| `src/editor/scene_editor.rs` | `SceneEditor::json` | 5.1 |  | `src/scene_editor.cyr:811` |
+| `src/editor/scene_editor.rs` | `SceneEditor::open` | 5.1 |  | `src/scene_editor.cyr:62` |
+| `src/editor/scene_editor.rs` | `SceneEditor::to_scene` | 5.1 |  | `src/scene_editor.cyr:188` |
+| `src/editor/scene_editor.rs` | `SceneEditor::world` | 5.1 |  | `src/scene_editor.cyr:280` |
+| `src/editor/scene_editor.rs` | `SceneEditor::state` | 5.1 |  | `src/scene_editor.cyr:285` |
+| `src/editor/scene_editor.rs` | `SceneEditor::templates` | 5.1 |  | `src/scene_editor.cyr:290` |
+| `src/editor/scene_editor.rs` | `SceneEditor::npc` | 5.1 |  | `src/scene_editor.cyr:295` |
+| `src/editor/scene_editor.rs` | `SceneEditor::set_mode` | 5.1 |  | `src/scene_editor.cyr:316` |
+| `src/editor/scene_editor.rs` | `SceneEditor::set_grid` | 5.1 |  | `src/scene_editor.cyr:323` |
+| `src/editor/scene_editor.rs` | `SceneEditor::add_template` | 5.1 |  | `src/scene_editor.cyr:333` |
+| `src/editor/scene_editor.rs` | `SceneEditor::run` | 5.1 |  | `src/scene_editor.cyr:380` |
+| `src/editor/scene_editor.rs` | `SceneEditor::undo` | 5.1 |  | `src/scene_editor.cyr:387` |
+| `src/editor/scene_editor.rs` | `SceneEditor::redo` | 5.1 |  | `src/scene_editor.cyr:397` |
+| `src/editor/scene_editor.rs` | `SceneEditor::is_modified` | 5.1 |  | `src/scene_editor.cyr:348` |
+| `src/editor/scene_editor.rs` | `SceneEditor::mark_saved` | 5.1 |  | `src/scene_editor.cyr:369` |
+| `src/editor/scene_editor.rs` | `SceneEditor::move_selection` | 5.1 |  | `src/scene_editor.cyr:409` |
+| `src/editor/scene_editor.rs` | `SceneEditor::delete_selection` | 5.1 |  | `src/scene_editor.cyr:465` |
 | `src/engine.rs` | `EngineConfig` | 7.2 |  |  |
 | `src/engine.rs` | `EngineConfig::json` | 7.2 |  |  |
 | `src/engine.rs` | `EngineConfig::default` | 7.2 |  |  |
@@ -639,9 +639,9 @@
 | `src/npc.rs` | `NpcMemory::recent` | 4.1 |  | `src/memory.cyr:210` |
 | `src/npc.rs` | `NpcMemory::clear` | 4.1 |  | `src/memory.cyr:217` |
 | `src/npc.rs` | `ReasoningStrategy` | 4.1 |  | `src/strategy.cyr:8` |
-| `src/npc.rs` | `ReasoningStrategy::json` | 4.1 |  | `src/strategy.cyr:244` |
+| `src/npc.rs` | `ReasoningStrategy::json` | 4.1 |  | `src/strategy.cyr:267` |
 | `src/npc.rs` | `NpcRule` | 4.1 |  | `src/strategy.cyr:27` |
-| `src/npc.rs` | `NpcRule::json` | 4.1 |  | `src/strategy.cyr:225` |
+| `src/npc.rs` | `NpcRule::json` | 4.1 |  | `src/strategy.cyr:248` |
 | `src/npc.rs` | `NpcRule::new` | 4.1 |  | `src/strategy.cyr:47` |
 | `src/npc.rs` | `NpcRule::with_priority` | 4.1 |  | `src/strategy.cyr:47` |
 | `src/npc.rs` | `Npc` | 4.1 |  | `src/npc.cyr:101` |
@@ -768,29 +768,29 @@
 | `src/rng.rs` | `SimRng::next_f32` | 1.1 | `rng.f32` | `src/rng.cyr:34` |
 | `src/rng.rs` | `SimRng::next_f64_range` | 1.1 | `rng.range` | `src/rng.cyr:39` |
 | `src/rng.rs` | `SimRng::next_normal` | 1.1 | `rng.normal` | `src/rng.cyr:46` |
-| `src/scene.rs` | `SceneEntity` | 4.2 |  | `src/scene.cyr:104` |
-| `src/scene.rs` | `SceneEntity::json` | 4.2 |  | `src/scene.cyr:823` |
+| `src/scene.rs` | `SceneEntity` | 4.2 |  | `src/scene.cyr:137` |
+| `src/scene.rs` | `SceneEntity::json` | 4.2 |  | `src/scene.cyr:906` |
 | `src/scene.rs` | `SceneNpcConfig` | 4.2 |  | `src/scene.cyr:31` |
-| `src/scene.rs` | `SceneNpcConfig::json` | 4.2 |  | `src/scene.cyr:784` |
+| `src/scene.rs` | `SceneNpcConfig::json` | 4.2 |  | `src/scene.cyr:867` |
 | `src/scene.rs` | `SceneNpcConfig::new` | 4.2 |  | `src/scene.cyr:48` |
-| `src/scene.rs` | `SceneNpcConfig::with_strategy` | 4.2 |  | `src/scene.cyr:76` |
-| `src/scene.rs` | `EntityTemplate` | 4.2 |  | `src/scene.cyr:94` |
-| `src/scene.rs` | `EntityTemplate::json` | 4.2 |  | `src/scene.cyr:804` |
-| `src/scene.rs` | `EntityTemplate::new` | 4.2 |  | `src/scene.cyr:114` |
-| `src/scene.rs` | `EntityTemplate::with_npc` | 4.2 |  | `src/scene.cyr:191` |
-| `src/scene.rs` | `SceneDefinition` | 4.2 |  | `src/scene.cyr:225` |
-| `src/scene.rs` | `SceneDefinition::json` | 4.2 |  | `src/scene.cyr:842` |
-| `src/scene.rs` | `SceneEntity::new` | 4.2 |  | `src/scene.cyr:121` |
-| `src/scene.rs` | `SceneEntity::with_position` | 4.2 |  | `src/scene.cyr:121` |
-| `src/scene.rs` | `SceneEntity::with_npc` | 4.2 |  | `src/scene.cyr:199` |
-| `src/scene.rs` | `SceneEntity::with_template` | 4.2 |  | `src/scene.cyr:207` |
-| `src/scene.rs` | `SceneDefinition::new` | 4.2 |  | `src/scene.cyr:234` |
-| `src/scene.rs` | `SceneDefinition::from_toml` | 4.2 |  | `src/scene.cyr:667` |
+| `src/scene.rs` | `SceneNpcConfig::with_strategy` | 4.2 |  | `src/scene.cyr:109` |
+| `src/scene.rs` | `EntityTemplate` | 4.2 |  | `src/scene.cyr:127` |
+| `src/scene.rs` | `EntityTemplate::json` | 4.2 |  | `src/scene.cyr:887` |
+| `src/scene.rs` | `EntityTemplate::new` | 4.2 |  | `src/scene.cyr:147` |
+| `src/scene.rs` | `EntityTemplate::with_npc` | 4.2 |  | `src/scene.cyr:249` |
+| `src/scene.rs` | `SceneDefinition` | 4.2 |  | `src/scene.cyr:283` |
+| `src/scene.rs` | `SceneDefinition::json` | 4.2 |  | `src/scene.cyr:925` |
+| `src/scene.rs` | `SceneEntity::new` | 4.2 |  | `src/scene.cyr:154` |
+| `src/scene.rs` | `SceneEntity::with_position` | 4.2 |  | `src/scene.cyr:154` |
+| `src/scene.rs` | `SceneEntity::with_npc` | 4.2 |  | `src/scene.cyr:257` |
+| `src/scene.rs` | `SceneEntity::with_template` | 4.2 |  | `src/scene.cyr:265` |
+| `src/scene.rs` | `SceneDefinition::new` | 4.2 |  | `src/scene.cyr:292` |
+| `src/scene.rs` | `SceneDefinition::from_toml` | 4.2 |  | `src/scene.cyr:750` |
 | `src/scene.rs` | `SceneDefinition::to_toml` | 4.3 |  |  |
-| `src/scene.rs` | `SceneDefinition::find_template` | 4.2 |  | `src/scene.cyr:308` |
-| `src/scene.rs` | `SceneDefinition::validate` | 4.2 |  | `src/scene.cyr:323` |
-| `src/scene.rs` | `SceneDefinition::spawn_into` | 4.2 |  | `src/scene.cyr:424` |
-| `src/scene.rs` | `SceneDefinition::spawn_npcs` | 4.2 |  | `src/scene.cyr:432` |
+| `src/scene.rs` | `SceneDefinition::find_template` | 4.2 |  | `src/scene.cyr:388` |
+| `src/scene.rs` | `SceneDefinition::validate` | 4.2 |  | `src/scene.cyr:403` |
+| `src/scene.rs` | `SceneDefinition::spawn_into` | 4.2 |  | `src/scene.cyr:507` |
+| `src/scene.rs` | `SceneDefinition::spawn_npcs` | 4.2 |  | `src/scene.cyr:515` |
 | `src/script.rs` | `ScriptId` | 8.1 |  |  |
 | `src/script.rs` | `ScriptId::json` | 8.1 |  |  |
 | `src/script.rs` | `ScriptId::new` | 8.1 |  |  |
@@ -880,7 +880,7 @@
 | `src/simulation.rs` | `Simulation::spawn` | 3.1 |  | `src/simulation.cyr:362` |
 | `src/simulation.rs` | `Simulation::despawn` | 3.1 |  | `src/simulation.cyr:381` |
 | `src/simulation.rs` | `Simulation::emit` | 3.1 |  | `src/simulation.cyr:352` |
-| `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  | `src/scene.cyr:442` |
+| `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  | `src/scene.cyr:525` |
 | `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:684` |
 | `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:694` |
 | `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
@@ -905,39 +905,39 @@
 | `src/world.rs` | `EntityId::default` | 1.1 |  | `src/ids.cyr:23` |
 | `src/world.rs` | `EntityId::display` | 1.1 |  | `src/ids.cyr:63` |
 | `src/world.rs` | `EntityKind` | 2.1 |  | `src/entity.cyr:16` |
-| `src/world.rs` | `EntityKind::json` | 2.1 |  | `src/entity.cyr:376` |
-| `src/world.rs` | `Entity` | 2.1 |  | `src/entity.cyr:37` |
-| `src/world.rs` | `Entity::json` | 2.1 |  | `src/entity.cyr:376` |
-| `src/world.rs` | `Entity::new` | 2.1 |  | `src/entity.cyr:59` |
-| `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are | `src/entity.cyr:186` |
-| `src/world.rs` | `Entity::set_position` | 2.1 |  | `src/entity.cyr:201` |
-| `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` | `src/entity.cyr:208` |
-| `src/world.rs` | `Entity::has_tag` | 2.1 |  | `src/entity.cyr:263` |
-| `src/world.rs` | `WorldSnapshot` | 2.1 |  | `src/world.cyr:410` |
-| `src/world.rs` | `WorldSnapshot::json` | 2.1 |  | `src/world.cyr:570` |
+| `src/world.rs` | `EntityKind::json` | 2.1 |  | `src/entity.cyr:399` |
+| `src/world.rs` | `Entity` | 2.1 |  | `src/entity.cyr:38` |
+| `src/world.rs` | `Entity::json` | 2.1 |  | `src/entity.cyr:399` |
+| `src/world.rs` | `Entity::new` | 2.1 |  | `src/entity.cyr:61` |
+| `src/world.rs` | `Entity::position_vec` | 2.1 | three numbers as they are | `src/entity.cyr:209` |
+| `src/world.rs` | `Entity::set_position` | 2.1 |  | `src/entity.cyr:224` |
+| `src/world.rs` | `Entity::distance_to` | 2.1 | `world.distance` | `src/entity.cyr:231` |
+| `src/world.rs` | `Entity::has_tag` | 2.1 |  | `src/entity.cyr:286` |
+| `src/world.rs` | `WorldSnapshot` | 2.1 |  | `src/world.cyr:504` |
+| `src/world.rs` | `WorldSnapshot::json` | 2.1 |  | `src/world.cyr:664` |
 | `src/world.rs` | `World` | 2.1 |  | `src/world.cyr:27` |
 | `src/world.rs` | `World::default` | 2.1 |  | `src/world.cyr:36` |
 | `src/world.rs` | `World::new` | 2.1 |  | `src/world.cyr:36` |
 | `src/world.rs` | `World::reserve` | 2.1 |  | `src/world.cyr:100` |
 | `src/world.rs` | `World::spawn` | 2.1 |  | `src/world.cyr:111` |
-| `src/world.rs` | `World::despawn` | 2.1 |  | `src/world.cyr:141` |
-| `src/world.rs` | `World::get` | 2.1 |  | `src/world.cyr:175` |
-| `src/world.rs` | `World::get_mut` | 2.1 |  | `src/world.cyr:185` |
-| `src/world.rs` | `World::entity_count` | 2.1 |  | `src/world.cyr:193` |
-| `src/world.rs` | `World::entities` | 2.1 |  | `src/world.cyr:199` |
-| `src/world.rs` | `World::entities_mut` | 2.1 |  | `src/world.cyr:211` |
-| `src/world.rs` | `World::rebuild_spatial_index` | 2.1 |  | `src/world.cyr:252` |
-| `src/world.rs` | `World::invalidate_spatial_index` | 2.1 |  | `src/world.cyr:287` |
-| `src/world.rs` | `World::query_radius_indexed` | 2.1 | `world.within` | `src/world.cyr:339` |
-| `src/world.rs` | `World::query_radius` | 2.1 | `world.within` | `src/world.cyr:296` |
-| `src/world.rs` | `World::query_kind` | 2.1 |  | `src/world.cyr:374` |
-| `src/world.rs` | `World::query_tag` | 2.1 |  | `src/world.cyr:391` |
-| `src/world.rs` | `World::snapshot` | 2.1 |  | `src/world.cyr:419` |
-| `src/world.rs` | `World::restore` | 2.1 |  | `src/world.cyr:465` |
-| `src/world.rs` | `World::clear` | 2.1 |  | `src/world.cyr:238` |
-| `src/world.rs` | `World::move_entity` | 2.1 |  | `src/world.cyr:220` |
-| `src/world.rs` | `World::from_iter` | 2.1 |  | `src/world.cyr:475` |
-| `src/world.rs` | `World::json` | 2.1 |  | `src/world.cyr:550` |
+| `src/world.rs` | `World::despawn` | 2.1 |  | `src/world.cyr:235` |
+| `src/world.rs` | `World::get` | 2.1 |  | `src/world.cyr:269` |
+| `src/world.rs` | `World::get_mut` | 2.1 |  | `src/world.cyr:279` |
+| `src/world.rs` | `World::entity_count` | 2.1 |  | `src/world.cyr:287` |
+| `src/world.rs` | `World::entities` | 2.1 |  | `src/world.cyr:293` |
+| `src/world.rs` | `World::entities_mut` | 2.1 |  | `src/world.cyr:305` |
+| `src/world.rs` | `World::rebuild_spatial_index` | 2.1 |  | `src/world.cyr:346` |
+| `src/world.rs` | `World::invalidate_spatial_index` | 2.1 |  | `src/world.cyr:381` |
+| `src/world.rs` | `World::query_radius_indexed` | 2.1 | `world.within` | `src/world.cyr:433` |
+| `src/world.rs` | `World::query_radius` | 2.1 | `world.within` | `src/world.cyr:390` |
+| `src/world.rs` | `World::query_kind` | 2.1 |  | `src/world.cyr:468` |
+| `src/world.rs` | `World::query_tag` | 2.1 |  | `src/world.cyr:485` |
+| `src/world.rs` | `World::snapshot` | 2.1 |  | `src/world.cyr:513` |
+| `src/world.rs` | `World::restore` | 2.1 |  | `src/world.cyr:559` |
+| `src/world.rs` | `World::clear` | 2.1 |  | `src/world.cyr:332` |
+| `src/world.rs` | `World::move_entity` | 2.1 |  | `src/world.cyr:314` |
+| `src/world.rs` | `World::from_iter` | 2.1 |  | `src/world.cyr:569` |
+| `src/world.rs` | `World::json` | 2.1 |  | `src/world.cyr:644` |
 
 ## Benches
 
@@ -954,7 +954,7 @@
 | `benches/benchmarks.rs` | `simulation_100_ticks` | 3.1 | `tests/simulation.bcyr:24` |
 | `benches/benchmarks.rs` | `npc_tick` | 4.1 | `tests/npc.bcyr:34` |
 | `benches/benchmarks.rs` | `tick_100_npcs` | 4.1 | `tests/npc.bcyr:39` |
-| `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 |  |
+| `benches/benchmarks.rs` | `editor_delete_undo_1000` | 5.1 | `tests/scene_editor.bcyr:19` |
 | `benches/benchmarks.rs` | `world_snapshot_500` | 2.1 | `tests/world.bcyr:46` |
 | `benches/benchmarks.rs` | `replay_record_100_frames` | 3.2 | `tests/replay.bcyr:20` |
 | `benches/benchmarks.rs` | `scene_spawn_100` | 4.2 | `tests/scene.bcyr:36` |

@@ -12,7 +12,8 @@
 #     _joshua_json_end(&d);
 
 # A document: the allocator that its tree lives in, how to fail, and what is being read or built: the list and the place
-# in it, or 0, and `around` the list that this list is in. `odd` is a field that can't be saved, and `why` says why not.
+# in it, or 0, and `around` the list that this list is in. `why` says what can't be saved, and `odd` which field it is,
+# or 0 for the whole.
 struct JoshuaJson {
     tree;
     code;
@@ -390,6 +391,35 @@ fn _joshua_json_sorted(d: *JoshuaJson, key: cstring, v, deep): i64 {
     return into;
 }
 
+# The value itself, or 0 when it has more levels than can be loaded again. That is an error then (C23). Only what can be
+# nested at will has to ask.
+fn _joshua_json_loadable(d: *JoshuaJson, v): i64 {
+    if (v == 0 || _joshua_json_fits(v, _JOSHUA_JSON_DEEP) == 1) { return v; }
+    d.around = 0;
+    d.list = 0;
+    d.odd = 0;
+    d.why = "is nested more than 127 levels deep, and can't be loaded again";
+    return 0;
+}
+
+# Whether a value has at most `deep` levels.
+#must_use
+fn _joshua_json_fits(v, deep): i64 {
+    if (bayan_json_v_is_arr(v) == true) {
+        if (deep == 0) { return 0; }
+        for (var i = 0; i < bayan_json_v_arr_len(v); i += 1) {
+            if (_joshua_json_fits(bayan_json_v_arr_get(v, i), deep - 1) == 0) { return 0; }
+        }
+    }
+    if (bayan_json_v_is_obj(v) == true) {
+        if (deep == 0) { return 0; }
+        for (var i = 0; i < bayan_json_v_obj_len(v); i += 1) {
+            if (_joshua_json_fits(bayan_json_v_obj_val(v, i), deep - 1) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
 # Which of two names of an object comes first, by their places in it.
 fn _joshua_json_name_order(v, a, b): i64 {
     return _joshua_str_order(bayan_json_v_obj_key(v, a), bayan_json_v_obj_key(v, b));
@@ -399,7 +429,7 @@ fn _joshua_json_name_order(v, a, b): i64 {
 # be saved.
 #must_use
 fn _joshua_json_build(d: *JoshuaJson, v, al): Result {
-    if (d.odd != 0) { return _joshua_json_wrong(d, d.odd, d.why); }
+    if (d.why != 0) { return _joshua_json_wrong(d, d.odd, d.why); }
     var text = 0;
     if (v != 0) { text = bayan_json_v_build_a(al, v); }
     if (text == 0) { return _joshua_json_no_memory(d); }
