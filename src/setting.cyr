@@ -25,3 +25,23 @@ fn _joshua_setting_of(s: *JoshuaSetting, x: f64): i64 {
     s.power = first[0] - n + 1;
     return 1;
 }
+
+# The same as whole[0] / parts[0], both below 2^51, for who works with it in whole numbers: 0.25 is 25/100. Returns 1,
+# or 0 when they would be larger, and for an infinity or a NaN.
+#must_use
+fn _joshua_setting_ratio(x: f64, whole: *i64, parts: *i64): i64 {
+    var s: JoshuaSetting;
+    var limit = 1 << 51;
+    if (_joshua_setting_of(&s, x) == 0) { return 0; }
+    whole[0] = s.digits;
+    parts[0] = 1;
+    while (s.power > 0 && whole[0] < limit) {
+        whole[0] = whole[0] * 10;
+        s.power = s.power - 1;
+    }
+    while (s.power < 0 && parts[0] < limit) {
+        parts[0] = parts[0] * 10;
+        s.power = s.power + 1;
+    }
+    return s.power == 0 && whole[0] < limit && parts[0] < limit;
+}

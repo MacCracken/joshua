@@ -1,0 +1,477 @@
+# navigator.cyr — ways around obstacles: a grid of cells in the plane of X and Z, on raasta's, of which some are closed.
+#
+#     var t, v = joshua_navigator_new(20, 20, 1.0, &corner, &err);
+#     var ways: *JoshuaNavigator = joshua_navigator_of(v);
+#     joshua_navigator_block(ways, &wall);                 # a cell, with raasta_grid_pos_new
+#     # all NPCs walk around what is closed
+#     t, v = joshua_simulation_tick_npcs_on(sim, npcs, &joshua_navigator_route, ways, &err);
+#
+# A way leads through the middles of cells. It may go diagonally where both cells beside the step are open. Of several
+# ways that are as short it is always the same one, on every target (raasta's ADR 008).
+
+# A grid with its place in the world. `grid` is raasta's, which joshua_navigator_grid gives. `cell_size` is the side of
+# a cell, and `origin` the corner where cell (0, 0) begins. The rest is for working: the side in whole numbers, and the
+# memory of the last search, which the next one uses again.
+# rust src/navigation.rs: Navigator
+struct JoshuaNavigator {
+    grid: RaastaNavGrid;
+    cell_size: f64;
+    origin: HVec3d;
+    cell: JoshuaCell;
+    search: RaastaGridPathQuery;
+    cells: RaastaBuf;
+}
+
+# What an address of one is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_navigator_of(p): *JoshuaNavigator { return p; }
+
+# The grid in it: for what walking on a cell costs (raasta_nav_grid_set_cost), for closing many at once, for whether one
+# is open, and for whatever else raasta does with grids. Its size stays as it is.
+# rust src/navigation.rs: Navigator::grid, Navigator::grid_mut
+#must_use
+#inline
+fn joshua_navigator_grid(n: *JoshuaNavigator): *RaastaNavGrid { return n; }
+
+# What is inside of it.
+#must_use
+#inline
+fn _joshua_navigator_cell(n: *JoshuaNavigator): *JoshuaCell {
+    var p = n;
+    return p + offsetof(JoshuaNavigator, cell);
+}
+
+# See _joshua_navigator_cell.
+#must_use
+#inline
+fn _joshua_navigator_search(n: *JoshuaNavigator): *RaastaGridPathQuery {
+    var p = n;
+    return p + offsetof(JoshuaNavigator, search);
+}
+
+# See _joshua_navigator_cell.
+#must_use
+#inline
+fn _joshua_navigator_cells(n: *JoshuaNavigator): *RaastaBuf {
+    var p = n;
+    return p + offsetof(JoshuaNavigator, cells);
+}
+
+# A grid of `width` by `height` open cells. `cell_size` is the side of each, and `origin` the corner of the first one in
+# the world. `Ok` with a new navigator, which whoever makes it gives back with joshua_navigator_free. `Err` when the
+# size of the cells isn't a number above 0 that an f32 can hold, the corner is no place, or there are more cells than
+# can be counted; and without memory.
+# rust src/navigation.rs: Navigator::new, Navigator::try_new
+#must_use
+fn joshua_navigator_new(width, height, cell_size: f64, origin: *HVec3d, err: *JoshuaError): Result {
+    _joshua_navigator_check(cell_size, origin, err)?;
+    var n: *JoshuaNavigator = joshua_navigator_of(_joshua_navigator_make(cell_size, origin, err)?);
+    var bad: RaastaError;
+    raasta_error_init(&bad, 0);
+    var made = raasta_nav_grid_try_new(joshua_navigator_grid(n), width, height, f32_from(cell_size), &bad);
+    if (made == RAASTA_ERR_NONE) { return Ok(n); }
+    joshua_navigator_free(n);
+    return _joshua_navigator_fail(&bad, err);
+}
+
+# Fails with what raasta says, whose error is given back.
+#must_use
+fn _joshua_navigator_fail(bad: *RaastaError, err: *JoshuaError): Result {
+    var code = JOSHUA_ERR_INVALID_PARAMETER;
+    var text: RaastaBuf;
+    raasta_buf_init(&text, 0);
+    var told = raasta_error_display(bad, &text);
+    if (bad.code == RAASTA_ERR_OUT_OF_MEMORY || told != RAASTA_ERR_NONE) { code = JOSHUA_ERR_OUT_OF_MEMORY; }
+    raasta_error_drop(bad);
+    var t = Err;
+    var v = code;
+    if (code == JOSHUA_ERR_OUT_OF_MEMORY) { t, v = _joshua_navigator_no_memory(err); } else {
+        t, v = _joshua_fail_about(err, code, "navigation grid: ", text.ptr, text.len);
+    }
+    raasta_buf_drop(&text);
+    return Err(v);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_navigator_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for a navigation grid");
+}
+
+# Whether cells can be of this size and begin there.
+#must_use
+fn _joshua_navigator_check(cell_size: f64, origin: *HVec3d, err: *JoshuaError): Result {
+    if (cell_size > 0.0 && f64_is_finite(cell_size) == 1 && hvec3d_is_finite(origin) == 1) { return Ok(0); }
+    if (err == 0) { return Err(JOSHUA_ERR_INVALID_PARAMETER); }
+    var t: JoshuaText;
+    _joshua_error_begin(err, JOSHUA_ERR_INVALID_PARAMETER, &t);
+    _joshua_text_cstr(&t, "navigation grid with cell size ");
+    _joshua_text_f64(&t, cell_size);
+    _joshua_text_cstr(&t, " at ");
+    _joshua_text_place(&t, origin);
+    return Err(JOSHUA_ERR_INVALID_PARAMETER);
+}
+
+# Adds a place to a text: `[1.0, 0.0, 2.5]`.
+fn _joshua_text_place(t: *JoshuaText, p: *HVec3d): i64 {
+    _joshua_text_cstr(t, "[");
+    _joshua_text_f64(t, p.x);
+    _joshua_text_cstr(t, ", ");
+    _joshua_text_f64(t, p.y);
+    _joshua_text_cstr(t, ", ");
+    _joshua_text_f64(t, p.z);
+    return _joshua_text_cstr(t, "]");
+}
+
+# Adds a number to a text, also one that is infinite or none.
+fn _joshua_text_f64(t: *JoshuaText, x: f64): i64 {
+    var digits: u8[32];
+    if (x != x) { return _joshua_text_cstr(t, "NaN"); }
+    if (x == F64_INFINITY) { return _joshua_text_cstr(t, "inf"); }
+    if (x == -F64_INFINITY) { return _joshua_text_cstr(t, "-inf"); }
+    return _joshua_text_bytes(t, &digits, fmt_float_serde_buf(x, &digits));
+}
+
+# A navigator whose grid has no cells yet.
+#must_use
+fn _joshua_navigator_make(cell_size: f64, origin: *HVec3d, err: *JoshuaError): Result {
+    var n: *JoshuaNavigator = joshua_navigator_of(alloc_via(fl_allocator(), sizeof(JoshuaNavigator)));
+    if (n == 0) { return _joshua_navigator_no_memory(err); }
+    raasta_nav_grid_init(joshua_navigator_grid(n), 0);
+    raasta_grid_path_query_init(_joshua_navigator_search(n), 0);
+    raasta_buf_init(_joshua_navigator_cells(n), 0);
+    n.cell_size = cell_size;
+    n.origin = *origin;
+    _joshua_cell_init(_joshua_navigator_cell(n), cell_size);
+    return Ok(n);
+}
+
+# Gives a navigator back. 0 is fine.
+fn joshua_navigator_free(n: *JoshuaNavigator): i64 {
+    if (n == 0) { return 0; }
+    raasta_nav_grid_drop(joshua_navigator_grid(n));
+    raasta_grid_path_query_drop(_joshua_navigator_search(n));
+    raasta_buf_drop(_joshua_navigator_cells(n));
+    return free_via(fl_allocator(), n);
+}
+
+# The side of a cell.
+# rust src/navigation.rs: Navigator::cell_size
+#must_use
+fn joshua_navigator_cell_size(n: *JoshuaNavigator): f64 { return n.cell_size; }
+
+# ── places and cells ────────────────────
+
+# The cell that a place is in, into `out`. One that is outside of the grid is in a cell outside of it. `Err` for a place
+# that is no number, which is in none, and without memory.
+# rust src/navigation.rs: Navigator::world_to_grid
+#must_use
+fn joshua_navigator_world_to_grid(n: *JoshuaNavigator, place: *HVec3d, out: *RaastaGridPos, err: *JoshuaError): Result {
+    var x: i64[1];
+    var y: i64[1];
+    if (place.x != place.x || place.z != place.z) {
+        return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "what is no number is in no cell");
+    }
+    var c: *JoshuaCell = _joshua_navigator_cell(n);
+    if (_joshua_cell_along(c, place.x, n.origin.x, &x) == 0 || _joshua_cell_along(c, place.z, n.origin.z, &y) == 0) {
+        return _joshua_navigator_no_memory(err);
+    }
+    out.x = x[0];
+    out.y = y[0];
+    return Ok(0);
+}
+
+# The middle of a cell, at the height of the grid's corner, into `out`. `Err` without memory.
+# rust src/navigation.rs: Navigator::grid_to_world
+#must_use
+fn joshua_navigator_grid_to_world(n: *JoshuaNavigator, cell: *RaastaGridPos, out: *HVec3d, err: *JoshuaError): Result {
+    var x: f64[1];
+    var z: f64[1];
+    var c: *JoshuaCell = _joshua_navigator_cell(n);
+    if (_joshua_cell_middle(c, cell.x, n.origin.x, &x) == 0 || _joshua_cell_middle(c, cell.y, n.origin.z, &z) == 0) {
+        return _joshua_navigator_no_memory(err);
+    }
+    hvec3d_set(out, x[0], n.origin.y, z[0]);
+    return Ok(0);
+}
+
+# Closes a cell, so that no way leads through it. One that is outside of the grid is closed anyway.
+# rust src/navigation.rs: Navigator::block
+fn joshua_navigator_block(n: *JoshuaNavigator, cell: *RaastaGridPos): i64 {
+    return raasta_nav_grid_set_walkable(joshua_navigator_grid(n), cell.x, cell.y, 0);
+}
+
+# Opens a cell.
+# rust src/navigation.rs: Navigator::unblock
+fn joshua_navigator_unblock(n: *JoshuaNavigator, cell: *RaastaGridPos): i64 {
+    return raasta_nav_grid_set_walkable(joshua_navigator_grid(n), cell.x, cell.y, 1);
+}
+
+# ── ways ────────────────────
+
+# What came of a search, beside the number of cells of the way, which is above 0.
+enum JoshuaNoWay {
+    _JOSHUA_NO_WAY = 0;
+    _JOSHUA_NO_ROOM = -1;
+    _JOSHUA_NO_PLACE = -2;
+}
+
+# Looks for the cells from one place to another, which are in `n.cells` then, and how many there are. `ends` gets the
+# two cells where it begins and ends.
+#must_use
+fn _joshua_navigator_look(n: *JoshuaNavigator, from: *HVec3d, to: *HVec3d, ends: *RaastaGridPos): i64 {
+    if (hvec3d_is_finite(from) == 0 || hvec3d_is_finite(to) == 0) { return _JOSHUA_NO_PLACE; }
+    var t, v = joshua_navigator_world_to_grid(n, from, ends, 0);
+    if (t == Ok) { t, v = joshua_navigator_world_to_grid(n, to, ends + 1, 0); }
+    if (t == Err) { return _JOSHUA_NO_ROOM; }
+    var bad = raasta_grid_path_query_find_path(_joshua_navigator_search(n), joshua_navigator_grid(n), ends, ends + 1,
+      _joshua_navigator_cells(n), 0);
+    if (bad != RAASTA_ERR_NONE) { return _JOSHUA_NO_ROOM; }
+    return n.cells.len;
+}
+
+# Cell i of the way that was found last.
+#must_use
+#inline
+fn _joshua_navigator_found(n: *JoshuaNavigator, i): *RaastaGridPos { return n.cells.ptr + i * sizeof(RaastaGridPos); }
+
+# Adds the points of the way that was found last to a route: the middles of its cells at the height of `from`, without
+# the first one, which would be a step back, and `to` for the last one. 1, or 0 without memory.
+#must_use
+fn _joshua_navigator_add(n: *JoshuaNavigator, from: *HVec3d, to: *HVec3d, route): i64 {
+    for (var i = 1; i < n.cells.len - 1; i += 1) {
+        var p: HVec3d;
+        var t, v = joshua_navigator_grid_to_world(n, _joshua_navigator_found(n, i), &p, 0);
+        if (t == Err) { return 0; }
+        p.y = from.y;
+        if (joshua_route_add(route, &p) == 0) { return 0; }
+    }
+    return joshua_route_add(route, to);
+}
+
+# A way from one place to another. It begins at `from` and ends exactly at `to`. Between them it leads through the
+# middles of the cells, at the height of `from`. `Ok` with a new one. `Err` when there is none, because one of the two
+# is in a closed cell or outside of the grid, or what lies between them is closed; for a place that is no number; and
+# without memory.
+# rust src/navigation.rs: Navigator::find_path
+#must_use
+fn joshua_navigator_find_path(n: *JoshuaNavigator, from: *HVec3d, to: *HVec3d, err: *JoshuaError): Result {
+    var ends: i64[2];
+    var many = _joshua_navigator_look(n, from, to, &ends);
+    if (many == _JOSHUA_NO_ROOM) { return _joshua_nav_path_no_memory(err); }
+    if (many <= 0) { return _joshua_navigator_none(many, from, to, &ends, err); }
+    var w = vec_with_capacity_a(fl_allocator(), 3 * many + 3);
+    if (w == 0) { return _joshua_nav_path_no_memory(err); }
+    var added = 1;
+    if (_joshua_same_place(from, to) == 0) { added = joshua_route_add(w, from); }
+    if (added == 1) { added = _joshua_navigator_add(n, from, to, w); }
+    if (added == 0) {
+        vec_free_a(fl_allocator(), w);
+        return _joshua_nav_path_no_memory(err);
+    }
+    var p: *JoshuaNavPath = joshua_nav_path_of(_joshua_nav_path_take(w, err)?);
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_DEBUG, "joshua::navigation", "path found");
+    _joshua_navigator_tell(&event, "from_grid", &ends);
+    _joshua_navigator_tell(&event, "to_grid", &ends + sizeof(RaastaGridPos));
+    _joshua_event_int(&event, "waypoints", joshua_nav_path_count(p));
+    _joshua_event_f64(&event, "distance", p.total_distance);
+    _joshua_event_end(&event);
+    #endif
+    return Ok(p);
+}
+
+# Fails because there is no way, or none of the two places.
+#must_use
+fn _joshua_navigator_none(why, from: *HVec3d, to: *HVec3d, ends: *RaastaGridPos, err: *JoshuaError): Result {
+    var code = JOSHUA_ERR_SIMULATION;
+    if (why == _JOSHUA_NO_PLACE) { code = JOSHUA_ERR_INVALID_PARAMETER; }
+    if (err == 0) { return Err(code); }
+    var t: JoshuaText;
+    _joshua_error_begin(err, code, &t);
+    if (why == _JOSHUA_NO_PLACE) {
+        _joshua_text_cstr(&t, "cannot find a path from ");
+        _joshua_text_place(&t, from);
+        _joshua_text_cstr(&t, " to ");
+        _joshua_text_place(&t, to);
+        return Err(code);
+    }
+    for (var i = 0; i < 2; i += 1) {
+        if (i == 0) { _joshua_text_cstr(&t, "no path from "); } else { _joshua_text_cstr(&t, " to "); }
+        _joshua_text_cell(&t, ends + i);
+    }
+    return Err(code);
+}
+
+# Adds a cell to a text: `(3, 1)`.
+fn _joshua_text_cell(t: *JoshuaText, cell: *RaastaGridPos): i64 {
+    _joshua_text_cstr(t, "(");
+    _joshua_text_int(t, cell.x);
+    _joshua_text_cstr(t, ", ");
+    _joshua_text_int(t, cell.y);
+    return _joshua_text_cstr(t, ")");
+}
+
+#ifdef JOSHUA_LOGGING
+# Adds a cell to an event.
+fn _joshua_navigator_tell(e: *JoshuaEvent, name: cstring, cell: *RaastaGridPos): i64 {
+    if (_joshua_event_name(e, name) == 1) { _joshua_text_cell(_joshua_event_text(e), cell); }
+    return 0;
+}
+#endif
+
+# Finds the ways for joshua_simulation_tick_npcs_on, which takes its address and the navigator: adds the points to pass
+# after `from`, at its height, and then `to`. 1, 0 when there is no way, and -1 without memory.
+# rust src/navigation.rs: Navigator::route
+#must_use
+fn joshua_navigator_route(n: *JoshuaNavigator, from: *HVec3d, to: *HVec3d, route): i64 {
+    var ends: i64[2];
+    var many = _joshua_navigator_look(n, from, to, &ends);
+    if (many == _JOSHUA_NO_ROOM) { return -1; }
+    if (many <= 0) { return 0; }
+    if (_joshua_navigator_add(n, from, to, route) == 0) { return -1; }
+    return 1;
+}
+
+# A way for an NPC from where it is to a target. `Ok` and `Err` as for joshua_navigator_find_path, and `Err` also when
+# the NPC or the target isn't in the world.
+# rust src/navigation.rs: Navigator::find_path_for_npc
+#must_use
+fn joshua_navigator_find_path_for_npc(n: *JoshuaNavigator, npc: *JoshuaNpc, target: *JoshuaPathTarget, w: *JoshuaWorld,
+  err: *JoshuaError): Result {
+    var body: *JoshuaEntity = joshua_world_get(w, joshua_npc_entity_id(npc));
+    if (body == 0) { return _joshua_navigator_missing("NPC entity ", joshua_npc_entity_id(npc), err); }
+    var to: *HVec3d = joshua_path_target_position(target);
+    if (target.kind == JOSHUA_TARGET_ENTITY) {
+        var other: *JoshuaEntity = joshua_world_get(w, joshua_path_target_entity(target));
+        if (other == 0) { return _joshua_navigator_missing("target entity ", joshua_path_target_entity(target), err); }
+        to = joshua_entity_position(other);
+    }
+    return joshua_navigator_find_path(n, joshua_entity_position(body), to, err);
+}
+
+# Fails because somebody isn't in the world.
+#must_use
+fn _joshua_navigator_missing(who: cstring, id: *JoshuaEntityId, err: *JoshuaError): Result {
+    if (err == 0) { return Err(JOSHUA_ERR_NPC); }
+    var b: u8[JOSHUA_ID_TEXT];
+    var t: JoshuaText;
+    _joshua_error_begin(err, JOSHUA_ERR_NPC, &t);
+    _joshua_text_cstr(&t, who);
+    _joshua_text_cstr(&t, joshua_entity_id_text(id, &b));
+    _joshua_text_cstr(&t, " not found");
+    return Err(JOSHUA_ERR_NPC);
+}
+
+# ── JSON ────────────────────
+
+# A navigator as JSON in the memory of `al`. `Ok` with a Str; `Err` without memory, and when somebody has given the grid
+# cells of another size.
+# rust src/navigation.rs: Navigator::json
+#must_use
+fn joshua_navigator_to_json(n: *JoshuaNavigator, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_navigator_value, n, al, err);
+}
+
+# A navigator of such a text. `Ok` with a new one; `Err` when the text isn't one, or says something that no navigator is
+# like, and without memory.
+#must_use
+fn joshua_navigator_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_navigator_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A navigator as bayan's value.
+fn _joshua_navigator_value(d: *JoshuaJson, n: *JoshuaNavigator): i64 {
+    if (_joshua_navigator_fits(n) == 0) {
+        d.odd = "cell_size";
+        d.why = "isn't that of its grid, and can't be saved";
+        return 0;
+    }
+    var v = bayan_json_v_obj_new_a(d.tree);
+    v = _joshua_json_put(d, v, "grid",
+      _joshua_navigator_parsed(d, _joshua_navigator_grid_text(d, joshua_navigator_grid(n))));
+    v = _joshua_json_put(d, v, "cell_size", _joshua_json_f64(d, "cell_size", n.cell_size));
+    return _joshua_json_put(d, v, "origin", _joshua_json_three(d, "origin", _joshua_navigator_origin(n)));
+}
+
+# Whether the grid's cells have the size that the navigator knows.
+#must_use
+fn _joshua_navigator_fits(n: *JoshuaNavigator): i64 {
+    return raasta_nav_grid_cell_size(joshua_navigator_grid(n)) == f32_from(n.cell_size);
+}
+
+# Where cell (0, 0) begins.
+#must_use
+#inline
+fn _joshua_navigator_origin(n: *JoshuaNavigator): *HVec3d {
+    var p = n;
+    return p + offsetof(JoshuaNavigator, origin);
+}
+
+# What raasta writes of a grid, in the memory of the document, where bayan's names and numbers may lie in it. A cell
+# whose cost is infinite has a null there, which raasta reads as that again. 0 without memory.
+fn _joshua_navigator_grid_text(d: *JoshuaJson, g: *RaastaNavGrid): Str {
+    var b: RaastaBuf;
+    var text: Str = 0;
+    raasta_buf_init(&b, 0);
+    if (raasta_nav_grid_to_json(g, &b) == RAASTA_ERR_NONE) {
+        var at = alloc_via(d.tree, b.len);
+        if (at != 0) {
+            memcpy(at, b.ptr, b.len);
+            text = str_new_a(d.tree, at, b.len);
+        }
+    }
+    raasta_buf_drop(&b);
+    return text;
+}
+
+# A text of ours as bayan's value. 0 without memory, and for the text 0.
+fn _joshua_navigator_parsed(d: *JoshuaJson, text: Str): i64 {
+    if (text == 0) { return 0; }
+    return bayan_json_v_parse_buf_a(d.tree, str_data(text), str_len(text));
+}
+
+# Makes a new navigator of bayan's value.
+#must_use
+fn _joshua_navigator_read(d: *JoshuaJson, v): Result {
+    var cell_size: f64[1];
+    var origin: HVec3d;
+    var grid = _joshua_json_need(d, v, "grid")?;
+    _joshua_json_need_f64(d, v, "cell_size", &cell_size)?;
+    _joshua_json_need_three(d, v, "origin", &origin)?;
+    _joshua_navigator_check(cell_size[0], &origin, d.err)?;
+    var n: *JoshuaNavigator = joshua_navigator_of(_joshua_navigator_make(cell_size[0], &origin, d.err)?);
+    var t, bad = _joshua_navigator_read_grid(d, grid, joshua_navigator_grid(n));
+    if (t == Ok && _joshua_navigator_fits(n) == 0) {
+        t, bad = _joshua_json_wrong(d, "cell_size", "isn't that of the grid");
+    }
+    if (t == Ok) { return Ok(n); }
+    joshua_navigator_free(n);
+    return Err(bad);
+}
+
+# Has raasta read its grid, and write it again. The two have to say the same: it takes a cost of 0 for the least that
+# there is.
+#must_use
+fn _joshua_navigator_read_grid(d: *JoshuaJson, x, g: *RaastaNavGrid): Result {
+    var text: Str = bayan_json_v_build_a(d.tree, x);
+    if (text == 0) { return _joshua_json_no_memory(d); }
+    var bad: RaastaError;
+    raasta_error_init(&bad, 0);
+    if (raasta_nav_grid_from_json(g, str_data(text), str_len(text), &bad) != RAASTA_ERR_NONE) {
+        return _joshua_navigator_fail(&bad, d.err);
+    }
+    var own: Str = _joshua_navigator_grid_text(d, g);
+    if (own != 0 && str_eq(text, own) == 1) { return Ok(0); }                # nearly always, and a large map is long
+    var again = _joshua_navigator_parsed(d, own);
+    if (again == 0) { return _joshua_json_no_memory(d); }
+    return _joshua_json_says(d, "grid", x, again, 1);
+}

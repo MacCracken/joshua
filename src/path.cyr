@@ -1,0 +1,373 @@
+# path.cyr — the way to a place, as the points to pass one after the other, and where somebody is going.
+#
+# It is the bundle joshua-navigation, which goes behind the core and raasta.cyr. navigator.cyr finds such ways.
+
+# ── where to ────────────────────
+
+# What an NPC can be on its way to.
+# rust src/navigation.rs: PathTarget
+enum JoshuaPathTargetKind {
+    JOSHUA_TARGET_POSITION = 0;
+    JOSHUA_TARGET_ENTITY = 1;
+}
+
+# A place, or an entity wherever it is at that moment. The other one of the two is 0. It holds no memory.
+struct JoshuaPathTarget { kind; position: HVec3d; entity: JoshuaEntityId; }
+
+# The place in it.
+#must_use
+#inline
+fn joshua_path_target_position(t: *JoshuaPathTarget): *HVec3d {
+    var p = t;
+    return p + offsetof(JoshuaPathTarget, position);
+}
+
+# The ID in it.
+#must_use
+#inline
+fn joshua_path_target_entity(t: *JoshuaPathTarget): *JoshuaEntityId {
+    var p = t;
+    return p + offsetof(JoshuaPathTarget, entity);
+}
+
+# Makes `t` a place.
+fn joshua_path_target_set_position(t: *JoshuaPathTarget, place: *HVec3d): i64 {
+    memset(t, 0, sizeof(JoshuaPathTarget));
+    t.position = *place;
+    return 0;
+}
+
+# Makes `t` an entity.
+fn joshua_path_target_set_entity(t: *JoshuaPathTarget, id: *JoshuaEntityId): i64 {
+    memset(t, 0, sizeof(JoshuaPathTarget));
+    t.kind = JOSHUA_TARGET_ENTITY;
+    t.entity = *id;
+    return 0;
+}
+
+# It as JSON in the memory of `al`: `{"Position":{"x":1.0,"y":0.0,"z":2.0}}`, `{"Entity":{"entity_id":"…"}}`. `Ok` with
+# a Str; `Err` without memory, and when a number is infinite or none.
+# rust src/navigation.rs: PathTarget::json
+#must_use
+fn joshua_path_target_to_json(t: *JoshuaPathTarget, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_path_target_value, t, al, err);
+}
+
+# Makes `t` the one of such a text. `Err`, with `t` as it was, when the text isn't one, and without memory.
+#must_use
+fn joshua_path_target_from_json(t: *JoshuaPathTarget, text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var k, v = _joshua_json_parse(&d, text);
+    if (k == Ok) { k, v = _joshua_path_target_read(&d, v, t); }
+    _joshua_json_end(&d);
+    if (k == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# It as bayan's value.
+fn _joshua_path_target_value(d: *JoshuaJson, t: *JoshuaPathTarget): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var out = bayan_json_v_obj_new_a(d.tree);
+    if (t.kind == JOSHUA_TARGET_ENTITY) {
+        v = _joshua_json_put(d, v, "entity_id", _joshua_uuid_value(d, joshua_path_target_entity(t)));
+        return _joshua_json_put(d, out, "Entity", v);
+    }
+    var p: *HVec3d = joshua_path_target_position(t);
+    v = _joshua_json_put(d, v, "x", _joshua_json_f64(d, "x", p.x));
+    v = _joshua_json_put(d, v, "y", _joshua_json_f64(d, "y", p.y));
+    v = _joshua_json_put(d, v, "z", _joshua_json_f64(d, "z", p.z));
+    return _joshua_json_put(d, out, "Position", v);
+}
+
+# Reads it from bayan's value.
+#must_use
+fn _joshua_path_target_read(d: *JoshuaJson, v, t: *JoshuaPathTarget): Result {
+    var inner = _joshua_json_need_one(d, v, 0)?;
+    if (str_eq_cstr(bayan_json_v_obj_key(v, 0), "Position") == 1) {
+        var x: f64[3];
+        _joshua_json_need_f64(d, inner, "x", &x)?;
+        _joshua_json_need_f64(d, inner, "y", &x + 8)?;
+        _joshua_json_need_f64(d, inner, "z", &x + 16)?;
+        joshua_path_target_set_position(t, &x);
+        return Ok(0);
+    }
+    if (str_eq_cstr(bayan_json_v_obj_key(v, 0), "Entity") == 1) {
+        var id: JoshuaEntityId;
+        _joshua_uuid_read(d, _joshua_json_need(d, inner, "entity_id")?, "entity_id", &id)?;
+        joshua_path_target_set_entity(t, &id);
+        return Ok(0);
+    }
+    return _joshua_json_wrong(d, 0, "has to be Position or Entity");
+}
+
+# ── a way ────────────────────
+
+# A way. `waypoints` has the points, three numbers for each, which joshua_nav_path_waypoint gives. `total_distance` is
+# how long it is in the plane of X and Z, and `current_waypoint` counts the points that were reached.
+# rust src/navigation.rs: NavPath
+struct JoshuaNavPath { waypoints; total_distance: f64; current_waypoint; }
+
+# What an address of one is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_nav_path_of(p): *JoshuaNavPath { return p; }
+
+# A way through `n` points, HVec3d records, of which none is reached yet. `Ok` with it, and whoever makes it gives it
+# back with joshua_nav_path_free. `Err` for a point that is no place, and without memory.
+# rust src/navigation.rs: NavPath::new
+#must_use
+fn joshua_nav_path_new(points: *HVec3d, n, err: *JoshuaError): Result {
+    if (n < 0) { return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "a count can't be below 0"); }
+    var w = vec_with_capacity_a(fl_allocator(), 3 * n);
+    if (w == 0) { return _joshua_nav_path_no_memory(err); }
+    for (var i = 0; i < n; i += 1) {
+        if (joshua_route_add(w, points + i) == 0) {
+            vec_free_a(fl_allocator(), w);
+            return _joshua_nav_path_no_memory(err);
+        }
+    }
+    return _joshua_nav_path_take(w, err);
+}
+
+# The same of three numbers for each point, which it owns from then on. They are given back after an `Err`.
+#must_use
+fn _joshua_nav_path_take(w, err: *JoshuaError): Result {
+    var total: f64[1];
+    var bad = JOSHUA_ERR_NONE;
+    for (var i = 0; i < vec_len(w); i += 1) {
+        var x: f64 = vec_get(w, i);
+        if (f64_is_finite(x) == 0) { bad = JOSHUA_ERR_INVALID_PARAMETER; }
+    }
+    var p: *JoshuaNavPath = joshua_nav_path_of(0);
+    if (bad == JOSHUA_ERR_NONE) {
+        p = joshua_nav_path_of(alloc_via(fl_allocator(), sizeof(JoshuaNavPath)));
+        if (p == 0 || _joshua_nav_path_length(w, &total) == 0) { bad = JOSHUA_ERR_OUT_OF_MEMORY; }
+    }
+    if (bad != JOSHUA_ERR_NONE) {
+        vec_free_a(fl_allocator(), w);
+        if (p != 0) { free_via(fl_allocator(), p); }
+        if (bad == JOSHUA_ERR_OUT_OF_MEMORY) { return _joshua_nav_path_no_memory(err); }
+        return joshua_fail(err, bad, "a waypoint has to be three numbers");
+    }
+    p.waypoints = w;
+    p.total_distance = total[0];
+    p.current_waypoint = 0;
+    return Ok(p);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_nav_path_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for a path");
+}
+
+# Gives a way back. 0 is fine.
+fn joshua_nav_path_free(p: *JoshuaNavPath): i64 {
+    if (p == 0) { return 0; }
+    vec_free_a(fl_allocator(), p.waypoints);
+    return free_via(fl_allocator(), p);
+}
+
+# How many points it has.
+#must_use
+fn joshua_nav_path_count(p: *JoshuaNavPath): i64 { return vec_len(p.waypoints) / 3; }
+
+# Point i, into `out`. 1, or 0 when there is none.
+#must_use
+fn joshua_nav_path_waypoint(p: *JoshuaNavPath, i, out: *HVec3d): i64 {
+    if (i < 0 || i >= joshua_nav_path_count(p)) { return 0; }
+    hvec3d_set(out, vec_get(p.waypoints, 3 * i), vec_get(p.waypoints, 3 * i + 1), vec_get(p.waypoints, 3 * i + 2));
+    return 1;
+}
+
+# Whether all points were reached.
+# rust src/navigation.rs: NavPath::is_complete
+#must_use
+fn joshua_nav_path_is_complete(p: *JoshuaNavPath): i64 { return p.current_waypoint >= joshua_nav_path_count(p); }
+
+# The point to go to next, into `out`. 1, or 0 when all were reached.
+# rust src/navigation.rs: NavPath::next_waypoint
+#must_use
+fn joshua_nav_path_next_waypoint(p: *JoshuaNavPath, out: *HVec3d): i64 {
+    return joshua_nav_path_waypoint(p, p.current_waypoint, out);
+}
+
+# Counts the next point as reached. 1, or 0 when there was none.
+# rust src/navigation.rs: NavPath::advance
+fn joshua_nav_path_advance(p: *JoshuaNavPath): i64 {
+    if (joshua_nav_path_is_complete(p) == 1) { return 0; }
+    p.current_waypoint = p.current_waypoint + 1;
+    return 1;
+}
+
+# How many points are still to come.
+# rust src/navigation.rs: NavPath::remaining
+#must_use
+fn joshua_nav_path_remaining(p: *JoshuaNavPath): i64 {
+    if (joshua_nav_path_is_complete(p) == 1) { return 0; }
+    return joshua_nav_path_count(p) - p.current_waypoint;
+}
+
+# Going to the next point: `Ok` with an action, for joshua_npc_decide, or with 0 when all were reached. `Err` without
+# memory.
+# rust src/navigation.rs: Navigator::next_move
+#must_use
+fn joshua_nav_path_next_move(p: *JoshuaNavPath, err: *JoshuaError): Result {
+    var to: HVec3d;
+    if (joshua_nav_path_next_waypoint(p, &to) == 0) { return Ok(0); }
+    return joshua_npc_action_move_to(&to, err);
+}
+
+# The same for somebody who stands at `place`. When that is no farther than `arrival_distance` from the next point, in
+# the plane of X and Z, then that one is reached, and it goes to the one behind it. That happens once in a call. Nobody
+# arrives at a distance below 0.
+# rust src/navigation.rs: Navigator::step_path
+#must_use
+fn joshua_nav_path_step(p: *JoshuaNavPath, place: *HVec3d, arrival_distance: f64, err: *JoshuaError): Result {
+    var to: HVec3d;
+    var at: HVec3d;
+    if (joshua_nav_path_next_waypoint(p, &to) == 0) { return Ok(0); }
+    hvec3d_set(&at, place.x, to.y, place.z);
+    var there = _joshua_within(&at, &to, arrival_distance);
+    if (there < 0) { return _joshua_nav_path_no_memory(err); }
+    if (there == 0) { return joshua_npc_action_move_to(&to, err); }
+    # The action first: without memory the point isn't reached yet.
+    p.current_waypoint = p.current_waypoint + 1;
+    var t, v = joshua_nav_path_next_move(p, err);
+    if (t == Err) {
+        p.current_waypoint = p.current_waypoint - 1;
+        return Err(v);
+    }
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_TRACE, "joshua::navigation", "waypoint reached");
+    _joshua_event_int(&event, "waypoint", p.current_waypoint - 1);
+    _joshua_event_end(&event);
+    #endif
+    return Ok(v);
+}
+
+# ── how long it is ────────────────────
+
+# How long a way is in the plane of X and Z: the sum of its legs, each with some 106 bits. 1 when it is in `out`, or 0
+# without memory, which only numbers need that are huge or tiny.
+#must_use
+fn _joshua_nav_path_length(w, out: *f64): i64 {
+    var sum: JoshuaPair;
+    var leg: JoshuaPair;
+    sum.a = 0.0;
+    sum.b = 0.0;
+    for (var i = 3; i < vec_len(w); i += 3) {
+        if (_joshua_nav_path_leg(vec_get(w, i - 3), vec_get(w, i - 1), vec_get(w, i), vec_get(w, i + 2), &leg) == 0) {
+            return 0;
+        }
+        _joshua_pair_sum(&sum, &sum, &leg);
+    }
+    out[0] = sum.a;
+    if (f64_is_finite(sum.a) == 0) { out[0] = F64_INFINITY; }                # past the largest f64
+    return 1;
+}
+
+# How far it is from (x, z) to (to_x, to_z).
+#must_use
+fn _joshua_nav_path_leg(x: f64, z: f64, to_x: f64, to_z: f64, out: *JoshuaPair): i64 {
+    var across: JoshuaPair;
+    var along: JoshuaPair;
+    var tiny: f64 = 0x23D0000000000000;                    # 2^-450
+    var huge: f64 = 0x5F00000000000000;                    # 2^497
+    across.a = to_x - x;
+    across.b = _joshua_difference_off(to_x, x, across.a);
+    along.a = to_z - z;
+    along.b = _joshua_difference_off(to_z, z, along.a);
+    out.a = 0.0;
+    out.b = 0.0;
+    var far: f64 = f64_abs(across.a) + f64_abs(along.a);
+    if (far == 0.0) { return 1; }
+    if (far > tiny && far < huge) {
+        _joshua_pair_times(&across, &across, &across);
+        _joshua_pair_times(&along, &along, &along);
+        _joshua_pair_sum(&across, &across, &along);
+        out.a = f64_sqrt(across.a);
+        out.b = (f64_fma(-out.a, out.a, across.a) + across.b) / (2.0 * out.a);
+        return 1;
+    }
+    var b: u8[64];
+    var t: JoshuaText;
+    if (_joshua_judge_there() == 0) { return 0; }
+    Evaluator_set_variable(_joshua_judge, "x", to_x);
+    Evaluator_set_variable(_joshua_judge, "a", x);
+    Evaluator_set_variable(_joshua_judge, "z", to_z);
+    Evaluator_set_variable(_joshua_judge, "c", z);
+    _joshua_text_begin(&t, &b, 64);
+    _joshua_text_cstr(&t, "sqrt((x-a)^2+(z-c)^2)");
+    return _joshua_judge_two(&b, &t, out);
+}
+
+# ── JSON ────────────────────
+
+# A way as JSON in the memory of `al`. `Ok` with a Str; `Err` without memory, and when it is longer than the largest
+# f64.
+# rust src/navigation.rs: NavPath::json
+#must_use
+fn joshua_nav_path_to_json(p: *JoshuaNavPath, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_nav_path_value, p, al, err);
+}
+
+# A way of such a text. `Ok` with a new one; `Err` when the text isn't one, or says something that no way is like, and
+# without memory.
+#must_use
+fn joshua_nav_path_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) { t, v = _joshua_nav_path_read(&d, v); }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A way as bayan's value.
+fn _joshua_nav_path_value(d: *JoshuaJson, p: *JoshuaNavPath): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var all = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < joshua_nav_path_count(p) && all != 0; i += 1) {
+        var x: HVec3d;
+        if (joshua_nav_path_waypoint(p, i, &x) == 0) { return 0; }
+        var one = _joshua_json_three(d, "waypoints", &x);
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, all, one) != 0) { all = 0; }
+    }
+    v = _joshua_json_put(d, v, "waypoints", all);
+    v = _joshua_json_put(d, v, "total_distance", _joshua_json_f64(d, "total_distance", p.total_distance));
+    return _joshua_json_put(d, v, "current_waypoint", bayan_json_v_uint_new_a(d.tree, p.current_waypoint));
+}
+
+# Makes a new way of bayan's value.
+#must_use
+fn _joshua_nav_path_read(d: *JoshuaJson, v): Result {
+    var total: f64[1];
+    var all = _joshua_json_need_list(d, v, "waypoints")?;
+    _joshua_json_need_f64(d, v, "total_distance", &total)?;
+    var reached = _joshua_json_need_count(d, v, "current_waypoint")?;
+    var n = bayan_json_v_arr_len(all);
+    if (reached > n) { return _joshua_json_wrong(d, "current_waypoint", "is beyond the last one"); }
+    var w = vec_with_capacity_a(fl_allocator(), 3 * n);
+    if (w == 0) { return _joshua_nav_path_no_memory(d.err); }
+    for (var i = 0; i < n; i += 1) {
+        var x: HVec3d;
+        d.list = "waypoints";
+        d.at = i;
+        var t, bad = _joshua_json_three_of(d, bayan_json_v_arr_get(all, i), 0, &x);
+        if (t == Ok && joshua_route_add(w, &x) == 0) { t, bad = _joshua_nav_path_no_memory(d.err); }
+        if (t == Err) {
+            vec_free_a(fl_allocator(), w);
+            return Err(bad);
+        }
+    }
+    d.list = 0;
+    var p: *JoshuaNavPath = joshua_nav_path_of(_joshua_nav_path_take(w, d.err)?);
+    p.current_waypoint = reached;
+    if (p.total_distance == total[0]) { return Ok(p); }
+    joshua_nav_path_free(p);
+    return _joshua_json_wrong(d, "total_distance", "isn't how long the way is");
+}

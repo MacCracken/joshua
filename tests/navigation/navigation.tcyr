@@ -1,0 +1,447 @@
+# navigation.tcyr — ways around obstacles: where they begin and end, how long they are, what closes them, and NPCs that
+# walk them in a game. That cells, middles and lengths are right at any size is for the oracle to say (nav.*).
+
+# ── a way by itself ────────────────────
+
+# rust src/navigation.rs: nav_path_lifecycle
+fn test_path() {
+    test_group("a path");
+    var p: HVec3d;
+    var t, v = joshua_nav_path_new(at(7.0, 7.0, 7.0), 0, err);
+    var none: *JoshuaNavPath = joshua_nav_path_of(must(t, v));
+    assert(joshua_nav_path_is_complete(none) == 1 && none.total_distance == 0.0, "without points it is done");
+    assert_eq(joshua_nav_path_advance(none) + joshua_nav_path_remaining(none), 0, "and there is nothing to reach");
+    joshua_nav_path_free(none);
+    var three: f64[9];
+    for (var i = 0; i < 9; i += 1) { three[i] = 0.0; }
+    three[3] = 1.0;
+    three[4] = 50.0;                                       # up in the air, which doesn't count
+    three[6] = 2.0;
+    t, v = joshua_nav_path_new(&three, 3, err);
+    var way: *JoshuaNavPath = joshua_nav_path_of(must(t, v));
+    assert(way.total_distance == 2.0, "it is as long as it is in the plane");
+    assert_eq(joshua_nav_path_is_complete(way), 0, "nothing is reached yet");
+    assert_eq(joshua_nav_path_remaining(way), 3, "three points are to come");
+    assert(joshua_nav_path_next_waypoint(way, &p) == 1 && same(&p, at(0.0, 0.0, 0.0)) == 1, "the first one first");
+    assert_eq(joshua_nav_path_advance(way), 1, "one is reached");
+    assert_eq(joshua_nav_path_remaining(way), 2, "two are left");
+    assert(joshua_nav_path_next_waypoint(way, &p) == 1 && same(&p, at(1.0, 50.0, 0.0)) == 1, "the second one");
+    assert_eq(joshua_nav_path_advance(way) + joshua_nav_path_advance(way), 2, "and the others");
+    assert_eq(joshua_nav_path_is_complete(way), 1, "then it is done");
+    assert_eq(joshua_nav_path_next_waypoint(way, &p), 0, "and leads nowhere");
+    assert_eq(joshua_nav_path_advance(way) + joshua_nav_path_remaining(way), 0, "however often one asks");
+    assert_eq(joshua_nav_path_waypoint(way, 3, &p) + joshua_nav_path_waypoint(way, -1, &p), 0, "there are three");
+    joshua_nav_path_free(way);
+    joshua_nav_path_free(joshua_nav_path_of(0));
+    three[5] = F64_NAN;
+    t, v = joshua_nav_path_new(&three, 3, err);
+    refused(t, "invalid parameter: a waypoint has to be three numbers");
+    t, v = joshua_nav_path_new(&three, -1, err);
+    refused(t, "invalid parameter: a count can't be below 0");
+    return 0;
+}
+
+# rust src/navigation.rs: navigator_next_move
+# rust src/navigation.rs: navigator_step_path
+fn test_step() {
+    test_group("walking along a path");
+    plain(20, 20);
+    var way: *JoshuaNavPath = path(at(0.5, 0.0, 0.5), at(3.5, 0.0, 0.5));
+    var t, a = joshua_nav_path_next_move(way, err);
+    var move: *JoshuaNpcAction = joshua_npc_action_of(must(t, a));
+    assert(move.kind == JOSHUA_ACTION_MOVE && move.to.x == 0.5 && move.to.z == 0.5, "a move to the next point");
+    joshua_npc_action_free(move);
+    var place: *HVec3d = at(0.5, 9.0, 0.5);                #  the height doesn't count
+    goes(way, place, 0.6, 1.5);
+    place.x = 0.95;
+    goes(way, place, 0.6, 2.5);
+    place.x = 1.0;
+    goes(way, place, 0.6, 2.5);
+    assert_eq(joshua_nav_path_remaining(way), 2, "a point that is too far away isn't reached");
+    place.x = 3.0;
+    goes(way, place, -1.0, 2.5);
+    goes(way, place, F64_NAN, 2.5);
+    assert_eq(joshua_nav_path_remaining(way), 2, "nor is any at a distance below 0, or at none");
+    goes(way, place, 0.5, 3.5);
+    place.x = 3.5;
+    t, a = joshua_nav_path_step(way, place, 0.0, err);
+    assert_eq(must(t, a), 0, "at the last point there is nowhere to go");
+    assert_eq(joshua_nav_path_is_complete(way), 1, "and all are reached");
+    t, a = joshua_nav_path_step(way, place, 0.0, err);
+    assert_eq(must(t, a), 0, "also later");
+    t, a = joshua_nav_path_next_move(way, err);
+    assert_eq(must(t, a), 0, "and for who asks without a place");
+    joshua_nav_path_free(way);
+    return joshua_navigator_free(nav);
+}
+
+# Whether who stands at `place` goes on to x.
+fn goes(way: *JoshuaNavPath, place: *HVec3d, near: f64, x: f64): i64 {
+    var t, a = joshua_nav_path_step(way, place, near, err);
+    var move: *JoshuaNpcAction = joshua_npc_action_of(must(t, a));
+    var right = assert(move != 0 && move.kind == JOSHUA_ACTION_MOVE && move.to.x == x && move.to.z == 0.5, "goes on");
+    joshua_npc_action_free(move);
+    return right;
+}
+
+# ── cells ────────────────────
+
+# Whether a place is in a cell of the map.
+fn in_cell(x: f64, z: f64, to_x, to_y): i64 {
+    var c: RaastaGridPos;
+    var t, v = joshua_navigator_world_to_grid(nav, at(x, 5.0, z), &c, err);
+    must(t, v);
+    return c.x == to_x && c.y == to_y;
+}
+
+# rust src/navigation.rs: navigator_world_grid_conversion
+# rust tests/regressions.rs: positions_left_of_the_grid_are_outside
+fn test_cells() {
+    test_group("places and cells");
+    var p: HVec3d;
+    plain(100, 100);
+    assert(in_cell(5.5, 10.3, 5, 10) == 1, "a place is in its cell");
+    assert(in_cell(5.0, 6.0, 5, 6) == 1, "which its lower edges belong to");
+    assert(in_cell(-0.5, -0.5, -1, -1) == 1, "left of the grid is outside");
+    var t, v = joshua_navigator_grid_to_world(nav, cell(5, 10), &p, err);
+    must(t, v);
+    assert_eq(same(&p, at(5.5, 0.0, 10.5)), 1, "the middle of a cell");
+    assert(in_cell(F64_MAX, -F64_MAX, 2147483647, -2147483648) == 1, "far out is the last cell that there is");
+    assert(in_cell(-F64_INFINITY, F64_INFINITY, -2147483648, 2147483647) == 1, "and at infinity");
+    var c: *RaastaGridPos = cell(7, 8);
+    t, v = joshua_navigator_world_to_grid(nav, at(F64_NAN, 0.0, 0.0), c, err);
+    refused(t, "invalid parameter: what is no number is in no cell");
+    assert(c.x == 7 && c.y == 8, "and nothing is written");
+    assert(joshua_navigator_cell_size(nav) == 1.0, "a cell has a size");
+    joshua_navigator_free(nav);
+    map(10, 10, 0.1, at(-0.75, 3.0, 0.0));
+    assert(in_cell(100.75, 101.5, 1015, 1015) == 1, "a cell of 0.1 is a tenth, and not the f64 beside it");
+    t, v = joshua_navigator_grid_to_world(nav, cell(7, 2), &p, err);
+    must(t, v);
+    assert_eq(same(&p, at(0.0, 3.0, 0.25)), 1, "so the middle of the eighth one is exactly at 0");
+    return joshua_navigator_free(nav);
+}
+
+# ── ways ────────────────────
+
+# rust src/navigation.rs: navigator_find_path
+# rust tests/regressions.rs: path_ends_at_the_goal
+# rust tests/regressions.rs: nan_is_not_a_position
+fn test_way() {
+    test_group("a way begins where somebody stands, and ends where they want to go");
+    plain(20, 20);
+    var way: *JoshuaNavPath = path(at(0.9, 1.0, 0.5), at(3.2, 1.25, 0.5));
+    assert_eq(joshua_nav_path_count(way), 4, "it has a point for each cell");
+    assert(passes(way, 0, 0.9, 1.0, 0.5) == 1 && passes(way, 3, 3.2, 1.25, 0.5) == 1, "both ends are exact");
+    assert(passes(way, 1, 1.5, 1.0, 0.5) == 1 && passes(way, 2, 2.5, 1.0, 0.5) == 1, "at the height of its beginning");
+    assert(way.total_distance == 2.3000000000000003, "its length is 3.2 - 0.9");
+    joshua_nav_path_free(way);
+    way = path(at(0.9, 1.0, 0.5), at(1.1, 1.0, 0.5));
+    assert(joshua_nav_path_count(way) == 2 && way.total_distance == 0.20000000000000007, "to the next cell, 1.1 - 0.9");
+    joshua_nav_path_free(way);
+    way = path(at(0.9, 1.0, 0.5), at(0.1, 1.0, 0.5));
+    assert(joshua_nav_path_count(way) == 2 && way.total_distance == 0.8, "within a cell, 0.9 - 0.1");
+    joshua_nav_path_free(way);
+    way = path(at(0.9, 1.0, 0.5), at(0.9, 1.0, 0.5));
+    assert(joshua_nav_path_count(way) == 1 && way.total_distance == 0.0, "to where somebody is already");
+    joshua_nav_path_free(way);
+    way = path(at(0.5, 0.0, 0.5), at(5.5, 0.0, 5.5));
+    assert(joshua_nav_path_count(way) == 6 && way.total_distance == 7.0710678118654755,
+      "straight across, five roots of 2");
+    joshua_nav_path_free(way);
+    joshua_navigator_free(nav);
+    map(10, 10, 5.0, at(0.0, 0.0, 0.0));
+    way = path(at(1.0, 0.0, 1.0), at(41.0, 2.0, 43.0));
+    assert_eq(passes(way, joshua_nav_path_count(way) - 1, 41.0, 2.0, 43.0), 1, "in large cells as well");
+    joshua_nav_path_free(way);
+    var t, v = joshua_navigator_find_path(nav, at(F64_NAN, 0.0, 1.0), at(5.0, -F64_INFINITY, F64_INFINITY), err);
+    refused(t, "invalid parameter: cannot find a path from [NaN, 0.0, 1.0] to [5.0, -inf, inf]");
+    t, v = joshua_navigator_find_path(nav, at(1.0, F64_NAN, 1.0), at(5.0, 0.0, 5.0), err);
+    assert_eq(t, Err, "a height has to be a number, too");
+    return joshua_navigator_free(nav);
+}
+
+# rust src/navigation.rs: navigator_blocked_path_errors
+fn test_closed() {
+    test_group("what is closed");
+    plain(5, 5);
+    for (var x = 0; x < 5; x += 1) { joshua_navigator_block(nav, cell(x, 2)); }
+    var t, v = joshua_navigator_find_path(nav, at(0.5, 0.0, 0.5), at(0.5, 0.0, 4.5), err);
+    refused(t, "simulation error: no path from (0, 0) to (0, 4)");
+    joshua_navigator_unblock(nav, cell(4, 2));
+    var way: *JoshuaNavPath = path(at(0.5, 0.0, 0.5), at(0.5, 0.0, 4.5));
+    assert(joshua_nav_path_count(way) > 8, "through the gap at the other end");
+    joshua_nav_path_free(way);
+    t, v = joshua_navigator_find_path(nav, at(0.5, 0.0, 0.5), at(0.5, 0.0, 2.5), err);
+    refused(t, "simulation error: no path from (0, 0) to (0, 2)");
+    t, v = joshua_navigator_find_path(nav, at(0.5, 0.0, 2.5), at(0.5, 0.0, 0.5), err);
+    assert_eq(t, Err, "nor does one lead out of a closed cell");
+    t, v = joshua_navigator_find_path(nav, at(-0.5, 0.0, 0.5), at(3.0, 0.0, 1.0), err);
+    refused(t, "simulation error: no path from (-1, 0) to (3, 1)");
+    joshua_navigator_block(nav, cell(-1, 7));
+    joshua_navigator_unblock(nav, cell(-1, 7));
+    assert_eq(raasta_nav_grid_is_walkable(joshua_navigator_grid(nav), -1, 7), 0, "outside there is nothing to open");
+    joshua_navigator_free(nav);
+    plain(3, 3);
+    joshua_navigator_block(nav, cell(1, 0));
+    way = path(at(0.5, 0.0, 0.5), at(1.5, 0.0, 1.5));
+    assert(joshua_nav_path_count(way) == 3 && way.total_distance == 2.0, "a corner isn't cut");
+    joshua_nav_path_free(way);
+    return joshua_navigator_free(nav);
+}
+
+# What raasta's grid can beside that.
+fn test_costs() {
+    test_group("ground that costs more");
+    plain(9, 5);
+    var grid: *RaastaNavGrid = joshua_navigator_grid(nav);
+    raasta_nav_grid_set_cost_rect(grid, 3, 1, 5, 4, 10.0);
+    var way: *JoshuaNavPath = path(at(0.5, 0.0, 2.5), at(8.5, 0.0, 2.5));
+    var swum = 0;
+    for (var i = 0; i < joshua_nav_path_count(way); i += 1) {
+        var p: HVec3d;
+        swum = swum + (joshua_nav_path_waypoint(way, i, &p) == 1 && p.x > 3.0 && p.x < 6.0 && p.z > 1.0);
+    }
+    assert_eq(swum, 0, "it goes around a swamp");
+    assert(way.total_distance > 8.5 && way.total_distance < 10.0, "and is as long as it is, whatever it costs");
+    var t, v = joshua_nav_path_to_json(way, default_alloc(), err);
+    str_println(must(t, v));
+    joshua_nav_path_free(way);
+    raasta_nav_grid_clear(grid);
+    grid.allow_diagonal = 0;
+    way = path(at(0.5, 0.0, 0.5), at(3.5, 0.0, 3.5));
+    assert(joshua_nav_path_count(way) == 7 && way.total_distance == 6.0, "without diagonals it is 3 + 3");
+    joshua_nav_path_free(way);
+    return joshua_navigator_free(nav);
+}
+
+# rust src/navigation.rs: navigator_rejects_unusable_arguments
+fn test_unusable() {
+    test_group("what no grid is made of");
+    var zero = at(0.0, 0.0, 0.0);
+    var t, v = joshua_navigator_new(5, 5, 0.0, zero, err);
+    refused(t, "invalid parameter: navigation grid with cell size 0.0 at [0.0, 0.0, 0.0]");
+    t, v = joshua_navigator_new(5, 5, -1.0, zero, err);
+    refused(t, "invalid parameter: navigation grid with cell size -1.0 at [0.0, 0.0, 0.0]");
+    t, v = joshua_navigator_new(5, 5, F64_NAN, zero, err);
+    refused(t, "invalid parameter: navigation grid with cell size NaN at [0.0, 0.0, 0.0]");
+    t, v = joshua_navigator_new(5, 5, F64_INFINITY, zero, err);
+    assert_eq(t, Err, "nor of endless cells");
+    var tiny: f64 = 0x01A56E1FC2F8F359;                    # 1e-300
+    var huge: f64 = 0x7E37E43C8800759C;                    # 1e300
+    t, v = joshua_navigator_new(5, 5, tiny, zero, err);
+    refused(t, "invalid parameter: navigation grid: invalid cell size: 0 (must be positive)");
+    t, v = joshua_navigator_new(5, 5, huge, zero, err);
+    assert_eq(t, Err, "nor of those that are too large for raasta");
+    t, v = joshua_navigator_new(5, 5, 1.0, at(0.0, F64_NAN, 2.5), err);
+    refused(t, "invalid parameter: navigation grid with cell size 1.0 at [0.0, NaN, 2.5]");
+    t, v = joshua_navigator_new(1 << 62, 2, 1.0, zero, err);
+    refused(t, "invalid parameter: navigation grid: grid dimensions overflow: 4611686018427387904 x 2");
+    t, v = joshua_navigator_new(5, -1, 1.0, zero, err);
+    assert_eq(t, Err, "nor of fewer than no cells");
+    t, v = joshua_navigator_new(1 << 30, 1 << 30, 1.0, zero, err);
+    refused(t, "out of memory: there is no room for a navigation grid");
+    t, v = joshua_navigator_new(5, 5, 0.0, zero, 0);
+    assert_eq(t, Err, "also for who doesn't ask why");
+    plain(0, 5);
+    t, v = joshua_navigator_find_path(nav, zero, zero, err);
+    refused(t, "simulation error: no path from (0, 0) to (0, 0)");
+    joshua_navigator_free(nav);
+    return joshua_navigator_free(joshua_navigator_of(0));
+}
+
+# ── in a game ────────────────────
+
+# rust src/navigation.rs: navigator_find_path_for_npc
+fn test_for_npc() {
+    test_group("the way of an NPC");
+    begin();
+    plain(20, 20);
+    var who = add("npc", at(1.0, 0.0, 1.0));
+    var goal: *JoshuaEntity = put("goal", JOSHUA_ENTITY_PROP, at(8.0, 0.0, 8.0));
+    var w: *JoshuaWorld = joshua_simulation_world(sim);
+    var target: JoshuaPathTarget;
+    joshua_path_target_set_entity(&target, joshua_entity_id(goal));
+    var t, v = joshua_navigator_find_path_for_npc(nav, npc(who), &target, w, err);
+    var way: *JoshuaNavPath = joshua_nav_path_of(must(t, v));
+    assert(passes(way, 0, 1.0, 0.0, 1.0) == 1 && passes(way, 7, 8.0, 0.0, 8.0) == 1, "it leads to an entity");
+    joshua_nav_path_free(way);
+    joshua_path_target_set_position(&target, at(2.0, 0.0, 3.0));
+    t, v = joshua_navigator_find_path_for_npc(nav, npc(who), &target, w, err);
+    way = joshua_nav_path_of(must(t, v));
+    assert_eq(passes(way, joshua_nav_path_count(way) - 1, 2.0, 0.0, 3.0), 1, "or to a place");
+    joshua_nav_path_free(way);
+    var id = JoshuaEntityId { 1, 2 };
+    joshua_path_target_set_entity(&target, &id);
+    t, v = joshua_navigator_find_path_for_npc(nav, npc(who), &target, w, err);
+    refused(t, "NPC error: target entity 00000000-0000-0001-0000-000000000002 not found");
+    t, v = joshua_navigator_find_path_for_npc(nav, npc(who), &target, w, 0);
+    assert_eq(t, Err, "also for who doesn't ask why");
+    joshua_npc_entity_id(npc(who)).high = 1;
+    joshua_npc_entity_id(npc(who)).low = 3;
+    t, v = joshua_navigator_find_path_for_npc(nav, npc(who), &target, w, err);
+    refused(t, "NPC error: NPC entity 00000000-0000-0001-0000-000000000003 not found");
+    joshua_navigator_free(nav);
+    return end();
+}
+
+# Whether the i-th one is in an open cell, at a height of 1.
+fn stands_well(i): i64 {
+    var c: RaastaGridPos;
+    var t, v = joshua_navigator_world_to_grid(nav, joshua_entity_position(body(i)), &c, err);
+    must(t, v);
+    return body(i).position.y == 1.0 && raasta_nav_grid_is_walkable(joshua_navigator_grid(nav), c.x, c.y) == 1;
+}
+
+# A tick in which the i-th one wants to go somewhere.
+fn wants(i, to: *HVec3d): i64 {
+    send(i, to);
+    return tick();
+}
+
+# rust tests/npcs.rs: npc_finds_the_way_around_a_wall
+fn test_wall() {
+    test_group("around a wall");
+    begin();
+    plain(20, 20);
+    for (var x = 0; x < 18; x += 1) { joshua_navigator_block(nav, cell(x, 10)); }
+    var goal = at(3.3, 1.0, 17.1);
+    var there: HVec3d;
+    var who = add("a", at(2.2, 1.0, 2.7));
+    send(who, goal);
+    var ticks = 0;
+    var well = 1;
+    var walks = 1;
+    while (walks == 1 && ticks < 100) {
+        tick();
+        ticks = ticks + 1;
+        well = well && stands_well(who) == 1;
+        walks = joshua_npc_destination(npc(who), &there);
+    }
+    assert(ticks > 30 && ticks < 100, "it takes a while");
+    assert_eq(well, 1, "through no wall, and not up or down");
+    assert_eq(same(joshua_entity_position(body(who)), goal), 1, "and ends exactly there");
+    joshua_navigator_block(nav, cell(18, 10));
+    joshua_navigator_block(nav, cell(19, 10));
+    var route = vec_with_capacity_a(fl_allocator(), 0);
+    assert_eq(joshua_navigator_route(nav, goal, at(2.2, 1.0, 2.7), route), 0, "behind a closed wall there is no way");
+    assert_eq(joshua_navigator_route(nav, goal, at(F64_NAN, 1.0, 2.7), route), 0, "and none to what is no place");
+    assert_eq(vec_len(route), 0, "nothing is added");
+    vec_free_a(fl_allocator(), route);
+    # A door that opens later.
+    for (var i = 0; i < 30; i += 1) { wants(who, at(2.2, 1.0, 2.7)); }
+    assert_eq(same(joshua_entity_position(body(who)), goal), 1, "so who wants through waits");
+    joshua_navigator_unblock(nav, cell(3, 10));
+    for (var i = 0; i < 30; i += 1) { wants(who, at(2.2, 1.0, 2.7)); }
+    assert_eq(same(joshua_entity_position(body(who)), goal), 1, "and looks for a way every 60 ticks");
+    for (var i = 0; i < 20; i += 1) { wants(who, at(2.2, 1.0, 2.7)); }
+    assert_eq(same(joshua_entity_position(body(who)), at(2.2, 1.0, 2.7)), 1, "until the door is open");
+    joshua_navigator_free(nav);
+    return end();
+}
+
+# What the guide says about a door that closes.
+fn test_door() {
+    test_group("a door that closes in front of somebody");
+    for (var k = 0; k < 2; k += 1) {
+        begin();
+        plain(9, 9);
+        for (var x = 0; x < 8; x += 1) {
+            if (x != 1) { joshua_navigator_block(nav, cell(x, 4)); }
+        }
+        var who = add("a", at(1.5, 1.0, 0.5));
+        send(who, at(1.5, 1.0, 8.5));
+        tick();
+        joshua_navigator_block(nav, cell(1, 4));
+        if (k == 1) {
+            var t, v = joshua_npc_walk(npc(who), at(0.0, 0.0, 0.0), 0, err);
+            must(t, v);
+            send(who, at(1.5, 1.0, 8.5));
+        }
+        var well = 1;
+        for (var i = 0; i < 30; i += 1) {
+            tick();
+            well = well && stands_well(who) == 1;
+        }
+        assert_eq(well, k, "who isn't sent again walks through, and who is goes around");
+        assert_eq(same(joshua_entity_position(body(who)), at(1.5, 1.0, 8.5)), 1, "and gets there");
+        joshua_navigator_free(nav);
+        end();
+    }
+    return 0;
+}
+
+# ── memory ────────────────────
+
+# Each block is refused once. Nothing is lost then, and the next time everything works again.
+fn test_no_memory() {
+    test_group("without memory");
+    var from = at(0.5, 0.0, 0.5);
+    var to = at(4.5, 0.0, 6.5);
+    plain(9, 9);
+    for (var x = 0; x < 8; x += 1) { joshua_navigator_block(nav, cell(x, 3)); }
+    var t, v = joshua_navigator_to_json(nav, default_alloc(), err);
+    var text: Str = must(t, v);
+    joshua_navigator_free(nav);
+    var live_ = fl_live_count();
+    var failed = 0;
+    for (var n = 0; n < 60; n += 1) {
+        fl_fail_after(n);
+        var x, one = joshua_navigator_new(9, 9, 1.0, from, err);
+        var y, two = joshua_navigator_from_json(text, err);
+        fl_fail_after(-1);
+        failed = failed + (x == Err) + (y == Err);
+        if (x == Ok) { joshua_navigator_free(joshua_navigator_of(one)); }
+        if (y == Ok) { joshua_navigator_free(joshua_navigator_of(two)); }
+        t, v = joshua_navigator_from_json(text, err);
+        nav = must(t, v);
+        var route = vec_with_capacity_a(fl_allocator(), 0);
+        fl_fail_after(n);
+        x, one = joshua_navigator_find_path(nav, from, to, err);
+        var way = joshua_navigator_route(nav, from, to, route);
+        if (x == Ok) {
+            y, two = joshua_nav_path_step(joshua_nav_path_of(one), from, 0.5, err);
+            failed = failed + (y == Err);
+            if (y == Err && joshua_nav_path_remaining(joshua_nav_path_of(one)) != joshua_nav_path_count(one)) {
+                failed = -1000;                            # a point is reached only when it works
+            }
+            if (y == Ok) { joshua_npc_action_free(joshua_npc_action_of(two)); }
+        }
+        fl_fail_after(-1);
+        failed = failed + (x == Err) + (way == -1);
+        if (way == 0) { return assert_eq(way, 1, "no memory isn't the same as no way"); }
+        if (x == Ok) { joshua_nav_path_free(joshua_nav_path_of(one)); }
+        vec_free_a(fl_allocator(), route);
+        joshua_nav_path_free(path(from, to));
+        joshua_navigator_free(nav);
+        if (fl_live_count() != live_) { return assert_eq(fl_live_count(), live_, "nothing is lost"); }
+    }
+    return assert(failed > 30, "much of it was refused, and nothing is lost");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    if (_joshua_judge_there() == 0) { return 1; }
+    var live_ = fl_live_count();
+    test_path();
+    test_step();
+    test_cells();
+    test_way();
+    test_closed();
+    test_costs();
+    test_unusable();
+    test_for_npc();
+    test_wall();
+    test_door();
+    test_no_memory();
+    assert_eq(fl_live_count(), live_, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

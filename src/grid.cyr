@@ -22,21 +22,10 @@ fn _joshua_snap(x: f64, spacing: f64, out: *f64): i64 {
 # The same for a `size` that is not below 0, in whole numbers. 0 when they would be too large for that.
 #must_use
 fn _joshua_snap_quickly(size: f64, spacing: f64, out: *f64): i64 {
-    var s: JoshuaSetting;
-    var limit = 1 << 51;
-    if (_joshua_setting_of(&s, spacing) == 0) { return 0; }
-    var whole = s.digits;                                  # the spacing is whole / parts
-    var parts = 1;
-    while (s.power > 0 && whole < limit) {
-        whole = whole * 10;
-        s.power = s.power - 1;
-    }
-    while (s.power < 0 && parts < limit) {
-        parts = parts * 10;
-        s.power = s.power + 1;
-    }
-    if (s.power != 0 || whole >= limit || parts >= limit) { return 0; }
-    var times: f64 = f64_from(parts);
+    var ratio: i64[2];
+    if (_joshua_setting_ratio(spacing, &ratio, &ratio + 8) == 0) { return 0; }
+    var whole = ratio[0];                                  # the spacing is whole / parts
+    var times: f64 = f64_from(ratio[1]);
     var high: f64 = size * times;                          # high + low is exactly size · parts
     if (high >= 2251799813685248.0) { return 0; }          # 2^51
     var low: f64 = f64_fma(size, times, -high);

@@ -1,0 +1,11 @@
+# The bundle joshua-navigation compiled with `-D JOSHUA_LOGGING`, and the library that it stands on.
+[test]
+stdlib = ["sakshi", "io"]
+defines = ["JOSHUA_LOGGING"]
+modules = [
+    "../../lib/raasta.cyr",
+    "../../src/cells.cyr",
+    "../../src/path.cyr",
+    "../../src/navigator.cyr",
+    "../navigation/map.cyr",
+]

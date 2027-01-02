@@ -19,7 +19,7 @@ from fractions import Fraction as Q
 
 from cross import CASES, EDGES, rate, word
 from exact import F32, F64, _exactly
-from refs import REFS, kinds, results
+from refs import REFS, kinds, results, written
 
 WORD = (1 << 64) - 1
 
@@ -66,6 +66,44 @@ def anywhere_around():
     return wild(3 * random.randint(2, 5))
 
 
+def side():
+    """The side of a cell: a decimal of a few digits or of all, or a number of any size."""
+    digits = random.choice((1, 1, 2, 3, 15, 17))
+    some_ = lambda: F64.text(f"{random.randrange(1, 10 ** digits)}e{random.randint(-digits - 2, 3 - digits)}")
+    return random.choice((some_, some_, some_, lambda: positive(1)[0]))()
+
+
+def at_cells():
+    """Two places at the edges of cells, or a hair beside them, from a corner that is a short number, or 0, or any other."""
+    cell = side()
+    size, found = written(cell), []
+    for _ in range(2):
+        corner = random.choice((0, F64.nearest(size * random.randint(-999, 999)), F64.nearest(Q(random.randint(-9999, 9999), random.choice((1, 10, 128)))), F64.nearest(size * Q(random.uniform(-99, 99)))))
+        n = random.choice((random.randint(-50, 50), random.randint(-2 ** 31, 2 ** 31)))
+        at = F64.nearest(F64.value(corner) + n * size)
+        found.append((at + random.choice((-2, -1, 0, 0, 0, 1, 2)) if 2 < at & ~F64.sign < F64.infinity - 2 else at, corner))
+    return [found[0][0], found[1][0], found[0][1], found[1][1], cell]
+
+
+def far_cells():
+    """Any two cells that there are, now and then with their middles next to 0, where all digits cancel each other out, or some of them."""
+    cell = side()
+    size = written(cell)
+    cells = [random.choice((random.randint(-99, 99), random.randint(-2 ** 31, 2 ** 31 - 1))) for _ in range(2)]
+    some_ = lambda n: F64.nearest(-(n + Q(1, 2)) * size * (1 + Q(random.uniform(-1, 1)) / 2 ** random.randint(1, 50)))
+    corners = [random.choice((some_(n), some_(n), F64.nearest(-(n + Q(1, 2)) * size), F64.nearest(-size * n), wild(1)[0], 0)) for n in cells]
+    return cells + corners + [cell]
+
+
+def long_way():
+    """A way through the middles of a hundred cells, as a navigator finds it, with any two places at its ends."""
+    size, x, z, out = written(side()), random.randint(-50, 50), random.randint(-50, 50), []
+    for _ in range(random.randint(50, 120)):
+        out += [F64.nearest((x + Q(1, 2)) * size), 0, F64.nearest((z + Q(1, 2)) * size)]
+        x, z = x + random.randint(-1, 1), z + random.randint(-1, 1)
+    return [F64.nearest(x * size), 0, F64.nearest(size * Q(random.uniform(-50, 50)))] + out
+
+
 RANGE = {
     "creature.flee": anywhere_around, "creature.keeps_going": lambda: wild(3) + anywhere_around(),
     "creature.wander": lambda: wild(3) + [word(), word()],
@@ -75,7 +113,7 @@ RANGE = {
     "rng.range": lambda: random.choice((cancelling, lambda: sorted(wild(2), key=F64.value) + [word()]))(), "setting.written": lambda: wild(1), "sim.dt": lambda: [rate()] + positive(1),
     "sim.time": lambda: [random.getrandbits(53), rate()] + positive(1),
     "world.distance": lambda: wild(6), "world.within": lambda: wild(6) + wild(1), "editor.snap": lambda: wild(1) + positive(1),
-    "nav.cell": lambda: wild(4) + positive(1), "nav.length": lambda: wild(9), "nav.reached": lambda: wild(5),
+    "nav.cell": lambda: random.choice((at_cells, at_cells, lambda: wild(4) + positive(1)))(), "nav.centre": far_cells, "nav.length": lambda: random.choice((long_way, lambda: wild(9)))(), "nav.reached": lambda: wild(5),
     "body.euler": lambda: wild(4),
 }
 

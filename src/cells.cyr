@@ -1,0 +1,113 @@
+# cells.cyr — which cell of a grid a place is in, and where the middle of a cell is, along one axis.
+#
+# The side of a cell is a setting, so 0.1 is a tenth (ADR 0003): on a grid of such cells 101.5 is in cell 1015, although
+# the f64 nearest to 0.1 is a little more than that (C2). A place is the number that it is, and so is the grid's corner.
+
+# The side of a cell: `size`, which is above 0 and finite, and as `whole` / `parts`. Both are 0 for one that has too
+# many digits for that.
+struct JoshuaCell { size: f64; whole; parts; }
+
+# The last cells that there are on both sides: theirs are whole numbers of 32 bits.
+const _JOSHUA_LAST_CELL = 2147483647;
+
+# Makes one of `size`.
+fn _joshua_cell_init(c: *JoshuaCell, size: f64): i64 {
+    var ratio: i64[2];
+    if (_joshua_setting_ratio(size, &ratio, &ratio + 8) == 0) {
+        ratio[0] = 0;
+        ratio[1] = 0;
+    }
+    c.size = size;
+    c.whole = ratio[0];
+    c.parts = ratio[1];
+    return 0;
+}
+
+# The cell that `x` is in, when cell 0 begins at `corner`, both finite. What is beyond the last one is in that. 1 when
+# it is in `out`, or 0 without memory, which only many digits need, and a place at the edge of a cell.
+#must_use
+fn _joshua_cell_along(c: *JoshuaCell, x: f64, corner: f64, out: *i64): i64 {
+    var about: f64 = (x - corner) / c.size;
+    if (f64_abs(about) > 4294967296.0) {                   # 2^32, twice as far as there are any
+        out[0] = _JOSHUA_LAST_CELL;
+        if (about < 0.0) { out[0] = -_JOSHUA_LAST_CELL - 1; }
+        return 1;
+    }
+    if (_joshua_cell_quickly(c, x, corner, out) == 0 && _joshua_cell_exactly(c, x, corner, out) == 0) { return 0; }
+    if (out[0] > _JOSHUA_LAST_CELL) { out[0] = _JOSHUA_LAST_CELL; }
+    if (out[0] < -_JOSHUA_LAST_CELL - 1) { out[0] = -_JOSHUA_LAST_CELL - 1; }
+    return 1;
+}
+
+# The same in whole numbers. 0 when they would be too large, or when this can't tell.
+#must_use
+fn _joshua_cell_quickly(c: *JoshuaCell, x: f64, corner: f64, out: *i64): i64 {
+    if (c.parts == 0) { return 0; }
+    var far: f64 = x - corner;
+    var off: f64 = _joshua_difference_off(x, corner, far);
+    var times: f64 = f64_from(c.parts);
+    var high: f64 = far * times;                           # high + low is (x - corner) · parts
+    if (f64_abs(high) >= 2251799813685248.0) { return 0; } # 2^51
+    var low: f64 = f64_fma(far, times, -high) + off * times;
+    # It is exact when `off` is 0, and otherwise `low` is rounded, by less than 2^-103 of the whole.
+    var hair: f64 = 0x39D0000000000000;                    # 2^-98
+    hair = hair * f64_abs(high);
+    if (off == 0.0) { hair = -1.0; }
+    var n = f64_to(f64_floor(high / f64_from(c.whole)));
+    # The division may be off by one cell. Close to an edge the difference is exact, and elsewhere only its sign counts.
+    var from: f64 = (high - f64_from(n * c.whole)) + low;
+    var to: f64 = (high - f64_from((n + 1) * c.whole)) + low;
+    if (f64_abs(from) <= hair || f64_abs(to) <= hair) { return 0; }
+    if (from < 0.0) { n = n - 1; }
+    if (to >= 0.0) { n = n + 1; }
+    out[0] = n;
+    return 1;
+}
+
+# The same by abaco, in which the places are the f64s that they are, and the side the decimal that is written.
+#must_use
+fn _joshua_cell_exactly(c: *JoshuaCell, x: f64, corner: f64, out: *i64): i64 {
+    var b: u8[64];
+    var t: JoshuaText;
+    var n: f64[1];
+    if (_joshua_judge_there() == 0) { return 0; }
+    Evaluator_set_variable(_joshua_judge, "x", x);
+    Evaluator_set_variable(_joshua_judge, "a", corner);
+    _joshua_text_begin(&t, &b, 64);
+    _joshua_text_cstr(&t, "floor((x-a)/");
+    _joshua_judge_setting(&t, c.size);
+    _joshua_text_cstr(&t, ")");
+    if (_joshua_judge_ask(&b, 0, &n) == 0) { return 0; }
+    out[0] = f64_to(n[0]);
+    return 1;
+}
+
+# Where the middle of cell `n` is, when cell 0 begins at `corner`: 1 when it is in `out`, or 0 without memory, which
+# only many digits need, and a middle close to 0 that is far from the corner.
+#must_use
+fn _joshua_cell_middle(c: *JoshuaCell, n, corner: f64, out: *f64): i64 {
+    var halves = 2 * n + 1;                                # so many halves of a cell from the corner
+    var size = halves;
+    if (size < 0) { size = 0 - size; }
+    if (c.parts > 0 && c.whole < (1 << 53) / size) {
+        var up: f64 = f64_from(halves * c.whole);
+        var down: f64 = f64_from(2 * c.parts);
+        var far: f64 = up / down;
+        var rest: f64 = f64_fma(-far, down, up) / down;    # what the quotient is off by
+        var at: f64 = corner + far;
+        if (rest == 0.0 || corner == 0.0 || f64_abs(at) * 1048576.0 > f64_abs(corner)) {
+            out[0] = at + (_joshua_difference_off(corner, -far, at) + rest);
+            return 1;
+        }
+    }
+    var b: u8[64];
+    var t: JoshuaText;
+    if (_joshua_judge_there() == 0) { return 0; }
+    Evaluator_set_variable(_joshua_judge, "a", corner);
+    _joshua_text_begin(&t, &b, 64);
+    _joshua_text_cstr(&t, "a+(");
+    _joshua_text_int(&t, halves);
+    _joshua_text_cstr(&t, ")/2*");
+    _joshua_judge_setting(&t, c.size);
+    return _joshua_judge_ask(&b, 0, out);
+}

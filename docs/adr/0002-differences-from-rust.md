@@ -88,6 +88,13 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 71 | A saved creature may lack `agility`, `relative_size`, `goal` and `known` | Every field has to be there, and there are more: how each drive has come about, where it was heading and what it has missed | As for NPCs (row 50). So a loaded one goes on in the same bits | C7, C41 |
 | 72 | A creature that wanders, and finds no way to a place, tries another one in every tick | It waits for 60 ticks | As an NPC does (C18). Each try is remembered, and a memory of 100 would be full after two seconds | phase 6.2 |
 | 73 | The ID in `NpcAction::Interact` is parsed by the crate `uuid` | `joshua_entity_id_from_text` | Cyrius has no such type | phase 6.2 |
+| 74 | `Navigator::new`, `Navigator::try_new` | `joshua_navigator_new`, which can fail | One that always gives something gives a grid on which nobody finds a way | C43, phase 6.3 |
+| 75 | A path begins in the middle of the first cell, at the height of the grid | Where the NPC stands, at its height | It went back and down at first, and its length was wrong | C42, phase 6.3 |
+| 76 | `world_to_grid` puts a place that is no number into cell 0 | An error | It is in no cell, as for raasta (its row 28) | phase 6.3 |
+| 77 | `Navigator::next_move` and `Navigator::step_path` | `joshua_nav_path_next_move` and `joshua_nav_path_step`, which give an action, or 0 where there was `None`, and can fail | They use the path alone. An action takes memory | phase 6.3 |
+| 78 | A `NavPath` of waypoints that are no numbers is made, and has no length | An error | It can't be walked, drawn or saved | phase 6.3 |
+| 79 | A navigator with a cell of infinite cost is saved with a `null`, and can't be loaded | It can | raasta reads that `null` as infinity again (its row 24) | phase 6.3 |
+| 80 | `grid` and `grid_mut` | `joshua_navigator_grid`. `GridPos` and `NavGrid` are `RaastaGridPos` and `RaastaNavGrid`, and not named again | There is no borrowing, and raasta's bundle is there anyway | phase 6.3 |
 
 ## Consequences
 

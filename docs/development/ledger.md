@@ -17,7 +17,7 @@
 | 5.1, done | 22 of 22 | 46 of 46 | 1 of 1 |
 | 6.1, done | 12 of 12 | 11 of 11 |  |
 | 6.2, done | 20 of 20 | 12 of 12 |  |
-| 6.3 | 0 of 15 | 0 of 25 |  |
+| 6.3, done | 15 of 15 | 25 of 25 |  |
 | 7.1 | 0 of 24 | 0 of 33 | 0 of 1 |
 | 7.2 | 0 of 24 | 0 of 40 |  |
 | 8.1 | 0 of 19 | 0 of 40 | 0 of 1 |
@@ -27,7 +27,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 208 of 347 | 283 of 542 | 15 of 18 |
+| **All** | 223 of 347 | 308 of 542 | 15 of 18 |
 
 ## Not carried
 
@@ -121,17 +121,17 @@
 | `src/multiplayer/net/tests.rs` | `silent_players_are_removed` | 9.1 |  |
 | `src/multiplayer/net/tests.rs` | `kicked_player_is_out` | 9.1 |  |
 | `src/multiplayer/net/tests.rs` | `unusable_messages_and_settings_are_refused` | 9.1 |  |
-| `src/navigation.rs` | `nav_path_lifecycle` | 6.3 |  |
-| `src/navigation.rs` | `nav_path_serde_roundtrip` | 6.3 |  |
-| `src/navigation.rs` | `path_target_serde_roundtrip` | 6.3 |  |
-| `src/navigation.rs` | `navigator_world_grid_conversion` | 6.3 |  |
-| `src/navigation.rs` | `navigator_find_path` | 6.3 |  |
-| `src/navigation.rs` | `navigator_blocked_path_errors` | 6.3 |  |
-| `src/navigation.rs` | `navigator_find_path_for_npc` | 6.3 |  |
-| `src/navigation.rs` | `navigator_step_path` | 6.3 |  |
-| `src/navigation.rs` | `navigator_next_move` | 6.3 |  |
-| `src/navigation.rs` | `navigator_rejects_unusable_arguments` | 6.3 |  |
-| `src/navigation.rs` | `navigator_serde_roundtrip` | 6.3 |  |
+| `src/navigation.rs` | `nav_path_lifecycle` | 6.3 | `tests/navigation/navigation.tcyr:6` |
+| `src/navigation.rs` | `nav_path_serde_roundtrip` | 6.3 | `tests/navigation/saved.tcyr:30` |
+| `src/navigation.rs` | `path_target_serde_roundtrip` | 6.3 | `tests/navigation/saved.tcyr:85` |
+| `src/navigation.rs` | `navigator_world_grid_conversion` | 6.3 | `tests/navigation/navigation.tcyr:97` |
+| `src/navigation.rs` | `navigator_find_path` | 6.3 | `tests/navigation/navigation.tcyr:127` |
+| `src/navigation.rs` | `navigator_blocked_path_errors` | 6.3 | `tests/navigation/navigation.tcyr:164` |
+| `src/navigation.rs` | `navigator_find_path_for_npc` | 6.3 | `tests/navigation/navigation.tcyr:255` |
+| `src/navigation.rs` | `navigator_step_path` | 6.3 | `tests/navigation/navigation.tcyr:45` |
+| `src/navigation.rs` | `navigator_next_move` | 6.3 | `tests/navigation/navigation.tcyr:44` |
+| `src/navigation.rs` | `navigator_rejects_unusable_arguments` | 6.3 | `tests/navigation/navigation.tcyr:218` |
+| `src/navigation.rs` | `navigator_serde_roundtrip` | 6.3 | `tests/navigation/saved.tcyr:102` |
 | `src/npc.rs` | `npc_id_display` | 1.1 | `tests/ids.tcyr:8` |
 | `src/npc.rs` | `npc_id_serde_roundtrip` | 1.2 | `tests/ids.tcyr:123` |
 | `src/npc.rs` | `npc_config_serde_roundtrip` | 4.1 | `tests/npc.tcyr:81` |
@@ -354,7 +354,7 @@
 | `tests/npcs.rs` | `unreachable_places_are_remembered_and_tried_again_later` | 4.1 | `tests/acting.tcyr:459` |
 | `tests/npcs.rs` | `walking_survives_saving` | 4.1 | `tests/acting.tcyr:533` |
 | `tests/npcs.rs` | `speed_comes_from_the_scene` | 4.2 | `tests/scene.tcyr:274` |
-| `tests/npcs.rs` | `npc_finds_the_way_around_a_wall` | 6.3 |  |
+| `tests/npcs.rs` | `npc_finds_the_way_around_a_wall` | 6.3 | `tests/navigation/navigation.tcyr:302` |
 | `tests/regressions.rs` | `world_order_is_spawn_order` | 2.1 | `tests/world.tcyr:106` |
 | `tests/regressions.rs` | `world_order_survives_saving` | 2.1 | `tests/world.tcyr:393` |
 | `tests/regressions.rs` | `indexed_query_sees_moves_through_get_mut` | 2.1 | `tests/world.tcyr:166` |
@@ -380,9 +380,9 @@
 | `tests/regressions.rs` | `contagion_with_an_npc_that_is_gone` | 6.1 | `tests/feelings/contagion.tcyr:71` |
 | `tests/regressions.rs` | `a_threat_does_not_calm_down` | 6.2 | `tests/creatures/creatures.tcyr:69` |
 | `tests/regressions.rs` | `any_drive_can_be_set` | 6.2 | `tests/creatures/creatures.tcyr:9` |
-| `tests/regressions.rs` | `positions_left_of_the_grid_are_outside` | 6.3 |  |
-| `tests/regressions.rs` | `path_ends_at_the_goal` | 6.3 |  |
-| `tests/regressions.rs` | `nan_is_not_a_position` | 6.3 |  |
+| `tests/regressions.rs` | `positions_left_of_the_grid_are_outside` | 6.3 | `tests/navigation/navigation.tcyr:98` |
+| `tests/regressions.rs` | `path_ends_at_the_goal` | 6.3 | `tests/navigation/navigation.tcyr:128` |
+| `tests/regressions.rs` | `nan_is_not_a_position` | 6.3 | `tests/navigation/navigation.tcyr:129` |
 | `tests/regressions.rs` | `remapped_entities_leave_nothing_behind` | 7.2 |  |
 | `tests/regressions.rs` | `rotation_reaches_kiran` | 7.2 |  |
 | `tests/regressions.rs` | `unmoved_positions_keep_their_precision` | 7.2 |  |
@@ -580,31 +580,31 @@
 | `src/multiplayer/net.rs` | `GameClient::poll` | 9.1 |  |  |
 | `src/multiplayer/net.rs` | `GameClient::chat` | 9.1 |  |  |
 | `src/multiplayer/net.rs` | `GameClient::send_input` | 9.1 |  |  |
-| `src/navigation.rs` | `PathTarget` | 6.3 |  |  |
-| `src/navigation.rs` | `PathTarget::json` | 6.3 |  |  |
-| `src/navigation.rs` | `NavPath` | 6.3 |  |  |
-| `src/navigation.rs` | `NavPath::json` | 6.3 |  |  |
-| `src/navigation.rs` | `NavPath::new` | 6.3 | `nav.length` |  |
-| `src/navigation.rs` | `NavPath::is_complete` | 6.3 |  |  |
-| `src/navigation.rs` | `NavPath::next_waypoint` | 6.3 | a point that was given |  |
-| `src/navigation.rs` | `NavPath::advance` | 6.3 |  |  |
-| `src/navigation.rs` | `NavPath::remaining` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::json` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::new` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::try_new` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::grid` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::grid_mut` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::cell_size` | 6.3 | a number that was given |  |
-| `src/navigation.rs` | `Navigator::world_to_grid` | 6.3 | `nav.cell` |  |
-| `src/navigation.rs` | `Navigator::grid_to_world` | 6.3 | `nav.centre` |  |
-| `src/navigation.rs` | `Navigator::block` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::unblock` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::find_path` | 6.3 | raasta finds the cells. Their places are `nav.grid_to_world`, the length `nav.length` |  |
-| `src/navigation.rs` | `Navigator::route` | 6.3 | the points of `find_path` |  |
-| `src/navigation.rs` | `Navigator::find_path_for_npc` | 6.3 | the same, from where the NPC is |  |
-| `src/navigation.rs` | `Navigator::next_move` | 6.3 |  |  |
-| `src/navigation.rs` | `Navigator::step_path` | 6.3 | `nav.reached` |  |
+| `src/navigation.rs` | `PathTarget` | 6.3 |  | `src/path.cyr:8` |
+| `src/navigation.rs` | `PathTarget::json` | 6.3 |  | `src/path.cyr:50` |
+| `src/navigation.rs` | `NavPath` | 6.3 |  | `src/path.cyr:108` |
+| `src/navigation.rs` | `NavPath::json` | 6.3 |  | `src/path.cyr:311` |
+| `src/navigation.rs` | `NavPath::new` | 6.3 | `nav.length` | `src/path.cyr:118` |
+| `src/navigation.rs` | `NavPath::is_complete` | 6.3 |  | `src/path.cyr:185` |
+| `src/navigation.rs` | `NavPath::next_waypoint` | 6.3 | a point that was given | `src/path.cyr:190` |
+| `src/navigation.rs` | `NavPath::advance` | 6.3 |  | `src/path.cyr:197` |
+| `src/navigation.rs` | `NavPath::remaining` | 6.3 |  | `src/path.cyr:205` |
+| `src/navigation.rs` | `Navigator` | 6.3 |  | `src/navigator.cyr:15` |
+| `src/navigation.rs` | `Navigator::json` | 6.3 |  | `src/navigator.cyr:372` |
+| `src/navigation.rs` | `Navigator::new` | 6.3 |  | `src/navigator.cyr:65` |
+| `src/navigation.rs` | `Navigator::try_new` | 6.3 |  | `src/navigator.cyr:65` |
+| `src/navigation.rs` | `Navigator::grid` | 6.3 |  | `src/navigator.cyr:32` |
+| `src/navigation.rs` | `Navigator::grid_mut` | 6.3 |  | `src/navigator.cyr:32` |
+| `src/navigation.rs` | `Navigator::cell_size` | 6.3 | a number that was given | `src/navigator.cyr:160` |
+| `src/navigation.rs` | `Navigator::world_to_grid` | 6.3 | `nav.cell` | `src/navigator.cyr:168` |
+| `src/navigation.rs` | `Navigator::grid_to_world` | 6.3 | `nav.centre` | `src/navigator.cyr:186` |
+| `src/navigation.rs` | `Navigator::block` | 6.3 |  | `src/navigator.cyr:200` |
+| `src/navigation.rs` | `Navigator::unblock` | 6.3 |  | `src/navigator.cyr:206` |
+| `src/navigation.rs` | `Navigator::find_path` | 6.3 | raasta finds the cells. Their places are `nav.grid_to_world`, the length `nav.length` | `src/navigator.cyr:257` |
+| `src/navigation.rs` | `Navigator::route` | 6.3 | the points of `find_path` | `src/navigator.cyr:327` |
+| `src/navigation.rs` | `Navigator::find_path_for_npc` | 6.3 | the same, from where the NPC is | `src/navigator.cyr:340` |
+| `src/navigation.rs` | `Navigator::next_move` | 6.3 |  | `src/path.cyr:214` |
+| `src/navigation.rs` | `Navigator::step_path` | 6.3 | `nav.reached` | `src/path.cyr:225` |
 | `src/npc.rs` | `NpcId` | 1.1 |  | `src/ids.cyr:19` |
 | `src/npc.rs` | `NpcId::json` | 1.2 |  | `src/ids.cyr:87` |
 | `src/npc.rs` | `NpcId::new` | 1.1 |  | `src/ids.cyr:28` |

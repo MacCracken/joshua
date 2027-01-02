@@ -1,0 +1,89 @@
+# navigation.bcyr — what ways cost: across a map, around walls, on cells of a tenth, for a hundred NPCs in a game, and a
+# map that is saved and loaded.
+
+var al = 0;                                                # for texts
+var from = 0;
+var to = 0;
+var turn = 0;
+
+# A way from the one place to the other.
+fn way() {
+    var t, v = joshua_navigator_find_path(nav, from, to, 0);
+    return joshua_nav_path_free(joshua_nav_path_of(v));
+}
+
+# The cell of a place.
+fn cell_of_it() {
+    var c: RaastaGridPos;
+    var t, v = joshua_navigator_world_to_grid(nav, from, &c, 0);
+    return c.x;
+}
+
+# A tick in which a hundred walk.
+fn walk() { return tick(); }
+
+# One in which they all look for a way: to the other side and back.
+fn set_off() {
+    turn = 1 - turn;
+    for (var i = 0; i < 100; i += 1) { send(i, at(0.5 + f64_from(i), 0.0, 1.5 + 97.0 * f64_from(turn))); }
+    return tick();
+}
+
+# The map is saved and loaded.
+fn saved() {
+    reset_via(al);
+    var t, v = joshua_navigator_to_json(nav, al, 0);
+    t, v = joshua_navigator_from_json(v, 0);
+    return joshua_navigator_free(joshua_navigator_of(v));
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times, rounds) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# Walls across the map with a gap at one end and then at the other, so that a way winds through all of it.
+fn walls() {
+    for (var y = 10; y < 100; y += 10) {
+        for (var x = 1; x < 100; x += 1) { joshua_navigator_block(nav, cell(x - (y / 10) % 2, y)); }
+    }
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    al = arena_allocator_growable(65536);
+    plain(100, 100);
+    from = at(3.3, 0.0, 2.5);
+    to = at(7.1, 0.0, 9.9);
+    measure("the cell of a place", &cell_of_it, 1000, 20);
+    measure("a way of 8 cells on a map of 100x100", &way, 20, 20);
+    to = at(96.5, 0.0, 97.5);
+    measure("a way across it", &way, 20, 20);
+    measure("the map, saved and loaded", &saved, 2, 10);
+    begin();
+    for (var i = 0; i < 100; i += 1) { add("a", at(0.5 + f64_from(i), 0.0, 1.5)); }
+    tick();
+    measure("100 NPCs that stand", &walk, 10, 20);
+    measure("100 that all look for a way in one tick", &set_off, 2, 5);
+    measure("100 that walk", &walk, 10, 3);
+    end();
+    walls();
+    measure("a way that winds through ten rooms", &way, 10, 10);
+    joshua_navigator_free(nav);
+    map(1000, 1000, 0.1, at(-50.0, 0.0, -50.0));
+    from = at(-49.7, 0.0, -49.9);
+    measure("the cell of a place at the edge of a tenth", &cell_of_it, 1000, 20);
+    from = at(-49.3, 0.0, 12.4);
+    to = at(40.5, 0.0, -31.0);
+    measure("a way on a map of a million cells", &way, 2, 5);
+    return joshua_navigator_free(nav);
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

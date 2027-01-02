@@ -1,0 +1,131 @@
+# map.cyr — what the suites, the fuzzer and the benchmark of navigation share: places, cells, maps and a game.
+
+var err = 0;                                               # a JoshuaError
+var nav = 0;                                               # a navigator
+var sim = 0;                                               # a game
+var npcs = 0;                                              # a vec of its NPCs, who walk a unit in each tick
+
+# Ends the program when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# What an address of a place is.
+fn place_of(p): *HVec3d { return p; }
+
+# A place.
+fn at(x: f64, y: f64, z: f64): *HVec3d {
+    var p: *HVec3d = place_of(alloc(sizeof(HVec3d)));
+    hvec3d_set(p, x, y, z);
+    return p;
+}
+
+# What an address of a cell is.
+fn cell_of(p): *RaastaGridPos { return p; }
+
+# A cell.
+fn cell(x, y): *RaastaGridPos {
+    var c: *RaastaGridPos = cell_of(alloc(sizeof(RaastaGridPos)));
+    assert_eq(raasta_grid_pos_new(c, x, y), RAASTA_ERR_NONE, "a cell");
+    return c;
+}
+
+# A map of `width` by `height` open cells of this size, with its corner at `corner`, in `nav`.
+fn map(width, height, size: f64, corner: *HVec3d): i64 {
+    var t, v = joshua_navigator_new(width, height, size, corner, err);
+    nav = must(t, v);
+    return 0;
+}
+
+# The same with cells of 1 and its corner at 0.
+fn plain(width, height): i64 { return map(width, height, 1.0, at(0.0, 0.0, 0.0)); }
+
+# The path between two places of the map, which there has to be.
+fn path(from: *HVec3d, to: *HVec3d): *JoshuaNavPath {
+    var t, v = joshua_navigator_find_path(nav, from, to, err);
+    return joshua_nav_path_of(must(t, v));
+}
+
+# Whether two places are the same.
+fn same(a: *HVec3d, b: *HVec3d): i64 { return a.x == b.x && a.y == b.y && a.z == b.z; }
+
+# Whether point i of a path is this place.
+fn passes(p: *JoshuaNavPath, i, x: f64, y: f64, z: f64): i64 {
+    var one: HVec3d;
+    return joshua_nav_path_waypoint(p, i, &one) == 1 && one.x == x && one.y == y && one.z == z;
+}
+
+# A new game of 10 ticks a second that runs.
+fn begin(): i64 {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = 10;
+    var t, v = joshua_simulation_new(&c, err);
+    sim = must(t, v);
+    t, v = joshua_simulation_start(sim, err);
+    must(t, v);
+    npcs = vec_with_capacity_a(fl_allocator(), 0);
+    return 0;
+}
+
+# The game is over.
+fn end(): i64 {
+    joshua_npcs_free(npcs);
+    return joshua_simulation_free(sim);
+}
+
+# The i-th NPC, and its entity.
+fn npc(i): *JoshuaNpc { return joshua_npc_of(vec_get(npcs, i)); }
+# See npc.
+fn body(i): *JoshuaEntity {
+    return joshua_world_get(joshua_simulation_world(sim), joshua_npc_entity_id(npc(i)));
+}
+
+# Puts something at a place.
+fn put(name: Str, kind, place: *HVec3d): *JoshuaEntity {
+    var id: JoshuaEntityId;
+    joshua_simulation_next_entity_id(sim, &id);
+    var t, e = joshua_entity_new(name, kind, err);
+    joshua_entity_set_id(joshua_entity_of(must(t, e)), &id);
+    joshua_entity_of(e).position = *place;
+    t, e = joshua_world_spawn(joshua_simulation_world(sim), joshua_entity_of(e), err);
+    return joshua_entity_of(must(t, e));
+}
+
+# An NPC at a place, which listens to what is decided for it. Returns its place in the list.
+fn add(name: Str, place: *HVec3d): i64 {
+    var t, s = joshua_reasoning_strategy_random(err);
+    must(t, s);
+    var u, c = joshua_npc_config_new(name, err);
+    joshua_npc_config_of(must(u, c)).speed = 10.0;
+    u, c = joshua_npc_new(joshua_npc_config_of(c), joshua_entity_id(put(name, JOSHUA_ENTITY_NPC, place)),
+      joshua_reasoning_strategy_of(s), err);
+    vec_push_a(fl_allocator(), npcs, must(u, c));
+    return vec_len(npcs) - 1;
+}
+
+# Sends the i-th one somewhere.
+fn send(i, to: *HVec3d): i64 {
+    var t, a = joshua_npc_action_move_to(to, err);
+    return joshua_npc_decide(npc(i), joshua_npc_action_of(must(t, a)));
+}
+
+# A tick in which all walk by the map.
+fn tick(): i64 {
+    var t, v = joshua_simulation_tick_npcs_on(sim, npcs, &joshua_navigator_route, nav, err);
+    must(t, v);
+    t, v = joshua_simulation_step(sim, err);
+    return joshua_tick_result_free(joshua_tick_result_of(must(t, v)));
+}

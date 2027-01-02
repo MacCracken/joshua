@@ -514,7 +514,12 @@ fn _joshua_json_says(d: *JoshuaJson, key: cstring, x, y, all): Result {
     }
     var kind = 0;
     var same = 1;
-    if (bayan_json_v_is_arr(y) == true) {
+    if (bayan_json_v_is_null(y) == true) {
+        kind = bayan_json_v_is_null(x) == true;
+    } elif (bayan_json_v_is_bool(y) == true) {
+        kind = bayan_json_v_is_bool(x) == true;
+        if (all == 1 && kind == 1) { same = bayan_json_v_bool(x) == bayan_json_v_bool(y); }
+    } elif (bayan_json_v_is_arr(y) == true) {
         kind = bayan_json_v_is_arr(x) == true;
         if (all == 1 && kind == 1) { same = bayan_json_v_arr_len(x) == bayan_json_v_arr_len(y); }
         for (var i = 0; all == 1 && kind == 1 && same == 1 && i < bayan_json_v_arr_len(y); i += 1) {

@@ -1,0 +1,186 @@
+# saved.tcyr — navigators, paths and targets as JSON: what is written, what is refused, and that the same ways are found
+# after they were saved.
+
+# A text in which one piece is another.
+fn with(text: Str, old: cstring, new: cstring): Str {
+    var at_ = strstr(str_cstr(text), old);
+    if (at_ < 0) {
+        assert_streq("", old, "the text has it");
+        return text;
+    }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_sub(text, 0, at_));
+    str_builder_add_cstr(sb, new);
+    str_builder_add(sb, str_sub(text, at_ + strlen(old), str_len(text) - at_ - strlen(old)));
+    return str_builder_build(sb);
+}
+
+# A text is refused with these words when one piece of it is another. `read` is the function that reads it.
+fn refused_with(read, text: Str, old: cstring, new: cstring, why: cstring): i64 {
+    var t, v = fncall2(read, with(text, old, new), err);
+    return refused(t, why);
+}
+
+# The navigator as JSON.
+fn json(): Str {
+    var t, v = joshua_navigator_to_json(nav, default_alloc(), err);
+    return must(t, v);
+}
+
+# rust src/navigation.rs: nav_path_serde_roundtrip
+fn test_path() {
+    test_group("a path as JSON");
+    plain(9, 9);
+    var way: *JoshuaNavPath = path(at(0.9, 1.0, 0.5), at(3.2, 1.0, 2.5));
+    joshua_nav_path_advance(way);
+    var t, v = joshua_nav_path_to_json(way, default_alloc(), err);
+    var text: Str = must(t, v);
+    str_println(text);
+    t, v = joshua_nav_path_from_json(text, err);
+    var back: *JoshuaNavPath = joshua_nav_path_of(must(t, v));
+    assert(joshua_nav_path_count(back) == 4 && joshua_nav_path_remaining(back) == 3, "it is where it was");
+    assert(back.total_distance == way.total_distance, "and as long");
+    t, v = joshua_nav_path_to_json(back, default_alloc(), err);
+    assert_eq(str_eq(must(t, v), text), 1, "and the same text again");
+    joshua_nav_path_free(back);
+    joshua_nav_path_free(way);
+    joshua_navigator_free(nav);
+    var read = &joshua_nav_path_from_json;
+    refused_with(read, text, "\"current_waypoint\":1", "\"current_waypoint\":5",
+      "invalid parameter: `current_waypoint` is beyond the last one");
+    refused_with(read, text, "\"current_waypoint\":1", "\"current_waypoint\":-1",
+      "invalid parameter: `current_waypoint` has to be a whole number from 0 to 18446744073709551615");
+    refused_with(read, text, "\"total_distance\":", "\"total_distance\":1",
+      "invalid parameter: `total_distance` isn't how long the way is");
+    refused_with(read, text, "\"waypoints\":[[0.9,1.0,0.5]", "\"waypoints\":[[0.9,1.0]",
+      "invalid parameter: waypoints[0]: this has to be a list of 3 numbers");
+    refused_with(read, text, "\"waypoints\":", "\"points\":", "invalid parameter: `waypoints` is missing");
+    var far: f64[6];
+    for (var i = 0; i < 6; i += 1) { far[i] = F64_MAX; }
+    far[0] = -F64_MAX;
+    t, v = joshua_nav_path_new(&far, 2, err);
+    way = joshua_nav_path_of(must(t, v));
+    assert(way.total_distance == F64_INFINITY, "one can be longer than any number");
+    t, v = joshua_nav_path_to_json(way, default_alloc(), err);
+    refused(t, "invalid parameter: `total_distance` has a number that is infinite or none, and can't be saved");
+    joshua_nav_path_free(way);
+    return 0;
+}
+
+# A target of a text, as JSON again.
+fn target(text: Str): cstring {
+    var one: JoshuaPathTarget;
+    var t, v = joshua_path_target_from_json(&one, text, err);
+    must(t, v);
+    t, v = joshua_path_target_to_json(&one, default_alloc(), err);
+    return str_cstr(must(t, v));
+}
+
+# The same for refused_with.
+fn read_target(text: Str, err_): Result {
+    var one: JoshuaPathTarget;
+    return joshua_path_target_from_json(&one, text, err_);
+}
+
+# rust src/navigation.rs: path_target_serde_roundtrip
+fn test_target() {
+    test_group("a target as JSON");
+    assert_streq(target("{\"Position\":{\"x\":1.0,\"y\":2,\"z\":3.5}}"),
+      "{\"Position\":{\"x\":1.0,\"y\":2.0,\"z\":3.5}}", "a place");
+    var text: Str = str_from("{\"Entity\":{\"entity_id\":\"00000000-0000-0001-0000-00000000000a\"}}");
+    assert_streq(target(text), str_cstr(text), "an entity");
+    refused_with(&read_target, text, "\"Entity\"", "\"Enemy\"", "invalid parameter: this has to be Position or Entity");
+    refused_with(&read_target, text, "\"entity_id\"", "\"id\"", "invalid parameter: `entity_id` is missing");
+    refused_with(&read_target, text, "{\"Entity\":", "[", "invalid parameter: line 1, column 54: expected ',' or ']'");
+    var one: JoshuaPathTarget;
+    joshua_path_target_set_position(&one, at(1.0, F64_NAN, 2.0));
+    var t, v = joshua_path_target_to_json(&one, default_alloc(), err);
+    refused(t, "invalid parameter: `y` has a number that is infinite or none, and can't be saved");
+    return 0;
+}
+
+# rust src/navigation.rs: navigator_serde_roundtrip
+fn test_navigator() {
+    test_group("a navigator as JSON");
+    map(5, 5, 2.0, at(1.0, 0.0, 1.0));
+    for (var y = 0; y < 5; y += 1) { joshua_navigator_block(nav, cell(2, y)); }
+    var text: Str = json();
+    str_println(text);
+    joshua_navigator_free(nav);
+    var t, v = joshua_navigator_from_json(text, err);
+    nav = must(t, v);
+    var c: RaastaGridPos;
+    t, v = joshua_navigator_world_to_grid(nav, at(4.0, 4.0, 4.0), &c, err);
+    must(t, v);
+    assert(c.x == 1 && c.y == 1, "its cells are where they were");
+    t, v = joshua_navigator_find_path(nav, at(1.5, 1.5, 1.5), at(10.0, 10.0, 10.0), err);
+    refused(t, "simulation error: no path from (0, 0) to (4, 4)");
+    assert_eq(str_eq(json(), text), 1, "and it is the same text again");
+    joshua_navigator_free(nav);
+    map(4, 3, 0.1, at(-0.5, 2.0, 7.25));
+    var grid: *RaastaNavGrid = joshua_navigator_grid(nav);
+    raasta_nav_grid_set_cost(grid, 1, 1, F32_INFINITY);
+    raasta_nav_grid_set_cost(grid, 2, 1, 0.1);
+    grid.allow_diagonal = 0;
+    text = json();
+    str_println(text);
+    joshua_navigator_free(nav);
+    t, v = joshua_navigator_from_json(text, err);
+    nav = must(t, v);
+    grid = joshua_navigator_grid(nav);
+    assert(raasta_nav_grid_cost(grid, 1, 1) == F32_INFINITY, "a cell that nobody can pay for stays one");
+    assert(raasta_nav_grid_cost(grid, 2, 1) == f32_from(0.1) && grid.allow_diagonal == 0, "and all else, too");
+    assert_eq(str_eq(json(), text), 1, "it is the same text again");
+    joshua_navigator_free(nav);
+    t, v = joshua_navigator_from_json(with(text, "\"costs\":[1.0,", "\"costs\": [1, "), err);
+    nav = must(t, v);
+    grid = joshua_navigator_grid(nav);
+    assert_eq(str_eq(json(), text), 1, "also of one that says it in other digits");
+    assert_eq(raasta_nav_grid_try_new(grid, 4, 3, 1.0, 0), RAASTA_ERR_NONE, "somebody gives it other cells");
+    t, v = joshua_navigator_to_json(nav, default_alloc(), err);
+    refused(t, "invalid parameter: `cell_size` isn't that of its grid, and can't be saved");
+    joshua_navigator_free(nav);
+    return text;
+}
+
+# What joshua never writes (D17).
+fn test_refused(text: Str) {
+    test_group("what is refused");
+    var read = &joshua_navigator_from_json;
+    refused_with(read, text, "},\"cell_size\":0.1", "},\"cell_size\":0.0",
+      "invalid parameter: navigation grid with cell size 0.0 at [-0.5, 2.0, 7.25]");
+    refused_with(read, text, "},\"cell_size\":0.1", "},\"cell_size\":0.2",
+      "invalid parameter: `cell_size` isn't that of the grid");
+    refused_with(read, text, "},\"cell_size\":0.1", "}", "invalid parameter: `cell_size` is missing");
+    refused_with(read, text, "\"grid\"", "\"map\"", "invalid parameter: `grid` is missing");
+    refused_with(read, text, "\"origin\":[-0.5,", "\"origin\":[",
+      "invalid parameter: `origin` has to be a list of 3 numbers");
+    refused_with(read, text, "\"costs\":[1.0", "\"costs\":[0.0",
+      "invalid parameter: `costs` says something that it never has");
+    refused_with(read, text, "\"costs\":[1.0", "\"costs\":[-1.0",
+      "invalid parameter: `costs` says something that it never has");
+    refused_with(read, text, "\"costs\":[1.0,", "\"costs\":[",
+      "invalid parameter: navigation grid: deserialize error: NavGrid: costs has not one for every cell");
+    refused_with(read, text, "\"allow_diagonal\":false", "\"allow_diagonal\":0",
+      "invalid parameter: navigation grid: deserialize error: allow_diagonal: expected true or false");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    if (_joshua_judge_there() == 0) { return 1; }
+    var live_ = fl_live_count();
+    test_path();
+    test_target();
+    test_refused(test_navigator());
+    assert_eq(fl_live_count(), live_, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,65 @@
+# consumer_navigation.cyr — a program that takes the bundle joshua-navigation as a game does, behind the core and
+# raasta. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/abaco.cyr"
+include "lib/tyche.cyr"
+include "lib/joshua.cyr"
+include "lib/raasta.cyr"
+include "lib/joshua-navigation.cyr"
+
+# Ends with 0 when a guard has walked around a wall.
+fn main(): i64 {
+    alloc_init();
+    #ifdef JOSHUA_LOGGING
+    joshua_log_init();
+    #endif
+    var err: JoshuaError;
+    var place: HVec3d;
+    hvec3d_set(&place, 0.0, 0.0, 0.0);
+    var t, v = joshua_navigator_new(8, 8, 1.0, &place, &err);
+    if (t == Err) { return 1; }
+    var ways: *JoshuaNavigator = joshua_navigator_of(v);
+    for (var x = 0; x < 7; x += 1) {
+        var wall: RaastaGridPos;
+        if (raasta_grid_pos_new(&wall, x, 4) != RAASTA_ERR_NONE) { return 2; }
+        joshua_navigator_block(ways, &wall);
+    }
+    t, v = joshua_navigator_to_json(ways, default_alloc(), &err);
+    if (t == Err) { return 3; }
+    joshua_navigator_free(ways);
+    t, v = joshua_navigator_from_json(v, &err);
+    if (t == Err) { return 4; }
+    ways = joshua_navigator_of(v);
+    t, v = joshua_simulation_new(0, &err);
+    if (t == Err) { return 5; }
+    var sim: *JoshuaSimulation = joshua_simulation_of(v);
+    t, v = joshua_entity_new("guard", JOSHUA_ENTITY_NPC, &err);
+    if (t == Err) { return 6; }
+    var body: *JoshuaEntity = joshua_entity_of(v);
+    hvec3d_set(joshua_entity_position(body), 1.5, 0.0, 1.5);
+    t, v = joshua_simulation_spawn(sim, body, &err);
+    if (t == Err) { return 7; }
+    var u, c = joshua_npc_config_new("guard", &err);
+    var k, s = joshua_reasoning_strategy_random(&err);
+    if (u == Err || k == Err) { return 8; }
+    t, v = joshua_npc_new(joshua_npc_config_of(c), joshua_entity_id(body), joshua_reasoning_strategy_of(s), &err);
+    if (t == Err) { return 9; }
+    var npc: *JoshuaNpc = joshua_npc_of(v);
+    var npcs = vec_new();
+    vec_push(npcs, npc);
+    hvec3d_set(&place, 1.25, 0.0, 6.5);
+    t, v = joshua_npc_action_move_to(&place, &err);
+    if (t == Err) { return 10; }
+    joshua_npc_decide(npc, joshua_npc_action_of(v));
+    t, v = joshua_simulation_start(sim, &err);
+    for (var i = 0; i < 600; i += 1) {
+        t, v = joshua_simulation_tick_npcs_on(sim, npcs, &joshua_navigator_route, ways, &err);
+        if (t == Ok) { t, v = joshua_simulation_step(sim, &err); }
+        if (t == Err) { return 11; }
+        joshua_tick_result_free(joshua_tick_result_of(v));
+    }
+    if (joshua_entity_position(body).x != 1.25 || joshua_entity_position(body).z != 6.5) { return 12; }
+    println("the guard is behind the wall");
+    return 0;
+}

@@ -11,6 +11,10 @@ include "lib/jantu.cyr"
 include "src/drive.cyr"
 include "src/flight.cyr"
 include "src/creature.cyr"
+include "lib/raasta.cyr"
+include "src/cells.cyr"
+include "src/path.cyr"
+include "src/navigator.cyr"
 
 const ARGS = 1000;
 
@@ -384,10 +388,47 @@ fn creatures(): i64 {
     return 1;
 }
 
+# Cells and ways. Returns 1 when the call was for it.
+fn ways(): i64 {
+    var c: JoshuaCell;
+    if (asked("nav.cell") == 1) {
+        var n: i64[2];
+        _joshua_cell_init(&c, double(4));
+        if (_joshua_cell_along(&c, double(0), double(2), &n) == 0) { return 0; }
+        if (_joshua_cell_along(&c, double(1), double(3), &n + 8) == 0) { return 0; }
+        put_int(n[0]);
+        put_int(n[1]);
+        return 1;
+    }
+    if (asked("nav.centre") == 1) {
+        var x: f64[2];
+        _joshua_cell_init(&c, double(4));
+        if (_joshua_cell_middle(&c, word[0], double(2), &x) == 0) { return 0; }
+        if (_joshua_cell_middle(&c, word[1], double(3), &x + 8) == 0) { return 0; }
+        put_f64(x[0]);
+        put_f64(x[1]);
+        return 1;
+    }
+    if (asked("nav.reached") == 1) {
+        var at: HVec3d;
+        var to: HVec3d;
+        hvec3d_set(&at, double(0), 7.0, double(1));
+        hvec3d_set(&to, double(2), 7.0, double(3));
+        put_int(_joshua_within(&at, &to, double(4)));
+        return 1;
+    }
+    if (asked("nav.length") == 0) { return 0; }
+    var t, p = joshua_nav_path_new(&word, args / 3, 0);
+    if (t == Err) { return 0; }
+    put_f64(joshua_nav_path_of(p).total_distance);
+    joshua_nav_path_free(joshua_nav_path_of(p));
+    return 1;
+}
+
 # Answers a call, if joshua has the function. Returns 1 then.
 fn known(): i64 {
     return foundation() == 1 || reach() == 1 || time() == 1 || walk() == 1 || tenths() == 1 || grid() == 1
-    || feelings() == 1 || creatures() == 1;
+    || feelings() == 1 || creatures() == 1 || ways() == 1;
 }
 
 # A decimal such as -0.4 in hundredths.

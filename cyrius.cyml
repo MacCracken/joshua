@@ -96,10 +96,18 @@ tag = "2.2.0"
 modules = ["dist/jantu.cyr"]
 optional = true
 
+# Ways over grids. Only the bundle joshua-navigation needs it: `cyrius deps --features navigation`.
+[deps.raasta]
+git = "https://github.com/MacCracken/raasta.git"
+tag = "2.1.1"
+modules = ["dist/raasta.cyr"]
+optional = true
+
 [features]
 default = []
 feelings = ["bhava"]
 creatures = ["jantu"]
+navigation = ["raasta"]
 
 # dist/joshua.cyr, which is what a game takes: the modules in the order in which they need each other, and no src/ file
 # includes another. `cyrius distlib --all` writes it and the others. Those of §4 follow as [lib.<name>] with their
@@ -147,6 +155,14 @@ modules = [
     "src/drive.cyr",
     "src/flight.cyr",
     "src/creature.cyr",
+]
+
+# dist/joshua-navigation.cyr: ways around obstacles. It goes behind the core and raasta.cyr.
+[lib.navigation]
+modules = [
+    "src/cells.cyr",
+    "src/path.cyr",
+    "src/navigator.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

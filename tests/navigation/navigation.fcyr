@@ -1,0 +1,219 @@
+# navigation.fcyr — maps by chance, and ways between any two places of them. Whether there is one is held against a
+# flood that spreads from cell to cell. A way has to lead from the one place to the other over open cells, each beside
+# the last one, and cut no corner. The navigator is saved and loaded, and then finds the same. Texts with a few bytes
+# changed are loaded, which either works or is an error.
+
+const GAMES = 400;
+const SIDE = 12;
+const LAST = 143;                                          # the last one of SIDE * SIDE cells
+
+var r = 0;
+var al = 0;                                                # for texts
+var wet: u8[144];                                          # the cells that the flood has reached
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# A number from -5 to 5: a whole one, a tenth, or any.
+fn some(): f64 {
+    match below(3) {
+        0 => { return f64_from(below(11) - 5); }
+        1 => { return f64_from(below(101) - 50) / 10.0; }
+        _ => { return joshua_rng_f64(r) * 10.0 - 5.0; }
+    }
+    return 0.0;
+}
+
+# The side of a cell.
+fn side(): f64 {
+    match below(5) {
+        0 => { return 1.0; }
+        1 => { return 0.1; }
+        2 => { return 0.7; }
+        3 => { return f64_from(1 + below(99)) / 8.0; }
+        _ => { return joshua_rng_f64(r) * 4.0 + 0.001; }
+    }
+    return 1.0;
+}
+
+# Whether somebody may be in a cell: it is open, and there is a price for it.
+fn open(x, y): i64 {
+    var grid: *RaastaNavGrid = joshua_navigator_grid(nav);
+    return raasta_nav_grid_is_walkable(grid, x, y) == 1 && raasta_nav_grid_cost(grid, x, y) < F32_INFINITY;
+}
+
+# Whether one may step from a cell to one beside it.
+fn may_step(x, y, to_x, to_y): i64 {
+    var grid: *RaastaNavGrid = joshua_navigator_grid(nav);
+    if (open(to_x, to_y) == 0) { return 0; }
+    if (x == to_x || y == to_y) { return 1; }
+    return grid.allow_diagonal != 0 && raasta_nav_grid_is_walkable(grid, x, to_y) == 1
+    && raasta_nav_grid_is_walkable(grid, to_x, y) == 1;
+}
+
+# Whether the flood gets from one cell to another.
+fn floods(a: *RaastaGridPos, b: *RaastaGridPos): i64 {
+    memset(&wet, 0, LAST + 1);
+    if (raasta_nav_grid_is_walkable(joshua_navigator_grid(nav), a.x, a.y) == 0) { return 0; }
+    if (raasta_nav_grid_is_walkable(joshua_navigator_grid(nav), b.x, b.y) == 0) { return 0; }
+    if (a.x == b.x && a.y == b.y) { return 1; }
+    wet[a.y * SIDE + a.x] = 1;
+    var more = 1;
+    while (more == 1) {
+        more = 0;
+        for (var i = 0; i <= LAST; i += 1) {
+            if (wet[i] == 0) { continue; }
+            for (var k = 0; k < 9; k += 1) {
+                var x = i % SIDE + k % 3 - 1;
+                var y = i / SIDE + k / 3 - 1;
+                if (x < 0 || y < 0 || x >= SIDE || y >= SIDE) { continue; }
+                if (wet[y * SIDE + x] == 1 || may_step(i % SIDE, i / SIDE, x, y) == 0) { continue; }
+                wet[y * SIDE + x] = 1;
+                more = 1;
+            }
+        }
+    }
+    return wet[b.y * SIDE + b.x] == 1;
+}
+
+# The cell of a place.
+fn cell_at(p: *HVec3d, out: *RaastaGridPos): i64 {
+    var t, v = joshua_navigator_world_to_grid(nav, p, out, err);
+    return must(t, v);
+}
+
+# Whether a way between two places is one.
+fn sound(way: *JoshuaNavPath, from: *HVec3d, to: *HVec3d): i64 {
+    var n = joshua_nav_path_count(way);
+    var p: HVec3d;
+    var a: RaastaGridPos;
+    var b: RaastaGridPos;
+    var long: f64 = 0.0;
+    var last: HVec3d;
+    last = *from;
+    cell_at(from, &a);
+    for (var i = 0; i < n; i += 1) {
+        if (joshua_nav_path_waypoint(way, i, &p) == 0) { return 0; }
+        if (i == 0 && same(&p, from) == 0) { return 0; }
+        if (i == n - 1 && same(&p, to) == 0) { return 0; }
+        if (i > 0 && i < n - 1 && p.y != from.y) { return 0; }
+        cell_at(&p, &b);
+        if (_raasta_apart(a.x, b.x) > 1 || _raasta_apart(a.y, b.y) > 1) { return 0; }
+        if ((a.x != b.x || a.y != b.y) && may_step(a.x, a.y, b.x, b.y) == 0) { return 0; }
+        p.y = 0.0;
+        last.y = 0.0;
+        long = long + hvec3d_distance(&last, &p);
+        last = p;
+        a = b;
+    }
+    return f64_abs(long - way.total_distance) <= long * 0.0000000000001;
+}
+
+# A way as JSON, or the words that there is none.
+fn told(from: *HVec3d, to: *HVec3d): Str {
+    var t, v = joshua_navigator_find_path(nav, from, to, err);
+    if (t == Err) { return str_from("none"); }
+    var u, text = joshua_nav_path_to_json(joshua_nav_path_of(v), al, err);
+    joshua_nav_path_free(joshua_nav_path_of(v));
+    return must(u, text);
+}
+
+# A text that is nearly right is refused, or taken and saved as the same again. `read` reads it, `write` writes what
+# that gives, and `free_` gives it back.
+fn nearly(text: Str, read, write, free_): i64 {
+    var n = str_len(text);
+    var p = alloc_via(al, n);                              # in a block of its own, so that a byte too far is seen
+    memcpy(p, str_data(text), n);
+    for (var i = 1 + below(3); i > 0; i = i - 1) { store8(p + below(n), below(256)); }
+    var t, v = fncall2(read, str_new_a(al, p, n), 0);
+    if (t == Err) { return 1; }
+    var u, once = fncall3(write, v, al, 0);
+    fncall1(free_, v);
+    if (u == Err) { return 0; }
+    t, v = fncall2(read, once, 0);
+    if (t == Err) { return 0; }
+    var w, twice = fncall3(write, v, al, 0);
+    fncall1(free_, v);
+    return w == Ok && str_eq(once, twice);
+}
+
+# One map, and ten ways over it.
+fn game(seed): i64 {
+    joshua_rng_init(r, 1983, seed);
+    var size: f64 = side();
+    var corner: HVec3d;
+    hvec3d_set(&corner, some(), some(), some());
+    map(SIDE, SIDE, size, &corner);
+    var grid: *RaastaNavGrid = joshua_navigator_grid(nav);
+    grid.allow_diagonal = below(4) > 0;
+    for (var i = below(70); i > 0; i = i - 1) { raasta_nav_grid_set_walkable(grid, below(SIDE), below(SIDE), 0); }
+    for (var i = below(20); i > 0; i = i - 1) {
+        var price: f32 = f32_from(f64_from(below(40)) / 10.0);
+        if (below(3) == 0) { price = F32_INFINITY; }
+        raasta_nav_grid_set_cost(grid, below(SIDE), below(SIDE), price);
+    }
+    var t, v = joshua_navigator_to_json(nav, al, err);
+    var text: Str = must(t, v);
+    t, v = joshua_navigator_from_json(text, err);
+    var other = must(t, v);
+    var right = nearly(text, &joshua_navigator_from_json, &joshua_navigator_to_json, &joshua_navigator_free);
+    for (var i = 0; i < 10 && right == 1; i += 1) {
+        var ends: f64[6];
+        for (var k = 0; k < 6; k += 1) {
+            ends[k] = corner.x + size * (joshua_rng_f64(r) * 12.5 - 0.25);
+            if (k % 3 == 1) { ends[k] = some(); }
+            if (k % 3 == 2) { ends[k] = corner.z + size * (joshua_rng_f64(r) * 12.5 - 0.25); }
+        }
+        var from: *HVec3d = place_of(&ends);
+        var to: *HVec3d = place_of(&ends + sizeof(HVec3d));
+        if (below(8) == 0) { *to = *from; }
+        var a: RaastaGridPos;
+        var b: RaastaGridPos;
+        cell_at(from, &a);
+        cell_at(to, &b);
+        t, v = joshua_navigator_find_path(nav, from, to, err);
+        right = (t == Ok) == floods(&a, &b);
+        var route = vec_with_capacity_a(fl_allocator(), 0);
+        right = right && joshua_navigator_route(nav, from, to, route) == (t == Ok);
+        if (t == Ok) {
+            right = right && sound(joshua_nav_path_of(v), from, to) == 1;
+            right = right && (vec_len(route) / 3 + 1 == joshua_nav_path_count(v) || same(from, to) == 1);
+            joshua_nav_path_free(joshua_nav_path_of(v));
+        }
+        vec_free_a(fl_allocator(), route);
+        var one: Str = told(from, to);
+        var this = nav;
+        nav = other;
+        other = this;
+        right = right && str_eq(told(from, to), one) == 1;
+        if (t == Ok) {
+            right = right
+            && nearly(one, &joshua_nav_path_from_json, &joshua_nav_path_to_json, &joshua_nav_path_free) == 1;
+        }
+    }
+    joshua_navigator_free(joshua_navigator_of(nav));
+    joshua_navigator_free(joshua_navigator_of(other));
+    reset_via(al);
+    return right;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    r = alloc(sizeof(JoshuaRng));
+    al = arena_allocator_growable(65536);
+    if (_joshua_judge_there() == 0) { return 1; }
+    var live_ = fl_live_count();
+    var right = 0;
+    for (var i = 0; i < GAMES; i += 1) { right = right + (game(i) == 1); }
+    assert_eq(right, GAMES, "there is a way where a flood gets through, it is one, and saving changes nothing");
+    assert_eq(fl_live_count(), live_, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

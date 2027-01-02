@@ -2,6 +2,7 @@ commit	9cca9fff2ed5d7a924b2617830f6999640f25ee2	abaco	https://github.com/MacCrac
 commit	fc739865fea2548ce3fb3d1c9812064dc0622120	bhava	https://github.com/MacCracken/bhava.git	3.2.2
 commit	a8e1866020f2392235f711f52c7762b0ff7071f5	hisab	https://github.com/MacCracken/hisab.git	3.6.2
 commit	f0a01a44592ff3b44cb2838aaa0c0b2d880e1b09	jantu	https://github.com/MacCracken/jantu.git	2.2.0
+commit	ac0449f8a1cc7e96dab3b3ad45b95735d060868d	raasta	https://github.com/MacCracken/raasta.git	2.1.1
 commit	e1b6b8ffa29a83d5844cbe064622e28162659290	tyche	https://github.com/MacCracken/tyche.git	1.2.4
 1bba0e29f9cf9cacf2b217c63e386aafbe0c73362e78a5c475cd0235e0ca4e13  lib/abaco.cyr
 fa27785c5bd852b58a8194d8270d66595668fb48ef31ed9e5bdca903f6e3e474  lib/alloc.cyr
@@ -35,6 +36,7 @@ af05f6b5ad67b9379f0d8d747255c7763d0209e1e5b51fe16a872d184673af35  lib/log.cyr
 6dd97a24660dddfea031c2910d2b4db65403506430e2d7866894c3136c798ad3  lib/mmap.cyr
 20f45c94b1f52dc69f2ebd2b6be976d94c80d6a4b220b13e770ac041aadd2409  lib/net.cyr
 2c9693a90c338fbe388d053eb6e4d3f66e76a3b20a0ce07feb3573e0810e03d3  lib/poison.cyr
+59595d8af3c0a8a427ab2eec033ce578ded6be2701379a7a828f77b53f5b7757  lib/raasta.cyr
 3d643b57cb58f83119213d8a706674943a9cb42842a63dcb6ea97401e17971a8  lib/random.cyr
 e66e0d3c1886cfc2b56551f8a7530a7a88647e3d0bc787c56974420259d903af  lib/result.cyr
 55e87116852324fb2d01db9d3b557f6576225959b3762a8d19f1a6e20c108ca5  lib/sakshi.cyr

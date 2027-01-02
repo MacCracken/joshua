@@ -1,0 +1,9 @@
+# What is compiled with the bundle joshua-navigation, and the library that it stands on.
+[test]
+modules = [
+    "../../lib/raasta.cyr",
+    "../../src/cells.cyr",
+    "../../src/path.cyr",
+    "../../src/navigator.cyr",
+    "map.cyr",
+]

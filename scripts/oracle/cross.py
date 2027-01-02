@@ -149,8 +149,10 @@ EDGES = [
     ("npc.walk", [50, 60, ONE, NONE] + [NONE] * 3 + AT), ("npc.walk", [20, 60, ONE, D("3")] + [NONE] * 3 + [NONE, D("5"), NONE]),   # straight up
     ("npc.walk", [400, 60, ONE, D("3")] + [NONE] * 3 + [ONE, NONE, NONE, ONE, NONE, D("-1")]),
     ("editor.snap", [HALF, ONE]), ("editor.snap", [D("-0.5"), ONE]), ("editor.snap", [D("2.5"), ONE]), ("editor.snap", [NONE, D("0.1")]), ("editor.snap", [D("0.3"), D("0.1")]), ("editor.snap", [D("1e22"), D("0.1")]),
-    ("nav.cell", [D("101.5"), D("-0.5"), NONE, NONE, D("0.1")]), ("nav.cell", [D("-714"), D("7"), NONE, NONE, D("0.7")]), ("nav.cell", [ONE, D("-1"), ONE, NONE, ONE]), ("nav.cell", [D("1e300"), D("-1e300"), NONE, NONE, ONE]),
-    ("nav.centre", [0, -1, NONE, ONE, D("0.1")]), ("nav.length", AT), ("nav.length", AT + AT), ("nav.length", [NONE] * 3 + [D("3"), D("9"), D("4")]),
+    ("nav.cell", [D("101.5"), D("-0.5"), NONE, NONE, D("0.1")]), ("nav.cell", [D("-714"), D("7"), NONE, NONE, D("0.7")]), ("nav.cell", [ONE, D("-1"), ONE, NONE, ONE]), ("nav.cell", [D("1e300"), D("-1e300"), NONE, NONE, ONE]), ("nav.cell", [D("101.5"), D("0.610184448914905"), NONE, D("1.730184448914905"), D("0.08")]),     # a difference that is rounded away from its edge
+    ("nav.centre", [0, -1, NONE, ONE, D("0.1")]), ("nav.centre", [12345, 678, D("-1234.5"), D("-67.75"), D("0.1")]),
+    ("nav.length", AT), ("nav.length", AT + AT), ("nav.length", [v for k in range(100) for v in (D(f"{k * 30 + 5}e-2"), NONE, D(f"{k * k % 5 * 30 + 5}e-2"))]),
+    ("nav.length", [NONE] * 3 + [D("3"), D("9"), D("4")]),
     ("nav.reached", [D("3"), NONE, NONE, D("4"), D("5")]), ("nav.reached", [NONE] * 5), ("nav.reached", [NONE] * 4 + [D("-1")]),
     ("creature.drive", [S("0.5"), "0.06", 300, 60, ONE]), ("creature.drive", [S("1"), "0.06", 9, 60, ONE]), ("creature.drive", [S("0.01"), "-0.5", 60, 60, ONE]),
     ("creature.wander", AT + [0, 0]), ("creature.wander", AT + [1 << 62, TOP]), ("creature.wander", AT + [1 << 63, 1 << 11]), ("creature.wander", AT + [3 << 62, 1 << 63]),
