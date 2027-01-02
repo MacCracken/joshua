@@ -1,0 +1,48 @@
+# feelings.tcyr — what is told when something makes an NPC feel, and when it catches a mood.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write for a trace.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (level != SK_TRACE) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var t, v = joshua_feelings_start(err);
+    must(t, v);
+    begin(60);
+    var n: *JoshuaNpc = add("Anna", 0.0);
+    knows(add("Bea", 1.0), "Anna", 0.5);
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what feelings tell");
+    var praised: Bhv64MoodTrigger;
+    bhv64_trigger_praised(&praised);
+    told = 0;
+    t, v = joshua_npc_apply_mood_trigger(n, &praised, 0, err);
+    assert_streq(&line, "joshua::npc: mood trigger applied npc=Anna trigger=praised mood=content", "a trigger");
+    bhv64_mood_trigger_drop(&praised);
+    bhv64_mood_vector_neutral(_joshua_state_mood(state(n)));
+    spread();
+    assert_eq(told, 1, "where nobody feels anything, nothing is caught");
+    bhv64_mood_vector_set(_joshua_state_mood(state(n)), BHV_EMOTION_JOY, 0.5);
+    spread();
+    assert_streq(&line, "joshua::npc: mood contagion applied npc=Bea intensity=0.0625", "and a mood that spreads");
+    assert_eq(told, 2, "each of them once");
+    end();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

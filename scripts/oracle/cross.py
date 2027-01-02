@@ -75,7 +75,30 @@ def quaternion():
     return [F64.nearest(Q(random.gauss(0, 1))) for _ in range(4)]
 
 
-FELT = "0.4 -0.4 -0.3 0.2 0.05 0.1 -0.1 0.02".split()
+THREAT = "0.4 -0.4 -0.3 0.2".split()
+FELT = "0.05 0.1 -0.1 0.02".split()
+
+
+def threats():
+    """A place, what is seen from there, and up to five threats, now and then right at the edge."""
+    edge = at_an_edge()
+    at, radius = (edge[:3], edge[6]) if random.random() < 0.3 else (some(3, 30), above(60))
+    out = at + [radius, random.choice(THREAT), rate(), scale()] + (edge[3:6] if at == edge[:3] else [])
+    return out + some(3 * random.randint(0 if len(out) > 7 else 1, 5), 30)
+
+
+def feelers():
+    """A mood, and up to nine others with theirs and the affinity. Now and then all numbers are short ones, whose sums are often halfway
+    between two f64s, or they cancel each other out."""
+    n = random.randint(1, 9)
+    short = lambda: F64.nearest(Q(random.randint(-1000, 1000), random.choice((1000, 1024))))
+    one = random.choice((short, lambda: number(1)))
+    others = [one() for _ in range(2 * n)]
+    if random.random() < 0.3:
+        others += [b ^ F64.sign if k % 2 == 0 else b for k, b in enumerate(others)] + [one(), one()]
+    return [one(), rate(), scale()] + others
+
+
 CASES = {
     "rng.draw": lambda: [random.getrandbits(64), random.choice((0, random.getrandbits(63), random.randrange(9999))), random.randint(1, 300)],
     "rng.f64": lambda: [word()], "rng.f32": lambda: [word()],
@@ -94,7 +117,7 @@ CASES = {
     "creature.drive": lambda: [F32.nearest(Q(random.random())), random.choice("0.06 0.03 0.02 -0.5 -0.2 -0.3 -0.44".split()), random.randint(0, 400), rate(), scale()],
     "creature.wander": lambda: some(3) + [draw(), draw()], "creature.flee": lambda: some(3, 30) + some(3 * random.randint(1, 4), 30),
     "creature.keeps_going": lambda: some(6, 30) + some(3 * random.randint(1, 3), 30),
-    "feelings.grow": lambda: [random.choice(FELT), rate(), scale()], "feelings.threat": lambda: [above(60), above(60), random.choice(FELT), rate(), scale()],
+    "feelings.grow": lambda: [random.choice(FELT), rate(), scale()], "feelings.threat": threats, "feelings.caught": feelers,
     "feelings.fade": lambda: [number(1), number(1), random.choice((D("300"), above(600))), random.randrange(9000), rate(), scale()],
     "body.rotation": lambda: some(3, 7), "engine.rotation": lambda: some(3, 7), "body.euler": quaternion,
     "body.steps": lambda: [random.randint(0, 400), rate(), scale(), random.choice((D("0.01"), F64.nearest(Q(1, 60)), above(1)))],
@@ -143,7 +166,13 @@ EDGES = [
     ("creature.keeps_going", [NONE] * 3 + [D("8"), NONE, D("7"), D("-1"), NONE, NONE]), ("creature.keeps_going", [NONE] * 3 + [D("10"), NONE, D("10.2"), D("-1"), NONE, NONE]),
     ("creature.keeps_going", [NONE] * 3 + [D("10"), NONE, D("10.21"), D("-1"), NONE, NONE]),
     ("feelings.grow", ["0.05", 60, ONE]), ("feelings.grow", ["0.05", 20, ONE]), ("feelings.grow", ["-0.1", 144, D("2")]),                  # C14
-    ("feelings.threat", [NONE, D("50"), "0.4", 60, ONE]), ("feelings.threat", [D("50"), D("50"), "0.4", 60, ONE]), ("feelings.threat", [D("51"), D("50"), "0.4", 20, ONE]),
+    ("feelings.threat", AT + [D("50"), "0.4", 60, ONE] + AT), ("feelings.threat", [NONE] * 3 + [D("50"), "0.4", 60, ONE, D("50"), NONE, NONE]),
+    ("feelings.threat", [NONE] * 3 + [D("50"), "0.4", 20, ONE, D("51"), NONE, NONE]), ("feelings.threat", [NONE] * 3 + [D("5"), "0.4", 20, ONE] + AT * 9),
+    ("feelings.threat", [NONE] * 3 + [D("5.6"), "-0.3", 60, ONE, D("4.8"), D("1.6"), D("-2.4")]),                                       # a hair inside
+    ("feelings.threat", [NONE] * 3 + [D("5.6"), "0.4", 60, ONE, D("5.5999999"), NONE, NONE]), ("feelings.threat", [NONE] * 3 + [D("5.6"), "0.4", 60, ONE, D("5.5999999999999"), NONE, NONE]),
+    ("feelings.caught", [NONE, 60, ONE, D("0.8"), D("0.7")]), ("feelings.caught", [NONE, 20, ONE, D("0.8"), D("0.7")]), ("feelings.caught", [NONE, 60, ONE, D("0.8"), D("-0.7")]),
+    ("feelings.caught", [NONE, 60, ONE, D("0.04"), ONE]), ("feelings.caught", [NONE, 60, ONE, D("0.05"), ONE]),                           # from 0.01 on
+    ("feelings.caught", [D("-1"), 60, ONE] + [ONE] * 14), ("feelings.caught", [ONE, 60, ONE, D("0.1"), ONE, D("0.2"), ONE, D("-0.3"), ONE]),
     ("feelings.fade", [D("0.8"), NONE, D("300"), 18000, 60, ONE]), ("feelings.fade", [D("0.8"), D("0.1"), D("300"), 0, 60, ONE]),
     ("body.rotation", [NONE] * 3), ("engine.rotation", [NONE] * 3), ("body.rotation", [D("3.14159265358979323846"), NONE, NONE]),
     ("body.euler", [NONE, NONE, NONE, ONE]), ("body.euler", [HALF, HALF, D("-0.5"), HALF]), ("body.euler", [D("-0.5"), HALF, HALF, HALF]),   # straight up, straight down

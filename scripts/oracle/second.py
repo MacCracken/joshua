@@ -357,12 +357,31 @@ def _(*numbers):
 @second("feelings.grow")
 def _(strength, rate, scale):
     """So much in each second, and the seconds of a tick."""
-    return [(strength * 60) * (scale / rate)]
+    return [max(Q(-1), min(Q(1), (strength * 60) * (scale / rate)))]
 
 
 @second("feelings.threat")
-def _(distance, radius, strength, rate, scale):
-    return [(strength * 60) * (scale / rate) * (radius - distance) / radius if distance < radius else Q(0)]
+def _(x, y, z, radius, strength, rate, scale, *threats):
+    """With the distances by MPFR's hypot."""
+    near = M(0)
+    for p in triples(threats):
+        far = call("hypot", call("hypot", p[0] - x, p[1] - y), p[2] - z)
+        if sub(far, radius).q() < 0:
+            near = add(near, div(sub(radius, far), radius))
+    return [max(Q(-1), min(Q(1), mul(near, (strength * 60) * (scale / rate)).q()))]
+
+
+@second("feelings.caught")
+def _(mood, rate, scale, *others):
+    """In quarters: with a full affinity four others make one."""
+    quarters = Q(0)
+    while others:
+        (a, b), others = others[:2], others[2:]
+        quarters += a * b
+    quarters = max(Q(-4), min(Q(4), quarters))
+    if float(abs(quarters) / 4) <= 0.01:
+        return [mood]
+    return [max(Q(-1), min(Q(1), mood + quarters * 15 * scale / rate))]
 
 
 @second("feelings.fade")

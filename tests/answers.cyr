@@ -1,7 +1,12 @@
 # answers.cyr — what the port answers to the oracle: the program that scripts/oracle/sweep.py asks (the gate `truth`).
 # It reads the calls from the standard input, a line for each: a reference's name and its arguments as kind:bits, in
 # hexadecimal. It prints the results in the same way, or - for a function that joshua doesn't have yet. Each number is
-# taken exactly as its bits say, and a decimal (s) as its text.
+# taken exactly as its bits say, and a decimal (s), which has up to two digits behind the point, as so many hundredths.
+
+include "lib/bhava-f64.cyr"
+include "src/fade.cyr"
+include "src/feelings.cyr"
+include "src/contagion.cyr"
 
 const ARGS = 1000;
 
@@ -189,14 +194,166 @@ fn grid(): i64 {
     return 1;
 }
 
-# Answers a call, if joshua has the function. Returns 1 then.
-fn known(): i64 {
-    return foundation() == 1 || reach() == 1 || time() == 1 || walk() == 1 || tenths() == 1 || grid() == 1;
+var game = 0;                                              # a simulation that runs, for feelings
+var npcs = 0;
+
+# Begins a game with so many ticks a second and this scale of time, with an NPC `A` at (x, y, z).
+fn play(rate, scale: f64, x: f64, y: f64, z: f64): *JoshuaNpc {
+    var c: JoshuaSimulationConfig;
+    fl_init();
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = rate;
+    c.time_scale = scale;
+    var t, v = joshua_feelings_start(0);
+    t, v = joshua_simulation_new(&c, 0);
+    game = v;
+    t, v = joshua_simulation_start(game, 0);
+    npcs = vec_new();
+    return joins("A", x, y, z);
 }
 
-# Reads one argument, the bytes from p to before e. The text of a decimal is not kept: nothing takes one yet.
+# Gives back who was in it.
+fn over(): i64 {
+    for (var i = 0; i < vec_len(npcs); i += 1) { joshua_npc_free(joshua_npc_of(vec_get(npcs, i))); }
+    return joshua_simulation_free(game);
+}
+
+# Puts something into the world.
+fn stands(name_: Str, kind, x: f64, y: f64, z: f64): *JoshuaEntityId {
+    var t, e = joshua_entity_new(name_, kind, 0);
+    hvec3d_set(joshua_entity_position(e), x, y, z);
+    t, e = joshua_world_spawn(joshua_simulation_world(game), e, 0);
+    return joshua_entity_id(e);
+}
+
+# Another NPC.
+fn joins(name_: Str, x: f64, y: f64, z: f64): *JoshuaNpc {
+    var t, s = joshua_reasoning_strategy_random(0);
+    var c = 0;
+    t, c = joshua_npc_config_new(name_, 0);
+    t, c = joshua_npc_new(joshua_npc_config_of(c), stands(name_, JOSHUA_ENTITY_NPC, x, y, z),
+      joshua_reasoning_strategy_of(s), 0);
+    vec_push(npcs, c);
+    return joshua_npc_of(c);
+}
+
+# The mood that an NPC has, for changing it.
+fn mood_of(n: *JoshuaNpc): *Bhv64MoodVector {
+    var t, state = joshua_npc_emotional_state(n, 0);
+    return _joshua_state_mood(state);
+}
+
+# Puts what an NPC feels after a tick, of one emotion.
+fn put_felt(n: *JoshuaNpc, e): i64 {
+    var mood: Bhv64MoodVector;
+    joshua_npc_mood(n, &mood);
+    put_f64(bhv64_mood_vector_get(&mood, e));
+    over();
+    return 1;
+}
+
+# What NPCs feel. Returns 1 when the call was for it.
+fn feelings(): i64 {
+    var n: *JoshuaNpc = joshua_npc_of(0);
+    if (asked("feelings.grow") == 1) {
+        # Who is in sight, and which emotion grows by so much then: a friend, a rival or a stranger.
+        n = play(word[1], double(2), 0.0, 0.0, 0.0);
+        joins("B", 1.0, 0.0, 0.0);
+        var t = Ok;
+        var v = 0;
+        var e = BHV_EMOTION_INTEREST;
+        if (word[0] == 5) {
+            e = BHV_EMOTION_JOY;
+            t, v = joshua_npc_record_interaction(n, "B", 0.5, 0.0, 0);
+        } elif (word[0] != 2) {
+            e = BHV_EMOTION_AROUSAL;
+            if (word[0] < 0) { e = BHV_EMOTION_TRUST; }
+            t, v = joshua_npc_record_interaction(n, "B", -0.5, 0.0, 0);
+        }
+        t, v = joshua_simulation_tick_npcs(game, npcs, 0);
+        return put_felt(n, e);
+    }
+    if (asked("feelings.threat") == 1) {
+        n = play(word[5], double(6), double(0), double(1), double(2));
+        n.config.perception_radius = double(3);
+        for (var k = 7; k < args; k += 3) {
+            stands("C", JOSHUA_ENTITY_PROJECTILE, double(k), double(k + 1), double(k + 2));
+        }
+        var e = BHV_EMOTION_AROUSAL;
+        if (word[4] == -40) { e = BHV_EMOTION_TRUST; }
+        if (word[4] == -30) { e = BHV_EMOTION_DOMINANCE; }
+        if (word[4] == 20) { e = BHV_EMOTION_FRUSTRATION; }
+        var t, v = joshua_simulation_tick_npcs(game, npcs, 0);
+        return put_felt(n, e);
+    }
+    if (asked("feelings.fade") == 1) {
+        n = play(word[4], double(5), 0.0, 0.0, 0.0);
+        var t, state = joshua_npc_emotional_state(n, 0);
+        var f: JoshuaFade;
+        memset(&f, 0, sizeof(JoshuaFade));
+        var e = args % BHV_EMOTION_COUNT;
+        bhv64_mood_vector_set(_joshua_state_mood(state), e, double(0));
+        bhv64_mood_vector_set(_joshua_state_baseline(state), e, double(1));
+        var v = 0;
+        t, v = joshua_npc_set_decay_half_life(n, double(2), 0);
+        if (_joshua_fade_until(&f, state, 0, word[4], double(5)) == 0) { return 0; }
+        if (_joshua_fade_until(&f, state, word[3], word[4], double(5)) == 0) { return 0; }
+        put_f64(bhv64_mood_vector_get(_joshua_fade_at(&f), e));
+        over();
+        return 1;
+    }
+    if (asked("feelings.caught") == 1) {
+        n = play(word[1], double(2), 0.0, 0.0, 0.0);
+        var e = args / 2 % BHV_EMOTION_COUNT;
+        bhv64_mood_vector_set(mood_of(n), e, double(0));
+        for (var k = 3; k < args; k += 2) {
+            var b: u8[8];
+            var wide = fmt_int_buf(k, &b);
+            var who: Str = Str { &b, wide };
+            bhv64_mood_vector_set(mood_of(joins(&who, 1.0, 0.0, 0.0)), e, double(k));
+            var t, v = joshua_npc_record_interaction(n, &who, 0.0, 0.0, 0);
+            var r: *Bhv64Relationship = joshua_npc_relationship_to(n, &who);
+            r.affinity = double(k + 1);
+        }
+        var t, v = joshua_simulation_apply_mood_contagion(game, npcs, 0);
+        return put_felt(n, e);
+    }
+    return 0;
+}
+
+# Answers a call, if joshua has the function. Returns 1 then.
+fn known(): i64 {
+    return foundation() == 1 || reach() == 1 || time() == 1 || walk() == 1 || tenths() == 1 || grid() == 1
+    || feelings() == 1;
+}
+
+# A decimal such as -0.4 in hundredths.
+fn hundredths_of(p, e): i64 {
+    var v = 0;
+    var behind = -1;                                       # how many digits behind the point there were
+    for (var q = p; q < e; q += 1) {
+        var c = load8(q);
+        if (c == 46) { behind = 0; }
+        if (c < 48 || c > 57) { continue; }
+        v = 10 * v + c - 48;
+        if (behind >= 0) { behind = behind + 1; }
+    }
+    if (behind < 0) { behind = 0; }
+    while (behind < 2) {
+        v = 10 * v;
+        behind = behind + 1;
+    }
+    if (load8(p) == 45) { v = 0 - v; }
+    return v;
+}
+
+# Reads one argument, the bytes from p to before e.
 fn read(p, e): i64 {
     var v = 0;
+    if (load8(p) == 115) {
+        v = hundredths_of(p + 2, e);
+        p = e;
+    }
     for (var q = p + 2; q < e; q += 1) {
         var c = load8(q);
         v = (v << 4) + c - 48 - 39 * (c > 57);

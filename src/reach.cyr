@@ -15,6 +15,49 @@ fn _joshua_judge_there(): i64 {
     return _joshua_judge != 0;
 }
 
+# Asks it, and it is there. 1 when the nearest f64 is in `out`. `zero` says that a difference may be 0 without abaco
+# being able to prove it, and is 0 then.
+#must_use
+fn _joshua_judge_ask(question, zero, out: *f64): i64 {
+    out[0] = Evaluator_eval_exact(_joshua_judge, question);
+    var bad = eval_err(_joshua_judge);
+    if (zero == 1 && bad == ABACO_ERR_UNDECIDED) {
+        out[0] = 0.0;
+        return 1;
+    }
+    return bad == ABACO_ERR_NONE;
+}
+
+# Puts the answer to a question into the two numbers at `out`: the nearest f64, and what is missing to it. `t` is the
+# text of the question, to which it adds.
+#must_use
+fn _joshua_judge_two(question, t: *JoshuaText, out): i64 {
+    if (_joshua_judge_ask(question, 1, out) == 0) { return 0; }
+    store64(out + 8, 0);
+    if (f64_is_finite(load64(out)) == 0) { return 1; }     # beyond the largest f64
+    Evaluator_set_variable(_joshua_judge, "h", load64(out));
+    _joshua_text_cstr(t, "-h");
+    return _joshua_judge_ask(question, 1, out + 8);
+}
+
+# Tells it of two places: (a, b, c) and (x, y, z).
+fn _joshua_judge_places(p: *HVec3d, q: *HVec3d): i64 {
+    Evaluator_set_variable(_joshua_judge, "a", p.x);
+    Evaluator_set_variable(_joshua_judge, "b", p.y);
+    Evaluator_set_variable(_joshua_judge, "c", p.z);
+    Evaluator_set_variable(_joshua_judge, "x", q.x);
+    Evaluator_set_variable(_joshua_judge, "y", q.y);
+    return Evaluator_set_variable(_joshua_judge, "z", q.z);
+}
+
+# Adds a setting to a question, as the decimal that it is.
+fn _joshua_judge_setting(t: *JoshuaText, x: f64): i64 {
+    var digits: u8[32];
+    _joshua_text_cstr(t, "(");
+    _joshua_text_bytes(t, &digits, fmt_float_serde_buf(x, &digits));
+    return _joshua_text_cstr(t, ")");
+}
+
 # A radius, ready for many questions: whoever's square distance, as f64s work it out, is below `inside` is within it,
 # and above `outside` is not. Between the two it takes a closer look.
 struct JoshuaReach { radius: f64; square: f64; inside: f64; outside: f64; }
@@ -126,22 +169,16 @@ fn _joshua_over(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
 #must_use
 fn _joshua_within_exactly(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
     if (_joshua_judge_there() == 0) { return -1; }
-    Evaluator_set_variable(_joshua_judge, "x", p.x);
-    Evaluator_set_variable(_joshua_judge, "y", p.y);
-    Evaluator_set_variable(_joshua_judge, "z", p.z);
-    Evaluator_set_variable(_joshua_judge, "a", q.x);
-    Evaluator_set_variable(_joshua_judge, "b", q.y);
-    Evaluator_set_variable(_joshua_judge, "c", q.z);
-    var digits: u8[32];
+    _joshua_judge_places(p, q);
     var b: u8[96];
     var t: JoshuaText;
+    var yes: f64[1];
     _joshua_text_begin(&t, &b, 96);
-    _joshua_text_cstr(&t, "(x-a)^2+(y-b)^2+(z-c)^2<=(");
-    _joshua_text_bytes(&t, &digits, fmt_float_serde_buf(radius, &digits));
-    _joshua_text_cstr(&t, ")^2");
-    var yes: f64 = Evaluator_eval_exact(_joshua_judge, &b);
-    if (eval_err(_joshua_judge) != ABACO_ERR_NONE) { return -1; }
-    return yes == 1.0;
+    _joshua_text_cstr(&t, "(x-a)^2+(y-b)^2+(z-c)^2<=");
+    _joshua_judge_setting(&t, radius);
+    _joshua_text_cstr(&t, "^2");
+    if (_joshua_judge_ask(&b, 0, &yes) == 0) { return -1; }
+    return yes[0] == 1.0;
 }
 
 # The smallest f64 above a finite x, which is not below 0.

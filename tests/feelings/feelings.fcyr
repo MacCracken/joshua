@@ -1,0 +1,170 @@
+# feelings.fcyr — NPCs who feel, in games by chance, each played twice: once as it is, and once with their list turned
+# around and one of them saved and loaded after each tick. Nobody may notice: what each one feels, remembers and thinks
+# of the others is the same to the last bit. Saved NPCs with a few bytes changed are loaded, which either works or is an
+# error.
+
+const GAMES = 60;
+const TICKS = 30;
+const MOST = 7;
+
+var r = 0;
+var al = 0;                                                # for texts
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# A number from -1 to 1, now and then a short one.
+fn part(): f64 {
+    if (below(3) == 0) { return f64_from(below(21) - 10) / 10.0; }
+    return joshua_rng_f64(r) * 2.0 - 1.0;
+}
+
+# One of a few names, so that some have the same.
+fn name(): Str { return str_new("ABCDE" + below(5), 1); }
+
+# An NPC as JSON.
+fn text_of(n: *JoshuaNpc): Str {
+    var t, v = joshua_npc_to_json(n, al, 0);
+    if (t == Err) { return str_from("no text"); }
+    return v;
+}
+
+# An NPC of a text, or 0.
+fn loaded(text: Str): *JoshuaNpc {
+    var t, v = joshua_npc_from_json(text, 0);
+    if (t == Err) { return joshua_npc_of(0); }
+    return joshua_npc_of(v);
+}
+
+# A text that is nearly right is refused, or taken and saved as the same again.
+fn nearly(text: Str): i64 {
+    var n = str_len(text);
+    var p = alloc_via(al, n);                              # in a block of its own, so that a byte too far is seen
+    memcpy(p, str_data(text), n);
+    for (var i = 1 + below(2); i > 0; i = i - 1) { store8(p + below(n), below(256)); }
+    var a: *JoshuaNpc = loaded(str_new_a(al, p, n));
+    if (a == 0) { return 1; }
+    var once: Str = text_of(a);
+    joshua_npc_free(a);
+    a = loaded(once);
+    if (a == 0) { return 0; }
+    var right = str_eq(text_of(a), once);
+    joshua_npc_free(a);
+    return right;
+}
+
+# Something happens to an NPC. `k` and `x` say what, and to both copies of it the same.
+fn happens(n: *JoshuaNpc, k, who: Str, x: f64, y: f64, tick) {
+    var t = 0;
+    var v = 0;
+    var trigger: Bhv64MoodTrigger;
+    var held: i64[1];
+    held[0] = k % 6;
+    match k % 9 {
+        0 => {
+            bhv64_trigger_praised(&trigger);
+            t, v = joshua_npc_apply_mood_trigger(n, &trigger, tick, 0);
+            bhv64_mood_trigger_drop(&trigger);
+        }
+        1 => { t, v = joshua_npc_record_interaction(n, who, x, y, 0); }
+        2 => { t, v = joshua_npc_set_decay_half_life(n, x * x + 0.01, 0); }
+        3 => { bhv64_emotional_state_add_active_cause(state(n), "c", 1, &held, 1); }
+        4 => { bhv64_emotional_state_resolve_cause(state(n), "c", 1); }
+        5 => { bhv64_mood_vector_set(_joshua_state_baseline(state(n)), k % 6, y); }
+        6 => { n.config.perception_radius = 20.0 * x * x; }
+        _ => { t, v = joshua_npc_stimulate(n, k % 6, x, tick, 0); }
+    }
+    return 0;
+}
+
+# Somebody or something at a place on a grid of halves, so that many are exactly at the edge of what somebody sees.
+fn comes(kind): i64 {
+    var who: *JoshuaEntity = put(name(), kind, 0.0);
+    hvec3d_set(joshua_entity_position(who), f64_from(below(40)) / 2.0, 0.0, f64_from(below(8)) / 2.0);
+    return joshua_entity_id(who);
+}
+
+# Ends a game for the one or the other list.
+fn leave(list): i64 {
+    for (var i = 0; i < vec_len(list); i += 1) { joshua_npc_free(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+
+# One game. Returns whether nobody has noticed.
+fn game(): i64 {
+    begin(1 + below(200));
+    var here = npcs;
+    var there = vec_with_capacity_a(fl_allocator(), MOST);
+    var many = 2 + below(MOST - 1);
+    for (var i = 0; i < many; i += 1) {
+        var e: *JoshuaEntity = joshua_world_get(joshua_simulation_world(sim), comes(JOSHUA_ENTITY_NPC));
+        vec_push_a(fl_allocator(), here, mind(e.name, joshua_entity_id(e)));
+        joshua_npc_of(vec_get(here, i)).config.memory_capacity = 20;
+        for (var j = below(5); j > 0; j = j - 1) { happens(vec_get(here, i), 1, name(), part(), part(), 0); }
+    }
+    var t, other = joshua_simulation_copy(sim, err);
+    must(t, other);
+    reset_via(al);
+    for (var i = many - 1; i >= 0; i = i - 1) { vec_push_a(fl_allocator(), there, loaded(text_of(vec_get(here, i)))); }
+    var first = sim;
+    var right = 1;
+    for (var k = 0; k < TICKS && right == 1; k += 1) {
+        reset_via(al);
+        var what = below(1000);
+        var who = below(many);
+        var whom: Str = name();
+        var x: f64 = part();
+        var y: f64 = part();
+        var flies = below(4) == 0;
+        for (var both = 0; both < 2; both += 1) {
+            sim = first;
+            npcs = here;
+            if (both == 1) {
+                sim = other;
+                npcs = there;
+                who = many - 1 - who;
+            }
+            if (flies == 1) { put("arrow", JOSHUA_ENTITY_PROJECTILE, 10.0 * y); }
+            happens(joshua_npc_of(vec_get(npcs, who)), what, whom, x, y, joshua_simulation_tick_count(sim));
+            run(1);
+            spread();
+        }
+        who = below(many);
+        var text: Str = text_of(vec_get(there, many - 1 - who));
+        right = str_eq(text, text_of(vec_get(here, who)));
+        joshua_npc_free(vec_get(there, many - 1 - who));
+        vec_set(there, many - 1 - who, loaded(text));
+        if (k % 8 == 0) { right = right && nearly(text) == 1; }
+    }
+    for (var i = 0; i < many; i += 1) {
+        right = right && str_eq(text_of(vec_get(here, i)), text_of(vec_get(there, many - 1 - i))) == 1;
+    }
+    leave(here);
+    leave(there);
+    joshua_simulation_free(first);
+    joshua_simulation_free(other);
+    return right;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    r = alloc(sizeof(JoshuaRng));
+    al = arena_allocator_growable(65536);
+    joshua_rng_init(r, 1983, 8);
+    var t, v = joshua_feelings_start(err);
+    must(t, v);
+    var live = fl_live_count();
+    var right = 0;
+    for (var i = 0; i < GAMES; i += 1) { right = right + game(); }
+    assert_eq(right, GAMES, "the order of the list, saving and loading change nothing");
+    assert_eq(fl_live_count(), live, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

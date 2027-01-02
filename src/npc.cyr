@@ -97,7 +97,8 @@ const _JOSHUA_PATIENCE = 60;
 # `decision` is what was decided for the next tick, or 0. `blocked` is 1 when there was no way to `unreachable`, which
 # was tried at the age of `tried_at`. `on_the_way` counts the ticks in which a script has waited for the NPC to arrive.
 # `in_sight` has the IDs of whoever it saw last. `last_action` is what it did last, or 0, and `again` whether it did the
-# same before. `ticks_alive` is its age. `tick_secs` is the length of a tick in seconds, for feelings.
+# same before. `ticks_alive` is its age. `tick_secs` is the length of a tick in seconds, a setting; it counts for an NPC
+# that is ticked alone, and in a simulation that one's ticks do (C37). `feelings` belongs to joshua-feelings.
 # rust src/npc.rs: Npc, Npc::with_tick_secs
 struct JoshuaNpc {
     config: *JoshuaNpcConfig;
@@ -115,7 +116,34 @@ struct JoshuaNpc {
     again;
     ticks_alive;
     tick_secs: f64;
+    feelings;
 }
+
+# What the bundle joshua-feelings does for an NPC, as addresses of functions. They are 0 without it, and then nobody
+# feels anything:
+#
+#     feel(n, look: *JoshuaNpcLook, err): Result   lets an NPC feel a tick, before it remembers anything of it. `Ok`
+#                                                  with a vec of what it remembers of that, or 0, and room for two more
+#     free(feelings)                               gives them back
+#     save(d: *JoshuaJson, v, n): i64              puts them into bayan's value of an NPC, and returns that, or 0
+#     load(d: *JoshuaJson, v, n): Result           reads them from there
+var _joshua_npc_feel = 0;
+var _joshua_npc_feelings_free = 0;
+var _joshua_npc_feelings_save = 0;
+var _joshua_npc_feelings_load = 0;
+
+# Registers them, all together.
+fn _joshua_npc_feelings_by(feel, free, save, load): i64 {
+    _joshua_npc_feel = feel;
+    _joshua_npc_feelings_free = free;
+    _joshua_npc_feelings_save = save;
+    _joshua_npc_feelings_load = load;
+    return 0;
+}
+
+# A tick as feelings need it: whom the NPC sees and from where, and how long the tick is. That is `scale` / `rate`
+# seconds, and the scale is a setting; with a rate of 0 it is the scale alone, for an NPC outside of a simulation.
+struct JoshuaNpcLook { tick; rate; scale: f64; seen; place: *HVec3d; }
 
 # What an address of an NPC is, for whoever got it from a Result or a list.
 #must_use
@@ -158,6 +186,7 @@ fn joshua_npc_free(n: *JoshuaNpc): i64 {
     joshua_npc_action_free(n.last_action);
     _joshua_walk_drop(_joshua_npc_walk_of(n));
     if (n.in_sight != 0) { vec_free_a(fl_allocator(), n.in_sight); }
+    if (n.feelings != 0) { fncall1(_joshua_npc_feelings_free, n.feelings); }
     return free_via(fl_allocator(), n);
 }
 
@@ -327,6 +356,15 @@ fn _joshua_npc_sees_others(n: *JoshuaNpc, seen): i64 {
     return 0;
 }
 
+# Whether an NPC has seen somebody in the tick before.
+#must_use
+fn _joshua_npc_saw_before(n: *JoshuaNpc, id: *JoshuaEntityId): i64 {
+    for (var i = 0; i < vec_len(n.in_sight); i += 2) {
+        if (vec_get(n.in_sight, i) == id.high && vec_get(n.in_sight, i + 1) == id.low) { return 1; }
+    }
+    return 0;
+}
+
 # The IDs of those in sight, in a list as `in_sight` is. 0 without memory.
 #must_use
 fn _joshua_npc_ids_of(seen): i64 {
@@ -438,9 +476,18 @@ fn _joshua_npc_select(n: *JoshuaNpc, out: *JoshuaNpcAction): i64 {
 #
 # It remembers only what is new: whoever it sees when they are others than in the tick before, and what it does when
 # that is something else. Otherwise its memory would reach back for a second or two.
+#
+# With joshua-feelings it feels what it sees. A tick is `tick_secs` long then; when that is no number above 0, no time
+# passes for its feelings.
 # rust src/npc.rs: Npc::tick
 #must_use
 fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Result {
+    return _joshua_npc_tick_of(n, w, tick, 0, n.tick_secs, err);
+}
+
+# The same for a tick that is as long as JoshuaNpcLook says.
+#must_use
+fn _joshua_npc_tick_of(n: *JoshuaNpc, w: *JoshuaWorld, tick, rate, scale: f64, err: *JoshuaError): Result {
     var seen = _joshua_npc_look(n, w, err)?;
     var place: *HVec3d = joshua_entity_position(joshua_world_get(w, joshua_npc_entity_id(n)));
     var chosen: JoshuaNpcAction;
@@ -450,6 +497,7 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
     var saw = 0;
     var did = 0;
     var action = 0;
+    var felt = 0;
     var t = Ok;
     var v = 0;
     if (_joshua_npc_sees_others(n, seen) == 1) {
@@ -458,7 +506,6 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
         if (t == Ok) { saw = v; }
         if (ids == 0) { t, v = _joshua_npc_no_memory(err); }
     }
-    vec_free_a(fl_allocator(), seen);
     var again = n.last_action != 0 && joshua_npc_action_same(n.last_action, &chosen) == 1;
     if (t == Ok && again == 0) {
         t, v = joshua_memory_entry_acted(tick, &chosen, err);
@@ -469,6 +516,12 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
         }
     }
     if (t == Ok && _joshua_npc_memory_room(n.memory, 2) == 0) { t, v = _joshua_npc_no_memory(err); }
+    if (t == Ok && _joshua_npc_feel != 0) {                # the last one that can fail, for feelings change in it
+        var look = JoshuaNpcLook { tick, rate, scale, seen, place };
+        t, v = fncall3(_joshua_npc_feel, n, &look, err);
+        if (t == Ok) { felt = v; }
+    }
+    vec_free_a(fl_allocator(), seen);
     if (t == Err) {
         if (ids != 0) { vec_free_a(fl_allocator(), ids); }
         joshua_memory_entry_free(saw);
@@ -480,6 +533,10 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
         _joshua_npc_memory_add(n.memory, saw);
         vec_free_a(fl_allocator(), n.in_sight);
         n.in_sight = ids;
+    }
+    if (felt != 0) {
+        for (var i = 0; i < vec_len(felt); i += 1) { _joshua_npc_memory_add(n.memory, vec_get(felt, i)); }
+        vec_free_a(fl_allocator(), felt);
     }
     if (did != 0) {
         _joshua_npc_memory_add(n.memory, did);
@@ -703,6 +760,7 @@ fn joshua_simulation_tick_npcs_on(s: *JoshuaSimulation, npcs, find, ctx, err: *J
     if (actors == 0) { return _joshua_npc_no_memory(err); }
     var tick = joshua_simulation_tick_count(s) + 1;
     var w: *JoshuaWorld = joshua_simulation_world(s);
+    var c: *JoshuaSimulationConfig = joshua_simulation_config(s);
     var t = Ok;
     var v = 0;
     for (var i = 0; i < count && t == Ok; i += 1) {
@@ -712,7 +770,7 @@ fn joshua_simulation_tick_npcs_on(s: *JoshuaSimulation, npcs, find, ctx, err: *J
         a.there = e != 0 && e.active != 0;
         if (a.there == 0) { continue; }
         a.place = e.position;
-        t, v = joshua_npc_tick(a.npc, w, tick, err);
+        t, v = _joshua_npc_tick_of(a.npc, w, tick, c.tick_rate_hz, c.time_scale, err);
         a.action = v;
     }
     for (var i = 0; i < count && t == Ok; i += 1) {
@@ -1026,7 +1084,9 @@ fn _joshua_npc_value(d: *JoshuaJson, n: *JoshuaNpc): i64 {
     v = _joshua_json_put(d, v, "in_sight", seen);
     v = _joshua_json_put(d, v, "last_action", _joshua_npc_maybe_action_value(d, n.last_action));
     v = _joshua_json_put(d, v, "ticks_alive", bayan_json_v_uint_new_a(d.tree, n.ticks_alive));
-    return _joshua_json_put(d, v, "tick_secs", _joshua_json_f64(d, "tick_secs", n.tick_secs));
+    v = _joshua_json_put(d, v, "tick_secs", _joshua_json_f64(d, "tick_secs", n.tick_secs));
+    if (_joshua_npc_feelings_save == 0 || v == 0) { return v; }
+    return fncall3(_joshua_npc_feelings_save, d, v, n);
 }
 
 # How far somebody has walked as bayan's value, or null for who stands or hasn't set off yet.
@@ -1064,6 +1124,7 @@ fn _joshua_npc_read(d: *JoshuaJson, v): Result {
     }
     var n: *JoshuaNpc = joshua_npc_of(x);
     t, x = _joshua_npc_fill(d, v, n);
+    if (t == Ok && _joshua_npc_feelings_load != 0) { t, x = fncall3(_joshua_npc_feelings_load, d, v, n); }
     if (t == Ok) { return Ok(n); }
     joshua_npc_free(n);
     return Err(x);

@@ -1,0 +1,316 @@
+# contagion.cyr — moods that spread: whoever knows somebody in sight feels a part of what they feel.
+#
+# A friend's joy is caught as joy, and a rival's as its opposite, in the share that bhava works out of the affinity: of
+# a full joy an eighth with an affinity of 0.5. All shares are added up exactly before anything is rounded, so the order
+# of the NPCs doesn't matter, to the last bit (C38). They are those of a tick at 60 Hz, and count by time (C36).
+
+# An NPC that takes part. Those without a mood have none to give. `key` is the stdlib's hash of the name, by which it is
+# found; what comes of it doesn't depend on that. `mood` is what it will feel, if `changed` is 1.
+struct JoshuaMooded { npc: *JoshuaNpc; key; place: HVec3d; mood: Bhv64MoodVector; changed; }
+
+# What an address of one is.
+#must_use
+#inline
+fn _joshua_mooded_of(p): *JoshuaMooded { return p; }
+
+# The i-th one.
+#must_use
+fn _joshua_mooded_at(all, i): *JoshuaMooded { return _joshua_mooded_of(all + i * sizeof(JoshuaMooded)); }
+
+# Where it is.
+#must_use
+fn _joshua_mooded_place(a: *JoshuaMooded): *HVec3d {
+    var p = a;
+    return p + offsetof(JoshuaMooded, place);
+}
+
+# What it will feel.
+#must_use
+fn _joshua_mooded_mood(a: *JoshuaMooded): *Bhv64MoodVector {
+    var p = a;
+    return p + offsetof(JoshuaMooded, mood);
+}
+
+# Less than that, and nobody catches it: bhava's intensity of all shares together, at 60 Hz.
+const _JOSHUA_MOOD_FELT = 0.01;
+
+# Lets moods spread for one tick among NPCs who see each other: each feels a share of what everybody feels whom it has a
+# relationship to, by the name, and who is within its radius of perception. All of them give what they felt before. It
+# belongs behind joshua_simulation_tick_npcs, whose ticks it counts in. `npcs` is a vec of them; those whose entity is
+# inactive or gone take no part. `Err`, and nothing has changed, when the simulation isn't running, and without memory.
+# rust src/npc.rs: apply_mood_contagion
+#must_use
+fn joshua_simulation_apply_mood_contagion(s: *JoshuaSimulation, npcs, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING) {
+        return _joshua_simulation_cannot(s, "moods cannot spread in state ", err);
+    }
+    var most = vec_len(npcs);
+    if (most == 0) { return Ok(0); }
+    # Those who take part, and behind them their places in the order of their keys, with room to sort these.
+    var all = alloc_via(fl_allocator(), most * (sizeof(JoshuaMooded) + 16));
+    var shares = vec_with_capacity_a(fl_allocator(), 0);
+    var fine = all != 0 && shares != 0;
+    if (fine == 1) { fine = _joshua_moods_spread(s, npcs, all, shares); }
+    if (shares != 0) { vec_free_a(fl_allocator(), shares); }
+    if (all != 0) { free_via(fl_allocator(), all); }
+    if (fine == 0) { return _joshua_feelings_no_memory(err); }
+    return Ok(0);
+}
+
+# The same with memory to work in. 0 when that isn't enough.
+#must_use
+fn _joshua_moods_spread(s: *JoshuaSimulation, npcs, all, shares): i64 {
+    var w: *JoshuaWorld = joshua_simulation_world(s);
+    var c: *JoshuaSimulationConfig = joshua_simulation_config(s);
+    var count = 0;
+    for (var i = 0; i < vec_len(npcs); i += 1) {
+        var a: *JoshuaMooded = _joshua_mooded_at(all, count);
+        a.npc = joshua_npc_of(vec_get(npcs, i));
+        if (a.npc.feelings == 0) { continue; }
+        var e: *JoshuaEntity = joshua_world_get(w, joshua_npc_entity_id(a.npc));
+        if (e == 0 || e.active == 0) { continue; }
+        a.key = hash_str_v(a.npc.config.name);
+        a.place = e.position;
+        a.changed = 0;
+        count = count + 1;
+    }
+    var order = all + vec_len(npcs) * sizeof(JoshuaMooded);
+    for (var i = 0; i < count; i += 1) { store64(order + 8 * i, i); }
+    sort_stable_words(order, count, order + 8 * count, &_joshua_mooded_order, all);
+    var pace: JoshuaPace;
+    memset(&pace, 0, sizeof(JoshuaPace));
+    if (_joshua_pace_know(&pace, c.tick_rate_hz, c.time_scale, 0.0) == 0) { return 0; }
+    for (var i = 0; i < count; i += 1) {
+        if (_joshua_mood_shares(all, order, count, i, shares) == 0) { return 0; }
+        if (vec_len(shares) > 0 && _joshua_mood_catch(all, i, shares, &pace) == 0) { return 0; }
+    }
+    for (var i = 0; i < count; i += 1) {
+        var a: *JoshuaMooded = _joshua_mooded_at(all, i);
+        if (a.changed == 1) { _joshua_feelings_state(a.npc.feelings).mood = a.mood; }
+    }
+    return 1;
+}
+
+# Which of two of them comes first by the key.
+fn _joshua_mooded_order(all, a, b): i64 {
+    var x = _joshua_mooded_at(all, a).key;
+    var y = _joshua_mooded_at(all, b).key;
+    return (x > y) - (x < y);
+}
+
+# The place in the order of the first one whose key isn't before this one.
+#must_use
+fn _joshua_mooded_find(all, order, count, key): i64 {
+    var low = 0;
+    var high = count;
+    while (low < high) {
+        var middle = (low + high) / 2;
+        if (_joshua_mooded_at(all, load64(order + 8 * middle)).key < key) { low = middle + 1; } else { high = middle; }
+    }
+    return low;
+}
+
+# Finds whose moods the i-th one catches: puts for each of them its place, and the share of a full feeling that bhava
+# gives for the affinity, into `shares`. 0 without memory.
+#must_use
+fn _joshua_mood_shares(all, order, count, i, shares): i64 {
+    var a: *JoshuaMooded = _joshua_mooded_at(all, i);
+    var graph: *Bhv64RelationshipGraph = _joshua_feelings_relationships(a.npc.feelings);
+    var own: Str = a.npc.config.name;
+    var params: Bhv64ContagionParams;
+    var full: Bhv64MoodVector;
+    bhv64_contagion_params_default(&params);
+    for (var e = 0; e < BHV_EMOTION_COUNT; e += 1) { bhv64_mood_vector_set(&full, e, 1.0); }
+    vec_truncate(shares, 0);
+    for (var k = 0; k < bhv64_relationship_graph_len(graph); k += 1) {
+        var r: *Bhv64Relationship = bhv64_relationship_graph_relationship(graph, k);
+        var source: Str = Str { r.source, r.source_len };
+        var target: Str = Str { r.target, r.target_len };
+        if (str_eq(&source, own) == 0) { continue; }
+        var key = hash_str_v(&target);
+        for (var at = _joshua_mooded_find(all, order, count, key); at < count; at += 1) {
+            var j = load64(order + 8 * at);
+            var b: *JoshuaMooded = _joshua_mooded_at(all, j);
+            if (b.key != key) { break; }
+            if (j == i || str_eq(b.npc.config.name, &target) == 0) { continue; }
+            var seen = _joshua_within(_joshua_mooded_place(a), _joshua_mooded_place(b),
+              a.npc.config.perception_radius);
+            if (seen < 0) { return 0; }
+            if (seen == 0) { continue; }
+            var part: Bhv64MoodVector;
+            bhv64_compute_contagion(&part, &full, &params, &params, r.affinity);
+            if (part.joy == 0.0) { continue; }
+            if (_joshua_room(shares, 2) != 0) { return 0; }
+            vec_push_a(fl_allocator(), shares, j);
+            vec_push_a(fl_allocator(), shares, load64(&part));
+        }
+    }
+    return 1;
+}
+
+# Works out what the i-th one feels with these shares. 0 without memory.
+#must_use
+fn _joshua_mood_catch(all, i, shares, pace: *JoshuaPace): i64 {
+    var a: *JoshuaMooded = _joshua_mooded_at(all, i);
+    var before: *Bhv64MoodVector = _joshua_state_mood(_joshua_feelings_state(a.npc.feelings));
+    var mood: *Bhv64MoodVector = _joshua_mooded_mood(a);
+    var spread: Bhv64MoodVector;
+    var parts = alloc_via(fl_allocator(), 8 * vec_len(shares));
+    if (parts == 0) { return 0; }
+    var sums: f64[18];                                     # for each emotion the two numbers of a sum, and how far off
+    for (var e = 0; e < BHV_EMOTION_COUNT; e += 1) {
+        sums[3 * e + 2] = _joshua_add_up(parts, _joshua_mood_parts(all, shares, e, parts), &sums + 24 * e);
+        bhv64_mood_vector_set(&spread, e, sums[3 * e]);
+    }
+    var much: f64 = bhv64_mood_vector_intensity(&spread);
+    var fine = 1;
+    var felt: f64 = _JOSHUA_MOOD_FELT;
+    if (much > felt) {
+        for (var e = 0; e < BHV_EMOTION_COUNT && fine == 1; e += 1) {
+            var x: f64[1];
+            x[0] = bhv64_mood_vector_get(before, e);
+            if (_joshua_caught(x[0], &sums + 24 * e, sums[3 * e + 2], pace, &x) == 0) {
+                fine = _joshua_caught_exactly(bhv64_mood_vector_get(before, e), parts,
+                  _joshua_mood_parts(all, shares, e, parts), pace, &x);
+            }
+            bhv64_mood_vector_set(mood, e, x[0]);
+        }
+        a.changed = 1;
+        #ifdef JOSHUA_LOGGING
+        var event: JoshuaEvent;
+        _joshua_event(&event, SK_TRACE, "joshua::npc", "mood contagion applied");
+        _joshua_event_str(&event, "npc", a.npc.config.name);
+        _joshua_event_f64(&event, "intensity", much);
+        _joshua_event_end(&event);
+        #endif
+    }
+    free_via(fl_allocator(), parts);
+    return fine;
+}
+
+# What each of them gives of one emotion, as the two numbers that their product is exactly: into `parts`, which has room
+# for them. Returns how many they are, without those that are 0.
+fn _joshua_mood_parts(all, shares, e, parts: *f64): i64 {
+    var n = 0;
+    for (var k = 0; k < vec_len(shares); k += 2) {
+        var b: *JoshuaMooded = _joshua_mooded_at(all, vec_get(shares, k));
+        var x: f64 = bhv64_mood_vector_get(_joshua_state_mood(_joshua_feelings_state(b.npc.feelings)), e);
+        if (x == 0.0) { continue; }
+        var share: f64 = vec_get(shares, k + 1);
+        var part: f64 = x * share;
+        var rest: f64 = f64_fma(x, share, -part);
+        parts[n] = part;
+        n = n + 1;
+        if (rest == 0.0) { continue; }
+        parts[n] = rest;
+        n = n + 1;
+    }
+    return n;
+}
+
+# The sum of `n` f64s, as two numbers. Returns how far off that is at the most, which is 0 when it is exact.
+fn _joshua_add_up(list: *f64, n, out: *JoshuaPair): f64 {
+    var sum: f64 = 0.0;
+    var rest: f64 = 0.0;
+    var more: f64 = 0.0;
+    var size: f64 = 0.0;
+    var exact = 1;
+    for (var i = 0; i < n; i += 1) {
+        var x: f64 = list[i];
+        var next: f64 = sum + x;
+        var c: f64 = next - sum;
+        var off: f64 = (sum - (next - c)) + (x - c);       # what is missing to sum + x
+        var low: f64 = rest + off;
+        c = low - rest;
+        var lost: f64 = (rest - (low - c)) + (off - c);
+        if (lost != 0.0) { exact = 0; }
+        more = more + lost;
+        size = size + f64_abs(x);
+        sum = next;
+        rest = low;
+    }
+    out.a = sum + rest;
+    out.b = _joshua_difference_off(sum, -rest, out.a) + more;
+    if (exact == 1) { return 0.0; }
+    var part: f64 = 0x39B0000000000000;                    # 2^-100
+    return size * part;
+}
+
+# The mood `m` after it has caught `sum`, which is off by `off` at the most, for a tick, to the nearest f64: 1 when it
+# is in `out`, and 0 when these numbers don't tell. The sum is cut at -1 and 1 first, as in a tick at 60 Hz.
+#must_use
+fn _joshua_caught(m: f64, sum: *JoshuaPair, off: f64, pace: *JoshuaPace, out: *f64): i64 {
+    var p: *JoshuaPair = _joshua_pace_pace(pace);
+    var a: f64 = sum.a;
+    var b: f64 = sum.b;
+    if (a > 1.0 || (a == 1.0 && b > 0.0)) {
+        a = 1.0;
+        b = 0.0;
+    }
+    if (a < -1.0 || (a == -1.0 && b < 0.0)) {
+        a = -1.0;
+        b = 0.0;
+    }
+    var q: f64 = a * p.a;
+    var low: f64 = b * p.a;
+    var rest: f64 = f64_fma(a, p.a, -q);
+    var both: f64 = rest + low;
+    var more: f64 = both + a * p.b;
+    var next: f64 = m + q;
+    var lost: f64 = _joshua_difference_off(m, -q, next);
+    var tail: f64 = lost + more;
+    var open: f64 = 0.0;
+    if (off != 0.0 || p.b != 0.0 || f64_fma(b, p.a, -low) != 0.0 || _joshua_difference_off(rest, -low, both) != 0.0
+      || _joshua_difference_off(lost, -more, tail) != 0.0) {
+        var part: f64 = 0x39B0000000000000;                # 2^-100
+        open = off * p.a + (f64_abs(m) + f64_abs(q)) * part;
+    }
+    var least: f64 = next + (tail - open);
+    var most: f64 = next + (tail + open);
+    out[0] = least;
+    return least == most;
+}
+
+# How many numbers abaco adds in one question.
+const _JOSHUA_ADDENDS = 400;
+
+# The same by abaco, which takes the `n` numbers of the list as they are. Long lists change on the way. 0 without
+# memory.
+#must_use
+fn _joshua_caught_exactly(m: f64, list: *f64, n, pace: *JoshuaPace, out: *f64): i64 {
+    if (_joshua_judge_there() == 0) { return 0; }
+    # Each round leaves the same sum in fewer numbers: two of them become the nearest f64 of theirs and what is missing.
+    while (n > _JOSHUA_ADDENDS) {
+        var left = 0;
+        var x: f64 = list[0];
+        for (var i = 1; i < n; i += 1) {
+            var y: f64 = list[i];
+            var s: f64 = x + y;
+            var off: f64 = _joshua_difference_off(x, -y, s);
+            x = s;
+            if (off == 0.0) { continue; }
+            list[left] = off;
+            left = left + 1;
+        }
+        list[left] = x;
+        n = left + 1;
+    }
+    var b: u8[4096];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 4096);
+    _joshua_text_cstr(&t, "m+60*min(1,max(0-1,0");
+    for (var i = 0; i < n; i += 1) {
+        var name: u8[16];
+        var one: JoshuaText;
+        _joshua_text_begin(&one, &name, 16);
+        _joshua_text_cstr(&one, "v");
+        _joshua_text_int(&one, i);
+        Evaluator_set_variable(_joshua_judge, &name, list[i]);
+        _joshua_text_cstr(&t, "+");
+        _joshua_text_bytes(&t, &name, one.len);
+    }
+    _joshua_text_cstr(&t, "))*");
+    _joshua_pace_tick(&t, pace.rate, pace.scale);
+    Evaluator_set_variable(_joshua_judge, "m", m);
+    return _joshua_judge_ask(&b, 0, out);
+}

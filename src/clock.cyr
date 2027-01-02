@@ -45,15 +45,13 @@ fn _joshua_clock_time(c: *JoshuaClock, ticks, out: *f64): i64 {
         return 1;
     }
     if (_joshua_judge_there() == 0) { return 0; }
-    var digits: u8[32];
     var b: u8[96];
     var t: JoshuaText;
     _joshua_text_begin(&t, &b, 96);
     _joshua_text_int(&t, ticks);
-    _joshua_text_cstr(&t, "*(");
-    _joshua_text_bytes(&t, &digits, fmt_float_serde_buf(c.scale, &digits));
-    _joshua_text_cstr(&t, ")/");
+    _joshua_text_cstr(&t, "*");
+    _joshua_judge_setting(&t, c.scale);
+    _joshua_text_cstr(&t, "/");
     _joshua_text_int(&t, c.rate);
-    out[0] = Evaluator_eval_exact(_joshua_judge, &b);
-    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
+    return _joshua_judge_ask(&b, 0, out);
 }

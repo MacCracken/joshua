@@ -1,0 +1,133 @@
+# people.cyr — what the suites, the fuzzer and the benchmark of feelings share: a game and who is in it.
+
+var err = 0;                                               # a JoshuaError
+var sim = 0;                                               # a game
+var npcs = 0;                                              # a vec of its NPCs
+
+# Ends the program when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# A new game of `rate` ticks a second that runs.
+fn begin(rate): i64 {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = rate;
+    var t, v = joshua_simulation_new(&c, err);
+    sim = must(t, v);
+    t, v = joshua_simulation_start(sim, err);
+    must(t, v);
+    npcs = vec_with_capacity_a(fl_allocator(), 0);
+    return 0;
+}
+
+# The game is over.
+fn end(): i64 {
+    joshua_npcs_free(npcs);
+    return joshua_simulation_free(sim);
+}
+
+# Puts something at (x, 0, 0). Its ID is the same in every run.
+fn put(name: Str, kind, x: f64): *JoshuaEntity {
+    var id: JoshuaEntityId;
+    joshua_simulation_next_entity_id(sim, &id);
+    var t, e = joshua_entity_new(name, kind, err);
+    joshua_entity_set_id(joshua_entity_of(must(t, e)), &id);
+    hvec3d_set(joshua_entity_position(e), x, 0.0, 0.0);
+    t, e = joshua_world_spawn(joshua_simulation_world(sim), e, err);
+    return joshua_entity_of(must(t, e));
+}
+
+# An NPC for an entity, which does nothing by itself. It isn't in the list.
+fn mind(name: Str, id: *JoshuaEntityId): *JoshuaNpc {
+    var t, s = joshua_reasoning_strategy_random(err);
+    must(t, s);
+    var c = 0;
+    t, c = joshua_npc_config_new(name, err);
+    joshua_npc_id_from_seed(must(t, c), 1983, vec_len(npcs));
+    t, c = joshua_npc_new(joshua_npc_config_of(c), id, joshua_reasoning_strategy_of(s), err);
+    return joshua_npc_of(must(t, c));
+}
+
+# An NPC at (x, 0, 0), with its entity.
+fn add(name: Str, x: f64): *JoshuaNpc {
+    var n: *JoshuaNpc = mind(name, joshua_entity_id(put(name, JOSHUA_ENTITY_NPC, x)));
+    vec_push_a(fl_allocator(), npcs, n);
+    return n;
+}
+
+# One emotion of it.
+fn feels(n: *JoshuaNpc, e): f64 {
+    var mood: Bhv64MoodVector;
+    joshua_npc_mood(n, &mood);
+    return bhv64_mood_vector_get(&mood, e);
+}
+
+# Makes it feel something.
+fn stimulate(n: *JoshuaNpc, e, intensity: f64, tick): i64 {
+    var t, v = joshua_npc_stimulate(n, e, intensity, tick, err);
+    return must(t, v);
+}
+
+# Lets it know somebody.
+fn knows(n: *JoshuaNpc, who: Str, affinity: f64): i64 {
+    var t, v = joshua_npc_record_interaction(n, who, affinity, 0.0, err);
+    return must(t, v);
+}
+
+# A half-life for it.
+fn fades(n: *JoshuaNpc, secs: f64): i64 {
+    var t, v = joshua_npc_set_decay_half_life(n, secs, err);
+    return must(t, v);
+}
+
+# bhava's state of it.
+fn state(n: *JoshuaNpc): *Bhv64EmotionalState {
+    var t, s = joshua_npc_emotional_state(n, err);
+    return must(t, s);
+}
+
+# So many ticks of the game.
+fn run(ticks): i64 {
+    for (var k = 0; k < ticks; k += 1) {
+        var t, v = joshua_simulation_tick_npcs(sim, npcs, err);
+        must(t, v);
+        t, v = joshua_simulation_step(sim, err);
+        joshua_tick_result_free(joshua_tick_result_of(must(t, v)));
+    }
+    return 0;
+}
+
+# A tick of contagion.
+fn spread(): i64 {
+    var t, v = joshua_simulation_apply_mood_contagion(sim, npcs, err);
+    return must(t, v);
+}
+
+# The newest thing that it remembers of its mood, or "" when there is none.
+fn mood_memory(n: *JoshuaNpc): cstring {
+    for (var i = joshua_npc_memory_count(n.memory) - 1; i >= 0; i -= 1) {
+        var m: *JoshuaMemoryEntry = joshua_npc_memory_entry(n.memory, i);
+        if (m.kind == JOSHUA_MEMORY_MOOD_CHANGED) { return str_cstr(m.text); }
+    }
+    return "";
+}
+
+# An NPC as JSON.
+fn json(n: *JoshuaNpc): Str {
+    var t, v = joshua_npc_to_json(n, default_alloc(), err);
+    return must(t, v);
+}

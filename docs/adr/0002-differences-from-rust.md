@@ -76,6 +76,12 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 59 | A saved editor is loaded whatever its history says | Its history is gone through once. Refused are a change that doesn't fit who is there, one that its command doesn't make, a selection with somebody who isn't there or is in it twice, and lists of different lengths | The editor would break later, or undo something else than it says | D17 |
 | 60 | `SceneEditor::run` takes the command, and one that fails is lost | After an error the command still belongs to the caller, and is as it was | It can be tried again | phase 5.1 |
 | 61 | Groups of commands in groups are saved, however deep | An error, when nobody could load them again | As for properties | C23 |
+| 62 | `Npc::emotional_state` and `relationships` are fields, made with the NPC | `joshua_npc_emotional_state` and `joshua_npc_relationships` give bhava's records, which are made when they are first needed. `joshua_npc_mood` copies the mood | The core can't have fields of another bundle's types | row 3, phase 6.1 |
+| 63 | `with_emotional_baseline` begins anew: a half-life that was set before is 300 s again, and causes are gone | Only the mood and the baseline change | The order of two settings doesn't matter | phase 6.1 |
+| 64 | `stimulate` and `record_interaction` with an infinity or a NaN leave the mood as it was, and the NPC remembers "(joy NaN)" | An error, and nothing is remembered | A mistake in the game would go unseen | phase 6.1 |
+| 65 | `apply_mood_contagion(npcs, world)` works in any state of a simulation | `joshua_simulation_apply_mood_contagion` takes the simulation, for the length of its ticks, and is an error when that isn't running | As `tick_npcs` | C36, phase 6.1 |
+| 66 | `allies` and `rivals` return lists | They put addresses into an array of the caller's, and return how many there are | As in bhava: a list would have to be given back | phase 6.1 |
+| 67 | A saved NPC has `emotional_state` and `relationships`. In 0.1.0 and earlier `last_updated` was the time of the wall | It has `mood_time` as well: the tick of the mood, and what it was when something last changed it. `last_updated` is the simulation's time, to a microsecond | So the loaded NPC goes on in the same bits | C11, phase 6.1 |
 
 ## Consequences
 

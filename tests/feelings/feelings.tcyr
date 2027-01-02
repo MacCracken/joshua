@@ -1,0 +1,434 @@
+# feelings.tcyr — what NPCs feel: what they are told, how it fades, whom they see, and whom they know. That each number
+# is right is for the oracle to say (scripts/oracle/sweep.py, feelings.*).
+
+# ── one NPC ────────────────────
+
+# rust src/npc.rs: npc_has_emotional_state
+fn test_none() {
+    test_group("an NPC that feels nothing");
+    begin(60);
+    var n: *JoshuaNpc = add("test", 0.0);
+    assert_eq(joshua_npc_mood_state(n), BHV_MOOD_STATE_CALM, "it is calm");
+    assert(feels(n, BHV_EMOTION_JOY) == 0.0, "without any joy");
+    assert_eq(n.feelings, 0, "and takes no memory for that");
+    assert_eq(joshua_npc_relationship_to(n, "bob"), 0, "it knows nobody");
+    assert_eq(joshua_npc_allies(n, 0, 0) + joshua_npc_rivals(n, 0, 0), 0, "and likes and dislikes nobody");
+    assert(state(n).decay_half_life_secs == 300.0, "its half-life is 5 minutes");
+    assert_eq(state(n).last_updated.secs, 0, "and its clock is that of the game, not of the wall");
+    return end();
+}
+
+# rust src/npc.rs: npc_stimulate_and_classify
+fn test_stimulate() {
+    test_group("stimulate");
+    begin(60);
+    var n: *JoshuaNpc = add("test", 0.0);
+    stimulate(n, BHV_EMOTION_JOY, 0.8, 1);
+    assert_eq(joshua_npc_mood_state(n), BHV_MOOD_STATE_EUPHORIC, "a joy of 0.8 is euphoric");
+    assert(feels(n, BHV_EMOTION_JOY) == 0.8, "and is 0.8");
+    assert_streq(mood_memory(n), "Mood: euphoric (joy +0.80)", "it remembers that");
+    stimulate(n, BHV_EMOTION_TRUST, -0.125, 1);
+    assert_streq(mood_memory(n), "Mood: euphoric (trust -0.12)", "a half goes to the even digit, as in Rust");
+    stimulate(n, BHV_EMOTION_JOY, -0.0, 1);
+    assert_streq(mood_memory(n), "Mood: euphoric (joy +0.00)", "0 has no sign");
+    var huge: f64 = 0x7E37E43C8800759C;                    # 1e300
+    stimulate(n, BHV_EMOTION_JOY, huge, 1);
+    assert(feels(n, BHV_EMOTION_JOY) == 1.0, "no more than 1");
+    var far = strlen(mood_memory(n));
+    assert_eq(far, 20 + 301 + 5, "and its memory has all 301 digits");
+    var before = joshua_npc_memory_count(n.memory);
+    var t, v = joshua_npc_stimulate(n, BHV_EMOTION_JOY, F64_NAN, 2, err);
+    refused(t, "invalid parameter: an intensity has to be a number");
+    t, v = joshua_npc_stimulate(n, BHV_EMOTION_JOY, F64_INFINITY, 2, err);
+    refused(t, "invalid parameter: an intensity has to be a number");
+    t, v = joshua_npc_stimulate(n, 6, 0.1, 2, err);
+    refused(t, "invalid parameter: there is no such emotion");
+    t, v = joshua_npc_stimulate(n, -1, 0.1, 2, err);
+    refused(t, "invalid parameter: there is no such emotion");
+    assert_eq(joshua_npc_memory_count(n.memory), before, "nothing of that is remembered");
+    return end();
+}
+
+# rust src/npc.rs: npc_apply_mood_trigger
+fn test_trigger() {
+    test_group("a trigger");
+    begin(60);
+    var n: *JoshuaNpc = add("guard", 0.0);
+    var threat: Bhv64MoodTrigger;
+    bhv64_trigger_threatened(&threat);
+    var t, v = joshua_npc_apply_mood_trigger(n, &threat, 1, err);
+    must(t, v);
+    assert(feels(n, BHV_EMOTION_AROUSAL) == 0.4 && feels(n, BHV_EMOTION_TRUST) == -0.4, "aroused, without trust");
+    assert(feels(n, BHV_EMOTION_DOMINANCE) == -0.3 && feels(n, BHV_EMOTION_FRUSTRATION) == 0.2, "small and annoyed");
+    assert_streq(mood_memory(n), "Mood: agitated (trigger: threatened)", "it remembers that");
+    bhv64_mood_trigger_drop(&threat);
+    return end();
+}
+
+# rust src/npc.rs: npc_emotional_baseline
+fn test_baseline() {
+    test_group("a baseline");
+    begin(60);
+    var n: *JoshuaNpc = add("cheerful", 0.0);
+    fades(n, 1.0);
+    var baseline: Bhv64MoodVector;
+    bhv64_mood_vector_neutral(&baseline);
+    baseline.joy = 0.5;
+    baseline.arousal = 0.2;
+    baseline.trust = -3.0;
+    var t, v = joshua_npc_set_emotional_baseline(n, &baseline, err);
+    must(t, v);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.5 && feels(n, BHV_EMOTION_AROUSAL) == 0.2, "it feels like that at once");
+    assert(feels(n, BHV_EMOTION_TRUST) == -1.0, "a trust of -3 is cut");
+    assert(state(n).decay_half_life_secs == 1.0, "the half-life stays as it was set before");
+    run(100);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.5, "and it stays like that");
+    stimulate(n, BHV_EMOTION_JOY, -1.0, 100);
+    assert(feels(n, BHV_EMOTION_JOY) == -0.5, "whatever it feels");
+    run(60);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.0, "goes half of the way back in a half-life");
+    return end();
+}
+
+# ── fading ────────────────────
+
+# An NPC alone in a world, with a joy of 0.8 and a half-life of a second.
+fn joyful(): *JoshuaNpc {
+    begin(60);
+    var n: *JoshuaNpc = add("npc", 0.0);
+    fades(n, 1.0);
+    stimulate(n, BHV_EMOTION_JOY, 0.8, 0);
+    return n;
+}
+
+# So many ticks of the NPC alone, from a tick on.
+fn alone(n: *JoshuaNpc, from, ticks): i64 {
+    for (var k = from; k < from + ticks; k += 1) {
+        var t, a = joshua_npc_tick(n, joshua_simulation_world(sim), k, err);
+        must(t, a);
+    }
+    return 0;
+}
+
+# rust src/npc.rs: emotions_fade_at_the_pace_of_the_simulation
+# rust tests/regressions.rs: emotions_fade
+fn test_fade() {
+    test_group("a mood fades");
+    for (var k = 0; k < 3; k += 1) {
+        var n: *JoshuaNpc = joyful();
+        var ticks = 10;
+        if (k == 1) { ticks = 60; }
+        if (k == 2) { ticks = 250; }
+        n.tick_secs = 1.0 / f64_from(ticks);               # 0.1, a 60th, and 0.004
+        alone(n, 1, ticks);
+        assert(feels(n, BHV_EMOTION_JOY) == 0.4, "a second later it is half as strong, at any rate");
+        end();
+    }
+    var n: *JoshuaNpc = joyful();
+    n.tick_secs = 0.1;
+    alone(n, 100, 1);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.00078125, "ten half-lives in one step");
+    assert_eq(state(n).last_updated.secs, 10, "bhava's clock tells the time of the game");
+    alone(n, 101, 1);
+    assert_eq(state(n).last_updated.nanos, 100000000, "to the microsecond");
+    return end();
+}
+
+# In a simulation its ticks count, and not what the NPC has been told (C37).
+fn test_pace() {
+    test_group("the length of a tick");
+    begin(20);
+    var n: *JoshuaNpc = add("npc", 0.0);
+    fades(n, 1.0);
+    stimulate(n, BHV_EMOTION_JOY, 0.8, 0);
+    n.tick_secs = 7.0;
+    run(20);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.4, "20 ticks are a second in a game of 20 ticks a second");
+    stimulate(n, BHV_EMOTION_TRUST, 0.0, 40);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.2, "and so are they for what comes between its ticks");
+    end();
+    # A tick that is no time: nothing fades, and nothing grows.
+    n = joyful();
+    put("arrow", JOSHUA_ENTITY_PROJECTILE, 1.0);
+    for (var k = 0; k < 4; k += 1) {
+        var secs: f64 = F64_NAN;
+        if (k == 1) { secs = F64_INFINITY; }
+        if (k == 2) { secs = -1.0; }
+        if (k == 3) { secs = 0.0; }
+        n.tick_secs = secs;
+        alone(n, 100 * k + 1, 50);
+        assert(feels(n, BHV_EMOTION_JOY) == 0.8 && feels(n, BHV_EMOTION_AROUSAL) == 0.0, "no time passes");
+    }
+    return end();
+}
+
+# rust src/npc.rs: emotions_fade_after_a_reset_and_in_old_saves
+fn test_reset() {
+    test_group("after a reset");
+    var n: *JoshuaNpc = joyful();
+    alone(n, 9000, 1);
+    stimulate(n, BHV_EMOTION_JOY, 0.8, 9000);
+    alone(n, 0, 1);
+    var before: f64 = feels(n, BHV_EMOTION_JOY);
+    assert(before > 0.79 && before <= 0.81, "the time before counts as none");
+    alone(n, 1, 60);
+    assert(feels(n, BHV_EMOTION_JOY) == before / 2.0, "and it fades on from there");
+    return end();
+}
+
+# rust src/npc.rs: extreme_ticks_do_not_break_the_mood
+fn test_extremes() {
+    test_group("extreme ticks");
+    var n: *JoshuaNpc = joyful();
+    var huge: f64 = 0x7E37E43C8800759C;                    # 1e300
+    var tiny: f64 = 1 + 0;                                 # the smallest f64 there is
+    for (var k = 0; k < 5; k += 1) {
+        var secs: f64 = F64_NAN;
+        if (k == 1) { secs = F64_INFINITY; }
+        if (k == 2) { secs = -1.0; }
+        if (k == 3) { secs = huge; }
+        if (k == 4) { secs = tiny; }
+        n.tick_secs = secs;
+        stimulate(n, BHV_EMOTION_JOY, 0.5, 0x7FFFFFFFFFFFFFFF);
+        stimulate(n, BHV_EMOTION_JOY, 0.5, 0);
+        assert(feels(n, BHV_EMOTION_JOY) == 1.0, "a joy is a joy");
+    }
+    var t, v = joshua_npc_stimulate(n, BHV_EMOTION_JOY, 0.5, -5, err);
+    refused(t, "invalid parameter: a tick can't be below 0");
+    n.tick_secs = huge;
+    stimulate(n, BHV_EMOTION_TRUST, 0.25, 1);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.0, "after 1e300 seconds nothing is left");
+    assert_eq(state(n).last_updated.secs, 8000000000000, "and bhava's clock has stopped, in the year 255,000");
+    end();
+    # A game in which a tick lasts as long as an f64 can say: all fades at once, and grows as far as it can.
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.time_scale = F64_MAX;
+    var s = 0;
+    t, s = joshua_simulation_new(&c, err);
+    sim = must(t, s);
+    t, v = joshua_simulation_start(sim, err);
+    must(t, v);
+    npcs = vec_with_capacity_a(fl_allocator(), 0);
+    n = add("npc", 0.0);
+    fades(n, tiny);
+    add("other", 1.0);
+    stimulate(n, BHV_EMOTION_JOY, 0.5, 0);
+    run(1);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.0 && feels(n, BHV_EMOTION_INTEREST) == 1.0, "and so it is");
+    knows(n, "other", -1.0);
+    stimulate(joshua_npc_of(vec_get(npcs, 1)), BHV_EMOTION_JOY, 0.5, 1);
+    spread();
+    assert(feels(n, BHV_EMOTION_JOY) == -1.0, "what is caught, too");
+    return end();
+}
+
+# The mood is that of its last change, and how long ago that was. In one step or in many, it is the same.
+fn test_steps() {
+    test_group("in one step or in many");
+    var many: *JoshuaNpc = joyful();
+    fades(many, 300.0);
+    var one: *JoshuaNpc = mind("npc", joshua_npc_entity_id(many));
+    fades(one, 300.0);
+    stimulate(one, BHV_EMOTION_JOY, 0.8, 0);
+    alone(many, 1, 18000);
+    alone(one, 18000, 1);
+    assert(feels(many, BHV_EMOTION_JOY) == 0.4, "after 18,000 ticks half of it is left");
+    assert(feels(one, BHV_EMOTION_JOY) == 0.4, "and after one of that length");
+    joshua_npc_free(one);
+    return end();
+}
+
+# What bhava can do with its state: a cause that goes on holds an emotion, and a game may change whatever it wants to.
+fn test_state() {
+    test_group("bhava's own state");
+    var n: *JoshuaNpc = joyful();
+    var joy: i64[1];
+    joy[0] = BHV_EMOTION_JOY;
+    stimulate(n, BHV_EMOTION_TRUST, 0.5, 0);
+    alone(n, 1, 60);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.4 && feels(n, BHV_EMOTION_TRUST) == 0.25, "a second");
+    bhv64_emotional_state_add_active_cause(state(n), "music", 5, &joy, 1);
+    alone(n, 61, 60);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.4, "music holds the joy");
+    assert(feels(n, BHV_EMOTION_TRUST) == 0.125, "and not the trust");
+    bhv64_emotional_state_resolve_cause(state(n), "music", 5);
+    alone(n, 121, 60);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.2, "until it is over");
+    bhv64_mood_vector_set(_joshua_state_mood(state(n)), BHV_EMOTION_JOY, 1.0);
+    alone(n, 181, 60);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.5, "what a game sets fades from then on");
+    fades(n, 2.0);
+    alone(n, 241, 120);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.25, "and so it does with another half-life");
+    fades(n, F64_INFINITY);
+    alone(n, 361, 1000);
+    assert(feels(n, BHV_EMOTION_JOY) == 0.25, "an infinite one never ends");
+    var t, v = joshua_npc_set_decay_half_life(n, 0.0, err);
+    refused(t, "NPC error: a half-life has to be above 0");
+    t, v = joshua_npc_set_decay_half_life(n, F64_NAN, err);
+    refused(t, "NPC error: a half-life has to be above 0");
+    return end();
+}
+
+# ── who is in sight ────────────────────
+
+# rust src/npc.rs: npc_tick_with_emotions
+fn test_threat() {
+    test_group("a threat");
+    begin(60);
+    var n: *JoshuaNpc = add("guard", 0.0);
+    var arrow: *JoshuaEntity = put("arrow", JOSHUA_ENTITY_PROJECTILE, 25.0);
+    run(1);
+    assert(feels(n, BHV_EMOTION_AROUSAL) == 0.2, "half as strong in the middle of what it sees");
+    assert(feels(n, BHV_EMOTION_TRUST) == -0.2 && feels(n, BHV_EMOTION_FRUSTRATION) == 0.1, "as bhava's trigger");
+    assert(feels(n, BHV_EMOTION_DOMINANCE) == -0.15, "in all four emotions");
+    assert_streq(mood_memory(n), "Threatened by arrow at 25.0m", "it remembers that");
+    var m: *JoshuaMemoryEntry = joshua_npc_memory_entry(n.memory, 0);
+    assert_eq(m.kind, JOSHUA_MEMORY_PERCEIVED, "first what it saw,");
+    m = joshua_npc_memory_entry(n.memory, 1);
+    assert_eq(m.kind, JOSHUA_MEMORY_MOOD_CHANGED, "then what it felt,");
+    m = joshua_npc_memory_entry(n.memory, 2);
+    assert_eq(m.kind, JOSHUA_MEMORY_ACTED, "and then what it did");
+    var before = joshua_npc_memory_count(n.memory);
+    run(5);
+    assert_eq(joshua_npc_memory_count(n.memory), before, "once, as long as the arrow is there");
+    arrow.position.x = 50.0;
+    var felt: f64 = feels(n, BHV_EMOTION_AROUSAL);
+    run(1);
+    assert(feels(n, BHV_EMOTION_AROUSAL) < felt, "one at the very edge is seen, and is no threat");
+    arrow.position.x = 51.0;
+    run(1);
+    arrow.position.x = 0.0;
+    run(3);
+    assert(feels(n, BHV_EMOTION_AROUSAL) > 0.999, "right here it is as strong as can be");
+    assert_streq(mood_memory(n), "Threatened by arrow at 0.0m", "and is remembered anew when it comes back");
+    end();
+    begin(60);
+    n = add("guard", 0.0);
+    n.config.perception_radius = F64_INFINITY;
+    put("arrow", JOSHUA_ENTITY_PROJECTILE, 1000000000.0);
+    run(1);
+    assert(feels(n, BHV_EMOTION_AROUSAL) == 0.4, "nobody is far away for who sees without an end");
+    return end();
+}
+
+# As many arrows as there are, the strength is that of all of them together.
+fn test_threats() {
+    test_group("many threats");
+    begin(600);
+    var n: *JoshuaNpc = add("guard", 0.0);
+    for (var k = 0; k < 7; k += 1) { put("arrow", JOSHUA_ENTITY_PROJECTILE, 5.0 * f64_from(k)); }
+    run(1);
+    assert(feels(n, BHV_EMOTION_AROUSAL) == 0.196, "0.4 · 4.9 / 10");
+    assert_eq(joshua_npc_memory_count(n.memory), 1 + 7 + 1, "and each is remembered");
+    joshua_npc_free(vec_get(npcs, 0));
+    vec_truncate(npcs, 0);
+    n = add("goldfish", 0.0);
+    joshua_npc_memory_free(n.memory);
+    var t, m = joshua_npc_memory_new(3, err);
+    n.memory = must(t, m);
+    run(1);
+    assert_eq(joshua_npc_memory_count(n.memory), 3, "as far as there is room");
+    assert_streq(mood_memory(n), "Threatened by arrow at 30.0m", "the newest are there");
+    return end();
+}
+
+# Whom it likes, whom it dislikes, whom it doesn't know, and whom it is indifferent to (C14).
+fn test_others() {
+    test_group("others in sight");
+    for (var k = 0; k < 2; k += 1) {
+        begin(60 + 60 * k);
+        var n: *JoshuaNpc = add("guard", 0.0);
+        put("crate", JOSHUA_ENTITY_PROP, 1.0);
+        put("zone", JOSHUA_ENTITY_TRIGGER, 1.0);
+        run(1);
+        assert(feels(n, BHV_EMOTION_INTEREST) == 0.0, "things aren't interesting");
+        var who: *JoshuaEntity = put("Anna", JOSHUA_ENTITY_NPC, 3.0);
+        fades(n, F64_INFINITY);
+        run(1 + k);
+        assert(feels(n, BHV_EMOTION_INTEREST) == 0.02, "a stranger is, by 0.02 in a 60th of a second");
+        knows(n, "Anna", 0.1);
+        run(1 + k);
+        assert(feels(n, BHV_EMOTION_INTEREST) == 0.02 && feels(n, BHV_EMOTION_JOY) == 0.0, "0.1 is no friend yet");
+        knows(n, "Anna", 0.4);
+        run(1 + k);
+        assert(feels(n, BHV_EMOTION_JOY) == 0.05 && feels(n, BHV_EMOTION_TRUST) == 0.05, "a friend is a joy");
+        knows(n, "Anna", -1.0);
+        run(1 + k);
+        assert(feels(n, BHV_EMOTION_AROUSAL) == 0.1, "a rival is not");
+        # 0.05 as an f64 is a little more than that, and a tenth is a tenth.
+        assert(feels(n, BHV_EMOTION_TRUST) == -0.05 + 0.000000000000000007, "and takes 0.1 of the trust");
+        who.active = 0;
+        run(1 + k);
+        assert(feels(n, BHV_EMOTION_AROUSAL) == 0.1, "who is inactive isn't seen");
+        end();
+    }
+    return 0;
+}
+
+# ── relationships ────────────────────
+
+# rust src/npc.rs: npc_relationships
+fn test_relationships() {
+    test_group("relationships");
+    begin(60);
+    var n: *JoshuaNpc = add("alice", 0.0);
+    var t, v = joshua_npc_record_interaction(n, "bob", 0.5, 0.25, err);
+    must(t, v);
+    var bob: *Bhv64Relationship = joshua_npc_relationship_to(n, "bob");
+    assert(bob.affinity == 0.5 && bob.trust == 0.75 && bob.interaction_count == 1, "it likes and trusts bob");
+    var out: i64[4];
+    assert_eq(joshua_npc_allies(n, &out, 4), 1, "its only ally");
+    assert_eq(out[0], bob, "is bob");
+    assert_eq(joshua_npc_rivals(n, &out, 4), 0, "and it has no rivals");
+    t, v = joshua_npc_record_interaction(n, "eve", -0.8, -0.3, err);
+    must(t, v);
+    assert_eq(joshua_npc_rivals(n, &out, 4), 1, "until eve comes");
+    knows(n, "bob", 7.0);
+    bob = joshua_npc_relationship_to(n, "bob");
+    assert(bob.affinity == 1.0, "no more than 1");
+    assert_eq(joshua_npc_relationship_to(n, "mallory"), 0, "it doesn't know mallory");
+    var g = 0;
+    t, g = joshua_npc_relationships(n, err);
+    assert_eq(bhv64_relationship_graph_len(must(t, g)), 2, "it knows two");
+    t, v = joshua_npc_record_interaction(n, "bob", F64_NAN, 0.0, err);
+    refused(t, "invalid parameter: affinity and trust have to change by a number");
+    t, v = joshua_npc_record_interaction(n, "bob", 0.0, F64_INFINITY, err);
+    refused(t, "invalid parameter: affinity and trust have to change by a number");
+    t, v = joshua_npc_record_interaction(n, "b\xffb", 0.0, 0.0, err);
+    refused(t, "invalid parameter: a text has to be UTF-8");
+    assert_eq(bob.interaction_count, 2, "what is refused doesn't count");
+    return end();
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var t, v = joshua_feelings_start(err);
+    must(t, v);
+    var live = fl_live_count();
+    test_none();
+    test_stimulate();
+    test_trigger();
+    test_baseline();
+    test_fade();
+    test_pace();
+    test_reset();
+    test_extremes();
+    test_steps();
+    test_state();
+    test_threat();
+    test_threats();
+    test_others();
+    test_relationships();
+    assert_eq(fl_live_count(), live, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

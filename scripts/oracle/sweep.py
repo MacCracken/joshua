@@ -53,7 +53,16 @@ def far_walk():
     return [random.randint(1, 60), rate(), F64.text("1"), F64.nearest(size * Q(random.randint(1, 60), 20))] + [x for p in points for x in p]
 
 
+def long_fade():
+    """A fade of up to some 4,000 half-lives, where nothing is left that an f64 can hold, between any two moods."""
+    near = lambda: F64.nearest(Q(random.choice((-1, 1)) * random.getrandbits(53), 1 << 53 + random.choice((0, 0, 1, 60, 900))))
+    ticks, hz = random.getrandbits(random.randint(1, 62)) or 1, rate()
+    half = F64.nearest(Q(ticks, hz) * Q(random.getrandbits(53) + 1, 1 << random.randint(43, 64)))
+    return [near(), near(), half, ticks, hz, F64.text("1")]
+
+
 RANGE = {
+    "feelings.fade": long_fade,
     "npc.walk": far_walk,
     "rng.range": lambda: random.choice((cancelling, lambda: sorted(wild(2), key=F64.value) + [word()]))(), "setting.written": lambda: wild(1), "sim.dt": lambda: [rate()] + positive(1),
     "sim.time": lambda: [random.getrandbits(53), rate()] + positive(1),

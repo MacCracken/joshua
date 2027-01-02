@@ -7,7 +7,7 @@ not only digits, needs the maintainer's word before it is built.
 
 **State, 2027-01-01**: the sweep of phase 0.5 is done. The maintainer has accepted section A as it was proposed ("Accept all"); the others follow from the rule that was accepted with the plan (D6). New rows are added in the phase that finds them. None waits for an answer.
 
-**Built so far**: C3 and C6, and how a setting is read (phase 1.1); C5, C19, C20, C21 and C23 (phase 2.1); C8, C24 and C25 (phase 3.1); C26, C27 and C28 (phase 3.2); C1, C12, C15, C16, C18, C29, C30 and C31 (phase 4.1); C32 and C33 (phase 4.2); C13, C34 and C35 (phase 5.1). C4 and C22 are gone with PCG32: random numbers are tyche's since 3.1 (D15).
+**Built so far**: C3 and C6, and how a setting is read (phase 1.1); C5, C19, C20, C21 and C23 (phase 2.1); C8, C24 and C25 (phase 3.1); C26, C27 and C28 (phase 3.2); C1, C12, C15, C16, C18, C29, C30 and C31 (phase 4.1); C32 and C33 (phase 4.2); C13, C34 and C35 (phase 5.1); C11, C14, C36, C37 and C38 (phase 6.1). C4 and C22 are gone with PCG32: random numbers are tyche's since 3.1 (D15).
 
 ## A. What a game does changes: decided by the maintainer, 2027-01-01
 
@@ -71,7 +71,7 @@ What a game does changes at the edge, and only there, or in the last digits.
 | **C7** | hunger of 0.5 after 300 ticks | 0.7999961 | 0.8 | a sum in f32: 65 ulp, up to 17,000 in the sweep |
 | **C8** | `sim_time`, tick 3 at 20 Hz | 0.15000000000000002 | 0.15 | the length of a tick is rounded before it is multiplied. Mostly within 1 ulp |
 | **C10** | `sync_world` takes stale entities out of kiran | in the order of a hash table, which is another in every run | in the order of the world | read, not run. What kiran numbers anew afterwards depends on it |
-| **C11** | a joy of 0.8 with a half-life of 300 s, after 300 s | 0.40002063 | 0.4 | f32, tick after tick. In bhava's f64 it is 0.4000000000002755. How the port does it is decided in phase 6.1 |
+| **C11** | a joy of 0.8 with a half-life of 300 s, after 300 s | 0.40002063 | 0.4 | f32, tick after tick, with the time cut to whole microseconds. The port keeps the mood of its last change and the ticks since, and asks bhava for what is left, rounded once. bhava has that call since 3.2.2, at the maintainer's word; its `apply_decay` gives 0.4000000000002755 |
 | **C12** | the yaw of an NPC that walks exactly towards +Z | −π | π | half a turn has two names. −π comes from a negative zero |
 | **C19** | somebody at (4.8, 1.6, −2.4), and a radius of 5.6 | is not seen, but hears and is infected by moods | one answer for all three: within, with 5.6 as it is written. By its f64 they would be a hair outside | two ways to ask the same question: the squares, and the root |
 
@@ -103,7 +103,7 @@ Without any difference: the random numbers themselves, `next_f64`, `next_f32`, t
 
 ## D. Not conflicts, and noticed on the way
 
-- **Numbers without a source**: how fast creatures get hungry, tired and bored, how near they have to be to eat, how far they flee, and how much a friend cheers up. They are ported as they are. Better ones can come from ethology and psychology after 1.0.0.
+- **Numbers without a source**: how fast creatures get hungry, tired and bored, how near they have to be to eat, how far they flee, how much a friend cheers up, and how much of a mood is caught. They are ported as they are. Better ones can come from ethology and psychology after 1.0.0.
 - **Physics isn't saved with a simulation.** One that is saved in the middle and has bodies doesn't go on exactly as the original would. impetus can write its world, so this can be added after 1.0.0.
 - **The rotation that `sync_world` hands to kiran** was not swept: it goes through f32 sines of a library. It is exact in the port.
 
@@ -126,4 +126,8 @@ Without any difference: the random numbers themselves, `next_f64`, `next_f32`, t
 | **C33** | Scenes in CYML, which 0.2.0 doesn't have (D12) | – | **Decided by the maintainer, 2027-01-01**: each `[[entries]]` is an entity, or a template with `entry = "template"`, and the text below its `---` is the personality of its `npc`. kiran's own CYML scenes have another layout, and there the text is a note for people |
 | **C34** | Several entities are moved together while places snap to the grid: a table at 0 and a chair at 0.6, by 1 on a grid of 1. "Move all selected entities by a distance" | Each snaps by itself: the table to 1 and the chair to 2. They are 1.0 apart then | **Decided by the maintainer, 2027-01-01**: the one that was selected first goes to the grid, and the others move exactly as far as that one. A command that names a place for each snaps each, as before |
 | **C35** | Whether there is something to save, after somebody has only clicked on an entity. "Selecting counts as well" | Yes | **Decided by the maintainer, 2027-01-01**: no. Only a command that has changed an entity or its NPC counts, and a new template. One that leaves all as it is doesn't either |
+| **C36** | How fast a mood spreads. A joy of 0.8, and a friend with an affinity of 0.7: the friend's joy after 0.1 s | By the tick: 0.10 at 20 Hz, 0.34 at 60, 1.0 at 144 | **Decided by the maintainer, 2027-01-01**: by time, as at 60 Hz: 0.31, 0.34 and 0.35. `joshua_simulation_apply_mood_contagion` takes the simulation for that. That less than 0.01 isn't felt is a rule for a tick at 60 Hz, at any rate |
+| **C37** | How long a tick is for feelings, in a simulation of 20 Hz | A 60th of a second, unless the game has told each NPC: `with_tick_secs` | **Decided by the maintainer, 2027-01-01**: as long as the simulation's. An NPC's own `tick_secs` counts where it is ticked alone |
+| **C38** | A mood that is caught from several others, one of them a rival | Added up one by one, and cut at −1 and 1 after each: another order of the list gives another sum | **Decided by the maintainer, 2027-01-01**: the exact sum, cut at the end. The same holds for all that an NPC sees in a tick |
 | **D17** | Saved NPCs that joshua never writes: more memories than there is room for, a script that has waited longer than the NPC is old, a try for a way at an age that it hasn't reached or without a place, a walk without a route, or with a speed or a clock that none has | They are loaded | Refused, by the rule for all files |
+| **D17** | Saved feelings that joshua never writes: an emotion or an affinity beyond 1, a half-life that isn't above 0, the same person or the same cause twice, more than 64 causes, and a mood that isn't what its own history makes of it | They are loaded, some of them cut | Refused, by the rule for all files |

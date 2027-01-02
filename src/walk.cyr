@@ -172,12 +172,7 @@ fn _joshua_walk_at(w: *JoshuaWalk): *HVec3d {
 #must_use
 fn _joshua_walk_tell(w: *JoshuaWalk, to: *HVec3d): i64 {
     if (_joshua_judge_there() == 0) { return 0; }
-    Evaluator_set_variable(_joshua_judge, "a", w.from.x);
-    Evaluator_set_variable(_joshua_judge, "b", w.from.y);
-    Evaluator_set_variable(_joshua_judge, "c", w.from.z);
-    Evaluator_set_variable(_joshua_judge, "x", to.x);
-    Evaluator_set_variable(_joshua_judge, "y", to.y);
-    Evaluator_set_variable(_joshua_judge, "z", to.z);
+    _joshua_judge_places(_joshua_walk_from(w), to);
     Evaluator_set_variable(_joshua_judge, "s", w.done);
     return Evaluator_set_variable(_joshua_judge, "t", w.done2) == 0;
 }
@@ -187,26 +182,11 @@ const _JOSHUA_LEG = "sqrt((x-a)^2+(y-b)^2+(z-c)^2)";
 
 # Adds the way of a tick to a question, as a fraction of settings: `(3.0)*(1.0)/60`.
 fn _joshua_walk_way(t: *JoshuaText, w: *JoshuaWalk): i64 {
-    var digits: u8[32];
-    _joshua_text_cstr(t, "(");
-    _joshua_text_bytes(t, &digits, fmt_float_serde_buf(w.speed, &digits));
-    _joshua_text_cstr(t, ")*(");
-    _joshua_text_bytes(t, &digits, fmt_float_serde_buf(w.scale, &digits));
-    _joshua_text_cstr(t, ")/");
+    _joshua_judge_setting(t, w.speed);
+    _joshua_text_cstr(t, "*");
+    _joshua_judge_setting(t, w.scale);
+    _joshua_text_cstr(t, "/");
     return _joshua_text_int(t, w.rate);
-}
-
-# Asks abaco. 1 when the nearest f64 is in `out`. `zero` says that a difference may be 0 without abaco being able to
-# prove it, and is 0 then.
-#must_use
-fn _joshua_walk_ask(question, zero, out: *f64): i64 {
-    out[0] = Evaluator_eval_exact(_joshua_judge, question);
-    var bad = eval_err(_joshua_judge);
-    if (zero == 1 && bad == ABACO_ERR_UNDECIDED) {
-        out[0] = 0.0;
-        return 1;
-    }
-    return bad == ABACO_ERR_NONE;
 }
 
 # Where somebody faces who goes from `from` to `to`, which are not one above the other. 0 without memory. abaco is told
@@ -219,7 +199,7 @@ fn _joshua_walk_face(w: *JoshuaWalk, from: *HVec3d, to: *HVec3d, yaw: *f64): i64
         yaw[0] = ganita_f64_atan2_cr(x, z);                # 0 is no -0 here, so that half a turn is π (C12)
         return 1;
     }
-    return _joshua_walk_tell(w, to) == 1 && _joshua_walk_ask("atan2(a-x,c-z)", 0, yaw) == 1;
+    return _joshua_walk_tell(w, to) == 1 && _joshua_judge_ask("atan2(a-x,c-z)", 0, yaw) == 1;
 }
 
 # Works out when a leg is over, and where they face on it. 0 without memory.
@@ -265,7 +245,7 @@ fn _joshua_walk_count(w: *JoshuaWalk, to: *HVec3d): i64 {
     _joshua_text_cstr(&t, ")/(");
     _joshua_walk_way(&t, w);
     _joshua_text_cstr(&t, ")");
-    if (_joshua_walk_ask(&b, 0, &x) == 0) { return 0; }
+    if (_joshua_judge_ask(&b, 0, &x) == 0) { return 0; }
     var never: f64 = 0x43D0000000000000;                   # 2^62
     if (x[0] >= never) {
         w.arrives = 0x7FFFFFFFFFFFFFFF;
@@ -277,7 +257,7 @@ fn _joshua_walk_count(w: *JoshuaWalk, to: *HVec3d): i64 {
     # So near to a whole number of ticks that the nearest f64 is that: is it a little less, a little more, or exact?
     _joshua_text_cstr(&t, "-");
     _joshua_text_int(&t, w.arrives - 1);
-    if (_joshua_walk_ask(&b, 1, &x) == 0) { return 0; }
+    if (_joshua_judge_ask(&b, 1, &x) == 0) { return 0; }
     if (x[0] <= 0.0) { w.arrives = w.arrives - 1; }
     w.exactly = x[0] == 0.0;
     return 1;
@@ -289,9 +269,9 @@ fn _joshua_walk_add(w: *JoshuaWalk, to: *HVec3d): i64 {
     var x: f64[1];
     var y: f64[1];
     if (_joshua_walk_tell(w, to) == 0) { return 0; }
-    if (_joshua_walk_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)", 0, &x) == 0) { return 0; }
+    if (_joshua_judge_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)", 0, &x) == 0) { return 0; }
     Evaluator_set_variable(_joshua_judge, "h", x[0]);
-    if (_joshua_walk_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)-h", 1, &y) == 0) { return 0; }
+    if (_joshua_judge_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)-h", 1, &y) == 0) { return 0; }
     w.done = x[0];
     w.done2 = y[0];
     return 1;
@@ -335,7 +315,7 @@ fn _joshua_walk_exact(w: *JoshuaWalk, k, out: *f64): i64 {
     _joshua_walk_way(&t, w);
     _joshua_text_cstr(&t, "-s-t)/");
     _joshua_text_cstr(&t, _JOSHUA_LEG);
-    return _joshua_walk_ask(&b, 1, out);
+    return _joshua_judge_ask(&b, 1, out);
 }
 
 # Where an axis begins, and how far it goes, for abaco.
@@ -375,6 +355,9 @@ fn _joshua_walk_quick(w: *JoshuaWalk, k, out: *f64): i64 {
 fn _joshua_walk_learn(w: *JoshuaWalk, to: *HVec3d): i64 {
     var b: u8[256];
     var t: JoshuaText;
+    var p = w;
+    var begin = p + offsetof(JoshuaWalk, begin);
+    var step = p + offsetof(JoshuaWalk, step);
     var from: *f64 = _joshua_walk_from(w);
     var goal: *f64 = to;
     if (_joshua_walk_tell(w, to) == 0) { return 0; }
@@ -389,24 +372,14 @@ fn _joshua_walk_learn(w: *JoshuaWalk, to: *HVec3d): i64 {
         _joshua_walk_way(&t, w);
         _joshua_text_cstr(&t, "/");
         _joshua_text_cstr(&t, _JOSHUA_LEG);
-        if (_joshua_walk_two(&b, &t, w, offsetof(JoshuaWalk, step) + 16 * k) == 0) { return 0; }
+        if (_joshua_judge_two(&b, &t, step + 16 * k) == 0) { return 0; }
         if (w.done == 0.0) { continue; }
         _joshua_text_begin(&t, &b, 256);
         _joshua_text_cstr(&t, axis);
         _joshua_text_cstr(&t, "*(0-s-t)/");
         _joshua_text_cstr(&t, _JOSHUA_LEG);
-        if (_joshua_walk_two(&b, &t, w, offsetof(JoshuaWalk, begin) + 16 * k) == 0) { return 0; }
+        if (_joshua_judge_two(&b, &t, begin + 16 * k) == 0) { return 0; }
     }
     w.known = 2;
     return 1;
-}
-
-# Puts the answer to a question into the two numbers at `field` of a walk: the nearest f64, and what is missing to it.
-#must_use
-fn _joshua_walk_two(question, t: *JoshuaText, w: *JoshuaWalk, field): i64 {
-    var p = w;
-    if (_joshua_walk_ask(question, 1, p + field) == 0) { return 0; }
-    Evaluator_set_variable(_joshua_judge, "h", load64(p + field));
-    _joshua_text_cstr(t, "-h");
-    return _joshua_walk_ask(question, 1, p + field + 8);
 }

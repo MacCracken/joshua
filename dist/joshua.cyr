@@ -1328,6 +1328,49 @@ fn _joshua_judge_there(): i64 {
     return _joshua_judge != 0;
 }
 
+# Asks it, and it is there. 1 when the nearest f64 is in `out`. `zero` says that a difference may be 0 without abaco
+# being able to prove it, and is 0 then.
+#must_use
+fn _joshua_judge_ask(question, zero, out: *f64): i64 {
+    out[0] = Evaluator_eval_exact(_joshua_judge, question);
+    var bad = eval_err(_joshua_judge);
+    if (zero == 1 && bad == ABACO_ERR_UNDECIDED) {
+        out[0] = 0.0;
+        return 1;
+    }
+    return bad == ABACO_ERR_NONE;
+}
+
+# Puts the answer to a question into the two numbers at `out`: the nearest f64, and what is missing to it. `t` is the
+# text of the question, to which it adds.
+#must_use
+fn _joshua_judge_two(question, t: *JoshuaText, out): i64 {
+    if (_joshua_judge_ask(question, 1, out) == 0) { return 0; }
+    store64(out + 8, 0);
+    if (f64_is_finite(load64(out)) == 0) { return 1; }     # beyond the largest f64
+    Evaluator_set_variable(_joshua_judge, "h", load64(out));
+    _joshua_text_cstr(t, "-h");
+    return _joshua_judge_ask(question, 1, out + 8);
+}
+
+# Tells it of two places: (a, b, c) and (x, y, z).
+fn _joshua_judge_places(p: *HVec3d, q: *HVec3d): i64 {
+    Evaluator_set_variable(_joshua_judge, "a", p.x);
+    Evaluator_set_variable(_joshua_judge, "b", p.y);
+    Evaluator_set_variable(_joshua_judge, "c", p.z);
+    Evaluator_set_variable(_joshua_judge, "x", q.x);
+    Evaluator_set_variable(_joshua_judge, "y", q.y);
+    return Evaluator_set_variable(_joshua_judge, "z", q.z);
+}
+
+# Adds a setting to a question, as the decimal that it is.
+fn _joshua_judge_setting(t: *JoshuaText, x: f64): i64 {
+    var digits: u8[32];
+    _joshua_text_cstr(t, "(");
+    _joshua_text_bytes(t, &digits, fmt_float_serde_buf(x, &digits));
+    return _joshua_text_cstr(t, ")");
+}
+
 # A radius, ready for many questions: whoever's square distance, as f64s work it out, is below `inside` is within it,
 # and above `outside` is not. Between the two it takes a closer look.
 struct JoshuaReach { radius: f64; square: f64; inside: f64; outside: f64; }
@@ -1439,22 +1482,16 @@ fn _joshua_over(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
 #must_use
 fn _joshua_within_exactly(p: *HVec3d, q: *HVec3d, radius: f64): i64 {
     if (_joshua_judge_there() == 0) { return -1; }
-    Evaluator_set_variable(_joshua_judge, "x", p.x);
-    Evaluator_set_variable(_joshua_judge, "y", p.y);
-    Evaluator_set_variable(_joshua_judge, "z", p.z);
-    Evaluator_set_variable(_joshua_judge, "a", q.x);
-    Evaluator_set_variable(_joshua_judge, "b", q.y);
-    Evaluator_set_variable(_joshua_judge, "c", q.z);
-    var digits: u8[32];
+    _joshua_judge_places(p, q);
     var b: u8[96];
     var t: JoshuaText;
+    var yes: f64[1];
     _joshua_text_begin(&t, &b, 96);
-    _joshua_text_cstr(&t, "(x-a)^2+(y-b)^2+(z-c)^2<=(");
-    _joshua_text_bytes(&t, &digits, fmt_float_serde_buf(radius, &digits));
-    _joshua_text_cstr(&t, ")^2");
-    var yes: f64 = Evaluator_eval_exact(_joshua_judge, &b);
-    if (eval_err(_joshua_judge) != ABACO_ERR_NONE) { return -1; }
-    return yes == 1.0;
+    _joshua_text_cstr(&t, "(x-a)^2+(y-b)^2+(z-c)^2<=");
+    _joshua_judge_setting(&t, radius);
+    _joshua_text_cstr(&t, "^2");
+    if (_joshua_judge_ask(&b, 0, &yes) == 0) { return -1; }
+    return yes[0] == 1.0;
 }
 
 # The smallest f64 above a finite x, which is not below 0.
@@ -1516,17 +1553,15 @@ fn _joshua_clock_time(c: *JoshuaClock, ticks, out: *f64): i64 {
         return 1;
     }
     if (_joshua_judge_there() == 0) { return 0; }
-    var digits: u8[32];
     var b: u8[96];
     var t: JoshuaText;
     _joshua_text_begin(&t, &b, 96);
     _joshua_text_int(&t, ticks);
-    _joshua_text_cstr(&t, "*(");
-    _joshua_text_bytes(&t, &digits, fmt_float_serde_buf(c.scale, &digits));
-    _joshua_text_cstr(&t, ")/");
+    _joshua_text_cstr(&t, "*");
+    _joshua_judge_setting(&t, c.scale);
+    _joshua_text_cstr(&t, "/");
     _joshua_text_int(&t, c.rate);
-    out[0] = Evaluator_eval_exact(_joshua_judge, &b);
-    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
+    return _joshua_judge_ask(&b, 0, out);
 }
 
 # --- walk.cyr ---
@@ -1705,12 +1740,7 @@ fn _joshua_walk_at(w: *JoshuaWalk): *HVec3d {
 #must_use
 fn _joshua_walk_tell(w: *JoshuaWalk, to: *HVec3d): i64 {
     if (_joshua_judge_there() == 0) { return 0; }
-    Evaluator_set_variable(_joshua_judge, "a", w.from.x);
-    Evaluator_set_variable(_joshua_judge, "b", w.from.y);
-    Evaluator_set_variable(_joshua_judge, "c", w.from.z);
-    Evaluator_set_variable(_joshua_judge, "x", to.x);
-    Evaluator_set_variable(_joshua_judge, "y", to.y);
-    Evaluator_set_variable(_joshua_judge, "z", to.z);
+    _joshua_judge_places(_joshua_walk_from(w), to);
     Evaluator_set_variable(_joshua_judge, "s", w.done);
     return Evaluator_set_variable(_joshua_judge, "t", w.done2) == 0;
 }
@@ -1720,26 +1750,11 @@ const _JOSHUA_LEG = "sqrt((x-a)^2+(y-b)^2+(z-c)^2)";
 
 # Adds the way of a tick to a question, as a fraction of settings: `(3.0)*(1.0)/60`.
 fn _joshua_walk_way(t: *JoshuaText, w: *JoshuaWalk): i64 {
-    var digits: u8[32];
-    _joshua_text_cstr(t, "(");
-    _joshua_text_bytes(t, &digits, fmt_float_serde_buf(w.speed, &digits));
-    _joshua_text_cstr(t, ")*(");
-    _joshua_text_bytes(t, &digits, fmt_float_serde_buf(w.scale, &digits));
-    _joshua_text_cstr(t, ")/");
+    _joshua_judge_setting(t, w.speed);
+    _joshua_text_cstr(t, "*");
+    _joshua_judge_setting(t, w.scale);
+    _joshua_text_cstr(t, "/");
     return _joshua_text_int(t, w.rate);
-}
-
-# Asks abaco. 1 when the nearest f64 is in `out`. `zero` says that a difference may be 0 without abaco being able to
-# prove it, and is 0 then.
-#must_use
-fn _joshua_walk_ask(question, zero, out: *f64): i64 {
-    out[0] = Evaluator_eval_exact(_joshua_judge, question);
-    var bad = eval_err(_joshua_judge);
-    if (zero == 1 && bad == ABACO_ERR_UNDECIDED) {
-        out[0] = 0.0;
-        return 1;
-    }
-    return bad == ABACO_ERR_NONE;
 }
 
 # Where somebody faces who goes from `from` to `to`, which are not one above the other. 0 without memory. abaco is told
@@ -1752,7 +1767,7 @@ fn _joshua_walk_face(w: *JoshuaWalk, from: *HVec3d, to: *HVec3d, yaw: *f64): i64
         yaw[0] = ganita_f64_atan2_cr(x, z);                # 0 is no -0 here, so that half a turn is π (C12)
         return 1;
     }
-    return _joshua_walk_tell(w, to) == 1 && _joshua_walk_ask("atan2(a-x,c-z)", 0, yaw) == 1;
+    return _joshua_walk_tell(w, to) == 1 && _joshua_judge_ask("atan2(a-x,c-z)", 0, yaw) == 1;
 }
 
 # Works out when a leg is over, and where they face on it. 0 without memory.
@@ -1798,7 +1813,7 @@ fn _joshua_walk_count(w: *JoshuaWalk, to: *HVec3d): i64 {
     _joshua_text_cstr(&t, ")/(");
     _joshua_walk_way(&t, w);
     _joshua_text_cstr(&t, ")");
-    if (_joshua_walk_ask(&b, 0, &x) == 0) { return 0; }
+    if (_joshua_judge_ask(&b, 0, &x) == 0) { return 0; }
     var never: f64 = 0x43D0000000000000;                   # 2^62
     if (x[0] >= never) {
         w.arrives = 0x7FFFFFFFFFFFFFFF;
@@ -1810,7 +1825,7 @@ fn _joshua_walk_count(w: *JoshuaWalk, to: *HVec3d): i64 {
     # So near to a whole number of ticks that the nearest f64 is that: is it a little less, a little more, or exact?
     _joshua_text_cstr(&t, "-");
     _joshua_text_int(&t, w.arrives - 1);
-    if (_joshua_walk_ask(&b, 1, &x) == 0) { return 0; }
+    if (_joshua_judge_ask(&b, 1, &x) == 0) { return 0; }
     if (x[0] <= 0.0) { w.arrives = w.arrives - 1; }
     w.exactly = x[0] == 0.0;
     return 1;
@@ -1822,9 +1837,9 @@ fn _joshua_walk_add(w: *JoshuaWalk, to: *HVec3d): i64 {
     var x: f64[1];
     var y: f64[1];
     if (_joshua_walk_tell(w, to) == 0) { return 0; }
-    if (_joshua_walk_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)", 0, &x) == 0) { return 0; }
+    if (_joshua_judge_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)", 0, &x) == 0) { return 0; }
     Evaluator_set_variable(_joshua_judge, "h", x[0]);
-    if (_joshua_walk_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)-h", 1, &y) == 0) { return 0; }
+    if (_joshua_judge_ask("s+t+sqrt((x-a)^2+(y-b)^2+(z-c)^2)-h", 1, &y) == 0) { return 0; }
     w.done = x[0];
     w.done2 = y[0];
     return 1;
@@ -1868,7 +1883,7 @@ fn _joshua_walk_exact(w: *JoshuaWalk, k, out: *f64): i64 {
     _joshua_walk_way(&t, w);
     _joshua_text_cstr(&t, "-s-t)/");
     _joshua_text_cstr(&t, _JOSHUA_LEG);
-    return _joshua_walk_ask(&b, 1, out);
+    return _joshua_judge_ask(&b, 1, out);
 }
 
 # Where an axis begins, and how far it goes, for abaco.
@@ -1908,6 +1923,9 @@ fn _joshua_walk_quick(w: *JoshuaWalk, k, out: *f64): i64 {
 fn _joshua_walk_learn(w: *JoshuaWalk, to: *HVec3d): i64 {
     var b: u8[256];
     var t: JoshuaText;
+    var p = w;
+    var begin = p + offsetof(JoshuaWalk, begin);
+    var step = p + offsetof(JoshuaWalk, step);
     var from: *f64 = _joshua_walk_from(w);
     var goal: *f64 = to;
     if (_joshua_walk_tell(w, to) == 0) { return 0; }
@@ -1922,26 +1940,16 @@ fn _joshua_walk_learn(w: *JoshuaWalk, to: *HVec3d): i64 {
         _joshua_walk_way(&t, w);
         _joshua_text_cstr(&t, "/");
         _joshua_text_cstr(&t, _JOSHUA_LEG);
-        if (_joshua_walk_two(&b, &t, w, offsetof(JoshuaWalk, step) + 16 * k) == 0) { return 0; }
+        if (_joshua_judge_two(&b, &t, step + 16 * k) == 0) { return 0; }
         if (w.done == 0.0) { continue; }
         _joshua_text_begin(&t, &b, 256);
         _joshua_text_cstr(&t, axis);
         _joshua_text_cstr(&t, "*(0-s-t)/");
         _joshua_text_cstr(&t, _JOSHUA_LEG);
-        if (_joshua_walk_two(&b, &t, w, offsetof(JoshuaWalk, begin) + 16 * k) == 0) { return 0; }
+        if (_joshua_judge_two(&b, &t, begin + 16 * k) == 0) { return 0; }
     }
     w.known = 2;
     return 1;
-}
-
-# Puts the answer to a question into the two numbers at `field` of a walk: the nearest f64, and what is missing to it.
-#must_use
-fn _joshua_walk_two(question, t: *JoshuaText, w: *JoshuaWalk, field): i64 {
-    var p = w;
-    if (_joshua_walk_ask(question, 1, p + field) == 0) { return 0; }
-    Evaluator_set_variable(_joshua_judge, "h", load64(p + field));
-    _joshua_text_cstr(t, "-h");
-    return _joshua_walk_ask(question, 1, p + field + 8);
 }
 
 # --- grid.cyr ---
@@ -2012,8 +2020,7 @@ fn _joshua_snap_exactly(size: f64, spacing: f64, out: *f64): i64 {
     _joshua_text_cstr(&t, ")+1/2)*(");
     _joshua_text_bytes(&t, &digits, n);
     _joshua_text_cstr(&t, ")");
-    out[0] = Evaluator_eval_exact(_joshua_judge, &b);
-    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
+    return _joshua_judge_ask(&b, 0, out);
 }
 
 # Where somebody is who stands at `x` and moves as far as from `from` to `to`, to the nearest f64: 1, or 0 without
@@ -2027,8 +2034,7 @@ fn _joshua_go_along(x: f64, from: f64, to: f64, out: *f64): i64 {
     Evaluator_set_variable(_joshua_judge, "x", x);
     Evaluator_set_variable(_joshua_judge, "a", from);
     Evaluator_set_variable(_joshua_judge, "b", to);
-    out[0] = Evaluator_eval_exact(_joshua_judge, "x+b-a");
-    return eval_err(_joshua_judge) == ABACO_ERR_NONE;
+    return _joshua_judge_ask("x+b-a", 0, out);
 }
 
 # --- entity.cyr ---
@@ -6501,7 +6507,8 @@ const _JOSHUA_PATIENCE = 60;
 # `decision` is what was decided for the next tick, or 0. `blocked` is 1 when there was no way to `unreachable`, which
 # was tried at the age of `tried_at`. `on_the_way` counts the ticks in which a script has waited for the NPC to arrive.
 # `in_sight` has the IDs of whoever it saw last. `last_action` is what it did last, or 0, and `again` whether it did the
-# same before. `ticks_alive` is its age. `tick_secs` is the length of a tick in seconds, for feelings.
+# same before. `ticks_alive` is its age. `tick_secs` is the length of a tick in seconds, a setting; it counts for an NPC
+# that is ticked alone, and in a simulation that one's ticks do (C37). `feelings` belongs to joshua-feelings.
 # rust src/npc.rs: Npc, Npc::with_tick_secs
 struct JoshuaNpc {
     config: *JoshuaNpcConfig;
@@ -6519,7 +6526,34 @@ struct JoshuaNpc {
     again;
     ticks_alive;
     tick_secs: f64;
+    feelings;
 }
+
+# What the bundle joshua-feelings does for an NPC, as addresses of functions. They are 0 without it, and then nobody
+# feels anything:
+#
+#     feel(n, look: *JoshuaNpcLook, err): Result   lets an NPC feel a tick, before it remembers anything of it. `Ok`
+#                                                  with a vec of what it remembers of that, or 0, and room for two more
+#     free(feelings)                               gives them back
+#     save(d: *JoshuaJson, v, n): i64              puts them into bayan's value of an NPC, and returns that, or 0
+#     load(d: *JoshuaJson, v, n): Result           reads them from there
+var _joshua_npc_feel = 0;
+var _joshua_npc_feelings_free = 0;
+var _joshua_npc_feelings_save = 0;
+var _joshua_npc_feelings_load = 0;
+
+# Registers them, all together.
+fn _joshua_npc_feelings_by(feel, free, save, load): i64 {
+    _joshua_npc_feel = feel;
+    _joshua_npc_feelings_free = free;
+    _joshua_npc_feelings_save = save;
+    _joshua_npc_feelings_load = load;
+    return 0;
+}
+
+# A tick as feelings need it: whom the NPC sees and from where, and how long the tick is. That is `scale` / `rate`
+# seconds, and the scale is a setting; with a rate of 0 it is the scale alone, for an NPC outside of a simulation.
+struct JoshuaNpcLook { tick; rate; scale: f64; seen; place: *HVec3d; }
 
 # What an address of an NPC is, for whoever got it from a Result or a list.
 #must_use
@@ -6562,6 +6596,7 @@ fn joshua_npc_free(n: *JoshuaNpc): i64 {
     joshua_npc_action_free(n.last_action);
     _joshua_walk_drop(_joshua_npc_walk_of(n));
     if (n.in_sight != 0) { vec_free_a(fl_allocator(), n.in_sight); }
+    if (n.feelings != 0) { fncall1(_joshua_npc_feelings_free, n.feelings); }
     return free_via(fl_allocator(), n);
 }
 
@@ -6731,6 +6766,15 @@ fn _joshua_npc_sees_others(n: *JoshuaNpc, seen): i64 {
     return 0;
 }
 
+# Whether an NPC has seen somebody in the tick before.
+#must_use
+fn _joshua_npc_saw_before(n: *JoshuaNpc, id: *JoshuaEntityId): i64 {
+    for (var i = 0; i < vec_len(n.in_sight); i += 2) {
+        if (vec_get(n.in_sight, i) == id.high && vec_get(n.in_sight, i + 1) == id.low) { return 1; }
+    }
+    return 0;
+}
+
 # The IDs of those in sight, in a list as `in_sight` is. 0 without memory.
 #must_use
 fn _joshua_npc_ids_of(seen): i64 {
@@ -6842,9 +6886,18 @@ fn _joshua_npc_select(n: *JoshuaNpc, out: *JoshuaNpcAction): i64 {
 #
 # It remembers only what is new: whoever it sees when they are others than in the tick before, and what it does when
 # that is something else. Otherwise its memory would reach back for a second or two.
+#
+# With joshua-feelings it feels what it sees. A tick is `tick_secs` long then; when that is no number above 0, no time
+# passes for its feelings.
 # rust src/npc.rs: Npc::tick
 #must_use
 fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Result {
+    return _joshua_npc_tick_of(n, w, tick, 0, n.tick_secs, err);
+}
+
+# The same for a tick that is as long as JoshuaNpcLook says.
+#must_use
+fn _joshua_npc_tick_of(n: *JoshuaNpc, w: *JoshuaWorld, tick, rate, scale: f64, err: *JoshuaError): Result {
     var seen = _joshua_npc_look(n, w, err)?;
     var place: *HVec3d = joshua_entity_position(joshua_world_get(w, joshua_npc_entity_id(n)));
     var chosen: JoshuaNpcAction;
@@ -6854,6 +6907,7 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
     var saw = 0;
     var did = 0;
     var action = 0;
+    var felt = 0;
     var t = Ok;
     var v = 0;
     if (_joshua_npc_sees_others(n, seen) == 1) {
@@ -6862,7 +6916,6 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
         if (t == Ok) { saw = v; }
         if (ids == 0) { t, v = _joshua_npc_no_memory(err); }
     }
-    vec_free_a(fl_allocator(), seen);
     var again = n.last_action != 0 && joshua_npc_action_same(n.last_action, &chosen) == 1;
     if (t == Ok && again == 0) {
         t, v = joshua_memory_entry_acted(tick, &chosen, err);
@@ -6873,6 +6926,12 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
         }
     }
     if (t == Ok && _joshua_npc_memory_room(n.memory, 2) == 0) { t, v = _joshua_npc_no_memory(err); }
+    if (t == Ok && _joshua_npc_feel != 0) {                # the last one that can fail, for feelings change in it
+        var look = JoshuaNpcLook { tick, rate, scale, seen, place };
+        t, v = fncall3(_joshua_npc_feel, n, &look, err);
+        if (t == Ok) { felt = v; }
+    }
+    vec_free_a(fl_allocator(), seen);
     if (t == Err) {
         if (ids != 0) { vec_free_a(fl_allocator(), ids); }
         joshua_memory_entry_free(saw);
@@ -6884,6 +6943,10 @@ fn joshua_npc_tick(n: *JoshuaNpc, w: *JoshuaWorld, tick, err: *JoshuaError): Res
         _joshua_npc_memory_add(n.memory, saw);
         vec_free_a(fl_allocator(), n.in_sight);
         n.in_sight = ids;
+    }
+    if (felt != 0) {
+        for (var i = 0; i < vec_len(felt); i += 1) { _joshua_npc_memory_add(n.memory, vec_get(felt, i)); }
+        vec_free_a(fl_allocator(), felt);
     }
     if (did != 0) {
         _joshua_npc_memory_add(n.memory, did);
@@ -7107,6 +7170,7 @@ fn joshua_simulation_tick_npcs_on(s: *JoshuaSimulation, npcs, find, ctx, err: *J
     if (actors == 0) { return _joshua_npc_no_memory(err); }
     var tick = joshua_simulation_tick_count(s) + 1;
     var w: *JoshuaWorld = joshua_simulation_world(s);
+    var c: *JoshuaSimulationConfig = joshua_simulation_config(s);
     var t = Ok;
     var v = 0;
     for (var i = 0; i < count && t == Ok; i += 1) {
@@ -7116,7 +7180,7 @@ fn joshua_simulation_tick_npcs_on(s: *JoshuaSimulation, npcs, find, ctx, err: *J
         a.there = e != 0 && e.active != 0;
         if (a.there == 0) { continue; }
         a.place = e.position;
-        t, v = joshua_npc_tick(a.npc, w, tick, err);
+        t, v = _joshua_npc_tick_of(a.npc, w, tick, c.tick_rate_hz, c.time_scale, err);
         a.action = v;
     }
     for (var i = 0; i < count && t == Ok; i += 1) {
@@ -7430,7 +7494,9 @@ fn _joshua_npc_value(d: *JoshuaJson, n: *JoshuaNpc): i64 {
     v = _joshua_json_put(d, v, "in_sight", seen);
     v = _joshua_json_put(d, v, "last_action", _joshua_npc_maybe_action_value(d, n.last_action));
     v = _joshua_json_put(d, v, "ticks_alive", bayan_json_v_uint_new_a(d.tree, n.ticks_alive));
-    return _joshua_json_put(d, v, "tick_secs", _joshua_json_f64(d, "tick_secs", n.tick_secs));
+    v = _joshua_json_put(d, v, "tick_secs", _joshua_json_f64(d, "tick_secs", n.tick_secs));
+    if (_joshua_npc_feelings_save == 0 || v == 0) { return v; }
+    return fncall3(_joshua_npc_feelings_save, d, v, n);
 }
 
 # How far somebody has walked as bayan's value, or null for who stands or hasn't set off yet.
@@ -7468,6 +7534,7 @@ fn _joshua_npc_read(d: *JoshuaJson, v): Result {
     }
     var n: *JoshuaNpc = joshua_npc_of(x);
     t, x = _joshua_npc_fill(d, v, n);
+    if (t == Ok && _joshua_npc_feelings_load != 0) { t, x = fncall3(_joshua_npc_feelings_load, d, v, n); }
     if (t == Ok) { return Ok(n); }
     joshua_npc_free(n);
     return Err(x);

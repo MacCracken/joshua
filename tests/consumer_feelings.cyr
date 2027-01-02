@@ -1,0 +1,67 @@
+# consumer_feelings.cyr — a program that takes the bundle joshua-feelings as a game does, behind the core and bhava. See
+# consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/abaco.cyr"
+include "lib/tyche.cyr"
+include "lib/joshua.cyr"
+include "lib/bhava-f64.cyr"
+include "lib/joshua-feelings.cyr"
+
+# An NPC with an entity in a world, or 0.
+fn somebody(w: *JoshuaWorld, name: Str, x: f64): *JoshuaNpc {
+    var t, e = joshua_entity_new(name, JOSHUA_ENTITY_NPC, 0);
+    if (t == Err) { return joshua_npc_of(0); }
+    hvec3d_set(joshua_entity_position(e), x, 0.0, 0.0);
+    t, e = joshua_world_spawn(w, e, 0);
+    var u, s = joshua_reasoning_strategy_random(0);
+    var k, c = joshua_npc_config_new(name, 0);
+    if (t == Err || u == Err || k == Err) { return joshua_npc_of(0); }
+    k, c = joshua_npc_new(joshua_npc_config_of(c), joshua_entity_id(e), joshua_reasoning_strategy_of(s), 0);
+    if (k == Err) { return joshua_npc_of(0); }
+    return joshua_npc_of(c);
+}
+
+# Ends with 0 when Bea sees her friend Anna, who is happy, is happy herself, and still is when she was saved and loaded.
+fn main(): i64 {
+    alloc_init();
+    #ifdef JOSHUA_LOGGING
+    joshua_log_init();
+    #endif
+    var err: JoshuaError;
+    var t, v = joshua_feelings_start(&err);
+    if (t == Err) { return 1; }
+    var u, s = joshua_simulation_new(0, &err);
+    if (u == Err) { return 2; }
+    var sim: *JoshuaSimulation = joshua_simulation_of(s);
+    var anna: *JoshuaNpc = somebody(joshua_simulation_world(sim), "Anna", 0.0);
+    var bea: *JoshuaNpc = somebody(joshua_simulation_world(sim), "Bea", 1.0);
+    if (anna == 0 || bea == 0) { return 3; }
+    var npcs = vec_new();
+    vec_push(npcs, anna);
+    vec_push(npcs, bea);
+    t, v = joshua_simulation_start(sim, &err);
+    t, v = joshua_npc_stimulate(anna, BHV_EMOTION_JOY, 0.8, 0, &err);
+    if (t == Err) { return 4; }
+    t, v = joshua_npc_record_interaction(bea, "Anna", 0.5, 0.25, &err);
+    if (t == Err) { return 5; }
+    t, v = joshua_simulation_tick_npcs(sim, npcs, &err);
+    if (t == Err) { return 6; }
+    t, v = joshua_simulation_apply_mood_contagion(sim, npcs, &err);
+    if (t == Err) { return 7; }
+    var mood: Bhv64MoodVector;
+    joshua_npc_mood(bea, &mood);
+    if (mood.joy < 0.1499 || mood.joy > 0.15 || joshua_npc_mood_state(bea) != BHV_MOOD_STATE_CONTENT) { return 8; }
+    t, v = joshua_npc_to_json(bea, default_alloc(), &err);
+    if (t == Err) { return 9; }
+    t, v = joshua_npc_from_json(v, &err);
+    if (t == Err) { return 10; }
+    var again: Bhv64MoodVector;
+    joshua_npc_mood(joshua_npc_of(v), &again);
+    if (again.joy != mood.joy) { return 11; }
+    println("Bea is happy, too");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

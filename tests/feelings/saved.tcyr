@@ -1,0 +1,277 @@
+# saved.tcyr — NPCs with feelings as JSON: what is written, what is refused, and that a game goes on in the same bits
+# after it was saved.
+
+# An NPC that has been through something: who it knows, what goes on, and a mood that has faded for a while.
+fn experienced(): *JoshuaNpc {
+    begin(20);
+    var n: *JoshuaNpc = add("Anna", 0.0);
+    fades(n, 7.5);
+    knows(n, "Bea", 0.5);
+    knows(n, "Carl", -0.25);
+    stimulate(n, BHV_EMOTION_JOY, 0.8, 0);
+    stimulate(n, BHV_EMOTION_TRUST, -0.3, 0);
+    var trust: i64[1];
+    trust[0] = BHV_EMOTION_TRUST;
+    bhv64_emotional_state_add_active_cause(state(n), "feud", 4, &trust, 1);
+    run(33);
+    return n;
+}
+
+# A text is refused with these words when one piece of it is another.
+fn refused_with(text: Str, old: cstring, new: cstring, why: cstring): i64 {
+    var at = strstr(str_cstr(text), old);
+    if (at < 0) { return assert_streq("", old, "the text has it"); }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_sub(text, 0, at));
+    str_builder_add_cstr(sb, new);
+    str_builder_add(sb, str_sub(text, at + strlen(old), str_len(text) - at - strlen(old)));
+    var t, v = joshua_npc_from_json(str_builder_build(sb), err);
+    return refused(t, why);
+}
+
+# What is written is read back as the same.
+fn test_json() {
+    test_group("feelings as JSON");
+    var n: *JoshuaNpc = experienced();
+    var text: Str = json(n);
+    var t, v = joshua_npc_from_json(text, err);
+    var back: *JoshuaNpc = joshua_npc_of(must(t, v));
+    assert_eq(str_eq(json(back), text), 1, "saved, loaded and saved again is the same text");
+    assert(feels(back, BHV_EMOTION_JOY) == feels(n, BHV_EMOTION_JOY), "it feels the same");
+    assert(feels(back, BHV_EMOTION_TRUST) == -0.3, "a feud goes on");
+    assert(joshua_npc_relationship_to(back, "Carl").affinity == -0.25, "and it knows the same people");
+    str_println(text);
+    joshua_npc_free(back);
+    end();
+    begin(60);
+    text = json(add("new", 0.0));
+    t, v = joshua_npc_from_json(text, err);
+    back = joshua_npc_of(must(t, v));
+    assert_eq(str_eq(json(back), text), 1, "so is one that has never felt anything");
+    joshua_npc_free(back);
+    return end();
+}
+
+# What joshua never writes (D17).
+fn test_refused() {
+    test_group("what is refused");
+    var n: *JoshuaNpc = experienced();
+    var text: Str = json(n);
+    end();
+    refused_with(text, "\"emotional_state\":", "\"emotional_stat\":",
+      "invalid parameter: `emotional_state` is missing");
+    refused_with(text, "\"arousal\":0.0", "\"arousa\":0.0", "invalid parameter: `arousal` is missing");
+    refused_with(text, "\"arousal\":0.0", "\"arousal\":false",
+      "invalid parameter: `arousal` is of another kind than what bhava writes");
+    refused_with(text, "\"arousal\":0.0", "\"arousal\":0.0,\"arousal\":0.0",
+      "invalid parameter: `arousal` is there twice");
+    refused_with(text, "\"arousal\":0.0", "\"arousal\":7",
+      "invalid parameter: `arousal` says something that it never has");
+    refused_with(text, "\"arousal\":0.0", "\"arousal\":1e999",
+      "invalid parameter: `arousal` has a number that is too large");
+    refused_with(text, "\"arousal\":0.0", "\"arousal\":0.5",
+      "invalid parameter: `mood` isn't what `from` has become after `ticks`");
+    refused_with(text, "\"decay_half_life_secs\":7.5", "\"decay_half_life_secs\":-7.5",
+      "invalid parameter: `decay_half_life_secs` has to be above 0");
+    refused_with(text, "\"decay_half_life_secs\":7.5", "\"decay_half_life_secs\":7.25",
+      "invalid parameter: `mood` isn't what `from` has become after `ticks`");
+    refused_with(text, "\"active_causes\":[", "\"active_causes\":[7,",
+      "invalid parameter: `emotional_state` has something in a list that bhava never writes");
+    refused_with(text, "\"active_causes\":[", "\"active_cause\":[", "invalid parameter: `active_causes` is missing");
+    refused_with(text, "\"active_causes\":[", "\"active_causes\":[{\"id\":\"feud\",\"emotions\":[\"Joy\"]},",
+      "invalid parameter: `active_causes` has more than 64 causes, or the same one or an emotion twice");
+    refused_with(text, "[\"Trust\"]", "[\"Trust\",\"Trust\"]",
+      "invalid parameter: `active_causes` has more than 64 causes, or the same one or an emotion twice");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "\"active_causes\":[");
+    for (var i = 0; i < 64; i += 1) {
+        str_builder_add_cstr(sb, "{\"id\":\"");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\",\"emotions\":[]},");
+    }
+    refused_with(text, "\"active_causes\":[", str_cstr(str_builder_build(sb)),
+      "invalid parameter: `active_causes` has more than 64 causes, or the same one or an emotion twice");
+    refused_with(text, "\"affinity\":0.5", "\"affinity\":1.5",
+      "invalid parameter: relationships[0]: `affinity` has to be from -1 to 1");
+    refused_with(text, "\"affinity\":-0.25,\"trust\":0.5", "\"affinity\":-0.25,\"trust\":-0.5",
+      "invalid parameter: relationships[1]: `trust` has to be from 0 to 1");
+    refused_with(text, "\"Carl\"", "\"Bea\"",
+      "invalid parameter: relationships[1]: `target` is there twice for this `source`");
+    refused_with(text, "\"mood_time\":", "\"mood_tim\":", "invalid parameter: `mood_time` is missing");
+    refused_with(text, "\"ticks\":33", "\"ticks\":34", "invalid parameter: `ticks` can't be above `tick`");
+    refused_with(text, "\"ticks\":33", "\"ticks\":32",
+      "invalid parameter: `mood` isn't what `from` has become after `ticks`");
+    refused_with(text, "\"tick_rate_hz\":20", "\"tick_rate_hz\":-1",
+      "invalid parameter: `tick_rate_hz` has to be a whole number from 0 to 18446744073709551615");
+    refused_with(text, "\"time_scale\":1.0", "\"time_scale\":0.0",
+      "invalid parameter: `time_scale` has to be a number above 0");
+    refused_with(text, "\"tick_rate_hz\":20", "\"tick_rate_hz\":99999999999",
+      "invalid parameter: `tick_rate_hz` has to be from 1 to 4294967295");
+    return refused_with(text, "\"tick_rate_hz\":20,\"time_scale\":1.0", "\"tick_rate_hz\":0,\"time_scale\":-1.0",
+      "invalid parameter: `time_scale` can't be below 0");
+}
+
+# What can't be saved is an error when it is saved, and not when it is loaded.
+fn test_unsaved() {
+    test_group("what can't be saved");
+    begin(60);
+    var n: *JoshuaNpc = add("Anna", 0.0);
+    fades(n, F64_INFINITY);
+    var t, v = joshua_npc_to_json(n, default_alloc(), err);
+    refused(t, "invalid parameter: `emotional_state` has a number that is infinite or none, and can't be saved");
+    fades(n, 1.0);
+    knows(n, "Bea", 0.5);
+    joshua_npc_relationship_to(n, "Bea").affinity = F64_NAN;
+    t, v = joshua_npc_to_json(n, default_alloc(), err);
+    refused(t, "invalid parameter: `relationships` has a number that is infinite or none, and can't be saved");
+    return end();
+}
+
+# One of the things that can happen to NPCs, by its number. Returns whether it worked.
+fn happens(what): i64 {
+    var t = Ok;
+    var v = 0;
+    var anna: *JoshuaNpc = joshua_npc_of(vec_get(npcs, 0));
+    match what {
+        0 => { t, v = joshua_npc_tick(anna, joshua_simulation_world(sim), 35, err); }
+        1 => { t, v = joshua_npc_stimulate(anna, BHV_EMOTION_JOY, 0.1, 35, err); }
+        2 => { t, v = joshua_npc_record_interaction(anna, "Dora", 0.1, 0.1, err); }
+        3 => { t, v = joshua_simulation_apply_mood_contagion(sim, npcs, err); }
+        4 => { t, v = joshua_npc_emotional_state(joshua_npc_of(vec_get(npcs, 1)), err); }
+        5 => { t, v = joshua_npc_apply_mood_trigger(anna, praised, 35, err); }
+        _ => {
+            t, v = joshua_npc_from_json(text_, err);
+            if (t == Ok) { joshua_npc_free(joshua_npc_of(v)); }
+        }
+    }
+    return t == Ok;
+}
+var text_ = 0;                                             # an NPC as JSON
+var praised = 0;                                           # a trigger
+
+# With less and less memory refused: what fails has changed nothing, and nothing is lost.
+fn test_no_memory() {
+    test_group("without memory");
+    praised = alloc(sizeof(Bhv64MoodTrigger));
+    bhv64_trigger_praised(praised);
+    for (var what = 0; what < 7; what += 1) {
+        var n: *JoshuaNpc = experienced();
+        add("Bea", 1.0);
+        add("Carl", 2.0);
+        put("arrow", JOSHUA_ENTITY_PROJECTILE, 2.0);
+        put("bolt", JOSHUA_ENTITY_PROJECTILE, 3.0);
+        stimulate(joshua_npc_of(vec_get(npcs, 2)), BHV_EMOTION_JOY, 0.5, 0);
+        text_ = json(n);
+        var before = fl_live_count();
+        var whole = 1;
+        var failed = 0;
+        var worked = 0;
+        for (var left = 0; worked == 0 && whole == 1; left += 1) {
+            fl_fail_after(left);
+            worked = happens(what);
+            fl_fail_after(-1);
+            if (worked == 1) { break; }
+            failed = failed + 1;
+            whole = memeq(joshua_error_text(err), "out of memory", 13) == 1 && fl_live_count() == before
+            && str_eq(json(n), text_) == 1;
+        }
+        assert(whole == 1 && worked == 1, "what fails has changed nothing, and nothing is lost");
+        assert(failed > 0, "and it has failed");
+        end();
+    }
+    bhv64_mood_trigger_drop(praised);
+    return 0;
+}
+
+# ── a whole game ────────────────────
+
+# A ring of eight who like or dislike each other, in a game in which arrows fly.
+fn village() {
+    begin(50);
+    var names = "ABCDEFGH";
+    for (var i = 0; i < 8; i += 1) {
+        var n: *JoshuaNpc = add(str_new(names + i, 1), 3.0 * f64_from(i));
+        fades(n, 1.0 + f64_from(i));
+        n.config.perception_radius = 7.5;
+        for (var j = 1; j < 4; j += 1) { knows(n, str_new(names + (i + j) % 8, 1), f64_from(2 * j - 3) / 3.1); }
+    }
+    return stimulate(joshua_npc_of(vec_get(npcs, 0)), BHV_EMOTION_JOY, 0.9, 0);
+}
+
+# So many ticks of it.
+fn live(ticks) {
+    for (var k = 0; k < ticks; k += 1) {
+        var tick = joshua_simulation_tick_count(sim) + 1;
+        if (tick % 9 == 0) { put("arrow", JOSHUA_ENTITY_PROJECTILE, joshua_simulation_rand_range(sim, 0.0, 24.0)); }
+        if (tick % 7 == 0) { stimulate(joshua_npc_of(vec_get(npcs, tick % 8)), tick % 6, 0.3, tick); }
+        run(1);
+        spread();
+    }
+    return 0;
+}
+
+# All NPCs as one text.
+fn all_of_them(): Str {
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(npcs); i += 1) { str_builder_add(sb, json(joshua_npc_of(vec_get(npcs, i)))); }
+    return str_builder_build(sb);
+}
+
+# A game that is saved and loaded on the way goes on as if nothing had been (0002, and 0.2.0's tests/determinism.rs).
+fn test_game() {
+    test_group("a game that is saved on the way");
+    village();
+    live(150);
+    var half: Str = all_of_them();
+    var t, game = joshua_simulation_copy(sim, err);
+    must(t, game);
+    live(150);
+    var whole: Str = all_of_them();
+    # The same from the half on, with NPCs that were loaded.
+    var first = sim;
+    var others = npcs;
+    var back = vec_with_capacity_a(fl_allocator(), 8);
+    sim = game;
+    npcs = back;
+    var at = 0;
+    for (var i = 0; i < 8; i += 1) {
+        var end_ = at + 1;
+        while (end_ < str_len(half) && memeq(str_data(half) + end_, "{\"config\":", 10) == 0) { end_ = end_ + 1; }
+        var v = 0;
+        t, v = joshua_npc_from_json(str_sub(half, at, end_ - at), err);
+        vec_push_a(fl_allocator(), back, must(t, v));
+        at = end_;
+    }
+    live(150);
+    assert_eq(str_eq(all_of_them(), whole), 1, "to the last bit");
+    var h = 0xCBF29CE484222325;
+    for (var k = 0; k < str_len(whole); k += 1) { h = (h ^ load8(str_data(whole) + k)) * 0x100000001B3; }
+    fmt_int(h);
+    println(" are the feelings of a village");
+    end();
+    sim = first;
+    npcs = others;
+    return end();
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var t, v = joshua_feelings_start(err);
+    must(t, v);
+    var live_ = fl_live_count();
+    test_json();
+    test_refused();
+    test_unsaved();
+    test_no_memory();
+    test_game();
+    assert_eq(fl_live_count(), live_, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

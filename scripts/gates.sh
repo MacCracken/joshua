@@ -42,14 +42,18 @@ part_hygiene() {
     local f
     for f in $(find src tests docs/examples scripts -name '*.*cyr' 2> /dev/null | sort); do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
-        # The consumer includes dist/, which it only finds in its own project: `dist` lints it there.
-        [ "$f" = tests/consumer.cyr ] || ! cyrius lint "$f" 2>&1 | grep 'warn line\|^error' || bad "lint of $f"
+        # The consumers include dist/, which they only find in their own project: `dist` lints them there.
+        [[ $f == tests/consumer*.cyr ]] || ! cyrius lint "$f" 2>&1 | grep 'warn line\|^error' || bad "lint of $f"
         ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
     done
     cyrius build src/main.cyr "$OUT/joshua" > "$OUT/build.log" 2>&1 || { tail -5 "$OUT/build.log"; bad "the program does not build"; }
     ! grep 'warning:' "$OUT/build.log" || bad "warnings in the program"
     "$OUT/joshua" > "$OUT/joshua.log" 2>&1 || bad "the program does not run"
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
+    # What is compiled here gets the library's modules by [build], and the bundles by [lib] and [lib.<name>].
+    [ "$(listed build)" = "$(listed lib)" ] || bad "[build] and [lib] in cyrius.cyml have other modules"
+    diff <(for f in $(sed -n 's/^\[\(lib.*\)\]$/\1/p' cyrius.cyml); do listed "$f"; done | sort) <(find src -name '*.cyr' ! -name main.cyr | sort) || bad "a module of src/ is in no bundle, or in two of them"
+    named lib.feelings tests/feelings/test.cyml tests/feelings_logging/test.cyml tests/answers.cyr
     python3 scripts/check_docs.py || bad "links"
 }
 
@@ -71,27 +75,40 @@ answers() { # answers <program> [flags...]: builds tests/answers.cyr
     cyrius build "$@" tests/answers.cyr "$out" > "$out.log" 2>&1 || { tail -5 "$out.log"; bad "the answers do not build"; }
     ! grep 'warning:' "$out.log" || bad "warnings in the answers"
 }
-modules() { sed -n "/^\[$1\]/,/^]/p" cyrius.cyml | grep '^    "src/'; }
-STANDS_ON="lib/hisab.cyr lib/abaco.cyr lib/tyche.cyr" # what a game lists itself, beside dist/
-consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: tests/consumer.cyr in a project of its own
-    local d="$OUT/consumer-$1" how=$2 leaves="\"syscalls\", \"alloc\"$3" log="$OUT/consumer-$1.log" leaf
+listed() { sed -n "/^\[$1\]/,/^]/s/^    \"\(src\/.*\)\",\$/\1/p" cyrius.cyml; } # the modules of a section of cyrius.cyml
+named() { # named <section> <file>...: whether each of these lists the modules of a bundle, for who compiles it here
+    local one=$1 f
+    shift
+    for f in "$@"; do
+        diff <(listed "$one") <(sed -n 's/^include "\(src\/.*\)"$/\1/p; s/^ *"..\/..\/\(src\/.*\)",$/\1/p' "$f") || bad "$f and [$one] in cyrius.cyml have other modules"
+    done
+}
+consumers() { # the same as consumer for each program, while others are built
+    beside consumer "invalid parameter: a strange game" "lib/hisab.cyr lib/abaco.cyr lib/tyche.cyr" "$@"
+    beside consumer_feelings "Bea is happy, too" "lib/hisab.cyr lib/abaco.cyr lib/tyche.cyr lib/bhava-f64.cyr" "$@"
+}
+consumer() { # consumer <program> <what it says> <what it lists itself, beside dist/> <name> <how to run> <more stdlib modules> [flags...]
+    # Builds tests/<program>.cyr in a project of its own, and runs it.
+    local program=$1 says=$2 stands_on=$3
+    shift 3
+    local d="$OUT/$program-$1" how=$2 leaves="\"syscalls\", \"alloc\"$3" log="$OUT/$program-$1.log" leaf
     # shellcheck disable=SC2013,SC2086 # names without blanks
-    for leaf in $(grep -hv '^#' dist/joshua.deps) $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' $STANDS_ON | sort -u); do leaves="$leaves, \"$leaf\""; done
+    for leaf in $(grep -hv '^#' dist/*.deps) $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' $stands_on | sort -u); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
-    cp tests/consumer.cyr "$d/main.cyr"
+    cp "tests/$program.cyr" "$d/main.cyr"
     (cd "$d" && cyrius deps) > "$log" 2>&1 || { tail -3 "$log"; bad "the consumer's dependencies"; }
     # shellcheck disable=SC2086 # files without blanks
-    cp $STANDS_ON dist/*.cyr "$d/lib/"
-    ! (cd "$d" && cyrius lint main.cyr 2>&1) | grep 'warn line\|^error' || bad "lint of tests/consumer.cyr"
+    cp $stands_on dist/*.cyr "$d/lib/"
+    ! (cd "$d" && cyrius lint main.cyr 2>&1) | grep 'warn line\|^error' || bad "lint of tests/$program.cyr"
     shift 3
-    (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$log" 2>&1 || { tail -5 "$log"; bad "the consumer does not build with dist/ $*"; }
-    ! grep 'warning:' "$log" || bad "warnings in the consumer with dist/ $*"
+    (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$log" 2>&1 || { tail -5 "$log"; bad "$program.cyr does not build with dist/ $*"; }
+    ! grep 'warning:' "$log" || bad "warnings in $program.cyr with dist/ $*"
     # shellcheck disable=SC2086 # nothing, or a command
-    $how "$d/build/consumer.exe" > "$d/told" 2> /dev/null || bad "the consumer goes wrong with dist/ $*"
-    [ "$(tr -d '\r' < "$d/told")" = "invalid parameter: a strange game" ] || bad "the consumer says something else with dist/ $*"
+    $how "$d/build/consumer.exe" > "$d/told" 2> /dev/null || bad "$program.cyr goes wrong with dist/ $*"
+    [ "$(tr -d '\r' < "$d/told")" = "$says" ] || bad "$program.cyr says something else with dist/ $*"
 }
 beside() { # the same as consumer, while others are built
     room
@@ -100,15 +117,14 @@ beside() { # the same as consumer, while others are built
 part_dist() {
     local on="x86_64"
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib --all"; }
-    [ "$(modules build)" = "$(modules lib)" ] || bad "[build] and [lib] in cyrius.cyml have other modules"
     rm -f "$OUT/consumer.failed"
-    beside x86_64 "" ""
-    beside logging "" ', "sakshi", "io"' -D JOSHUA_LOGGING
-    if have qemu-aarch64; then beside aarch64 qemu-aarch64 "" --aarch64; on="$on, aarch64"; fi
-    if have wine; then wine_ready; beside pe wine "" --win; on="$on, Windows"; fi
+    consumers x86_64 "" ""
+    consumers logging "" ', "sakshi", "io"' -D JOSHUA_LOGGING
+    if have qemu-aarch64; then consumers aarch64 qemu-aarch64 "" --aarch64; on="$on, aarch64"; fi
+    if have wine; then wine_ready; consumers pe wine "" --win; on="$on, Windows"; fi
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
-    echo "dist/ is current, and a program can use it on $on"
+    echo "dist/ is current, and programs can use it on $on"
 }
 part_truth() {
     answers "$OUT/answers"

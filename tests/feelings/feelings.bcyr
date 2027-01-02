@@ -1,0 +1,91 @@
+# feelings.bcyr — what feelings cost: a hundred NPCs in a game who see some twenty others each, as strangers and as
+# friends, arrows, and moods that spread.
+
+var tick = 0;
+
+# A tick of the game.
+fn hundred() { return run(1); }
+
+# A tick of contagion alone.
+fn spreading() { return spread(); }
+
+# Something happens to one of them.
+fn told() {
+    tick = tick + 1;
+    return stimulate(joshua_npc_of(vec_get(npcs, 0)), BHV_EMOTION_TRUST, 0.001, tick);
+}
+
+# One of them is saved and loaded.
+fn saved() {
+    reset_via(al);
+    var t, v = joshua_npc_to_json(joshua_npc_of(vec_get(npcs, 5)), al, 0);
+    t, v = joshua_npc_from_json(v, 0);
+    return joshua_npc_free(joshua_npc_of(v));
+}
+var al = 0;
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times, rounds) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# A hundred of them on a grid, each with a name of its own.
+fn crowd() {
+    begin(60);
+    for (var i = 0; i < 100; i += 1) {
+        var b: u8[8];
+        var wide = fmt_int_buf(i, &b);
+        var who: Str = Str { &b, wide };
+        var n: *JoshuaNpc = add(&who, 0.0);
+        hvec3d_set(joshua_entity_position(joshua_world_get(joshua_simulation_world(sim), joshua_npc_entity_id(n))),
+          5.0 * f64_from(i % 10), 0.0, 5.0 * f64_from(i / 10));
+        n.config.perception_radius = 15.0;
+    }
+    return 0;
+}
+
+# Everybody gets to know everybody.
+fn introduced() {
+    for (var i = 0; i < 100; i += 1) {
+        for (var j = 0; j < 100; j += 1) {
+            if (i == j) { continue; }
+            var b: u8[8];
+            var wide = fmt_int_buf(j, &b);
+            var who: Str = Str { &b, wide };
+            knows(joshua_npc_of(vec_get(npcs, i)), &who, f64_from((i * 7 + j) % 21 - 10) / 10.0);
+        }
+    }
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    al = arena_allocator_growable(65536);
+    crowd();
+    run(1);
+    measure("100 NPCs, without feelings", &hundred, 10, 20);
+    end();
+    var t, v = joshua_feelings_start(err);
+    must(t, v);
+    crowd();
+    run(1);
+    measure("100 NPCs, strangers", &hundred, 10, 20);
+    stimulate(joshua_npc_of(vec_get(npcs, 5)), BHV_EMOTION_JOY, 0.5, 0);
+    measure("stimulate", &told, 100, 50);
+    measure("an NPC, saved and loaded", &saved, 20, 20);
+    introduced();
+    measure("100 NPCs who know each other", &hundred, 5, 10);
+    measure("their moods spread", &spreading, 5, 10);
+    for (var i = 0; i < 20; i += 1) { put("arrow", JOSHUA_ENTITY_PROJECTILE, 2.2 * f64_from(i) + 0.1); }
+    run(1);
+    measure("100 NPCs who know each other, and 20 arrows", &hundred, 5, 10);
+    return end();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

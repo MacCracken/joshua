@@ -1,0 +1,302 @@
+# fade.cyr — what time does to a mood: how it fades, and how much it grows in a tick from whoever is in sight.
+#
+# A mood goes back to its baseline, half of the way in each half-life. bhava works that out for any time at all, rounded
+# once. So joshua keeps the mood as it was when something last changed it, and how many ticks ago that was, and what it
+# is now is asked anew in each tick. It never drifts, and is the same in one step or in many (C11).
+#
+# A tick is `scale` / `rate` seconds long. The scale and the half-life are settings, the decimals that are written (ADR
+# 0003). What grows is as strong as it would be at 60 ticks for each second, so that it takes the same time at any other
+# rate (C14, C36).
+
+# A number as the sum of two f64s: the nearest one, and what is missing to it. That is some 106 bits.
+struct JoshuaPair { a: f64; b: f64; }
+
+# x + y.
+fn _joshua_pair_sum(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var s: f64 = x.a + y.a;
+    var low: f64 = x.b + y.b;
+    var rest: f64 = _joshua_difference_off(x.a, -y.a, s) + low;
+    var more: f64 = _joshua_difference_off(x.b, -y.b, low);
+    var h: f64 = s + rest;
+    rest = (rest - (h - s)) + more;
+    out.a = h + rest;
+    out.b = rest - (out.a - h);
+    return 0;
+}
+
+# x · y.
+fn _joshua_pair_times(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var p: f64 = x.a * y.a;
+    var rest: f64 = f64_fma(x.a, y.a, -p) + (x.a * y.b + x.b * y.a);
+    out.a = p + rest;
+    out.b = rest - (out.a - p);
+    return 0;
+}
+
+# ── how long a tick is ────────────────────
+
+# What a tick of `scale` / `rate` seconds is: `step` of a half-life, and `pace` of a tick at 60 Hz. Both are 0 when no
+# time passes, and `step` also for a mood that never fades.
+struct JoshuaPace { rate; scale: f64; half_life: f64; step: JoshuaPair; pace: JoshuaPair; }
+
+# The JoshuaPace that was worked out last. Mostly all NPCs have the same.
+var _joshua_pace: i64[7];
+
+# The half-lives in a tick.
+#must_use
+fn _joshua_pace_step(p: *JoshuaPace): *JoshuaPair {
+    var q = p;
+    return q + offsetof(JoshuaPace, step);
+}
+
+# The ticks at 60 Hz in one.
+#must_use
+fn _joshua_pace_pace(p: *JoshuaPace): *JoshuaPair {
+    var q = p;
+    return q + offsetof(JoshuaPace, pace);
+}
+
+# Works a pace out, if it isn't there yet. With a rate of 0 the scale alone is the length of a tick, and with a scale of
+# 0 no time passes. 1, or 0 without memory.
+#must_use
+fn _joshua_pace_know(p: *JoshuaPace, rate, scale: f64, half_life: f64): i64 {
+    if (p.rate == rate && p.scale == scale && p.half_life == half_life) { return 1; }
+    var last: *JoshuaPace = &_joshua_pace;
+    if (last.rate != rate || last.scale != scale || last.half_life != half_life) {
+        var new: JoshuaPace;
+        memset(&new, 0, sizeof(JoshuaPace));
+        new.rate = rate;
+        new.scale = scale;
+        new.half_life = half_life;
+        if (scale > 0.0) {
+            if (_joshua_judge_there() == 0) { return 0; }
+            var b: u8[128];
+            var t: JoshuaText;
+            _joshua_text_begin(&t, &b, 128);
+            _joshua_text_cstr(&t, "60*");
+            _joshua_pace_tick(&t, rate, scale);
+            if (_joshua_judge_two(&b, &t, _joshua_pace_pace(&new)) == 0) { return 0; }
+            if (half_life > 0.0 && f64_is_finite(half_life) == 1) {
+                _joshua_text_begin(&t, &b, 128);
+                _joshua_pace_tick(&t, rate, scale);
+                _joshua_text_cstr(&t, "/");
+                _joshua_judge_setting(&t, half_life);
+                if (_joshua_judge_two(&b, &t, _joshua_pace_step(&new)) == 0) { return 0; }
+            }
+            _joshua_pace_cut(_joshua_pace_pace(&new));
+            _joshua_pace_cut(_joshua_pace_step(&new));
+        }
+        *last = new;
+    }
+    *p = *last;
+    return 1;
+}
+
+# Cuts what is beyond 2^900, where everything has faded or is as strong as can be, so that nothing becomes infinite.
+fn _joshua_pace_cut(x: *JoshuaPair): i64 {
+    var most: f64 = 0x7830000000000000;                    # 2^900
+    if (x.a <= most) { return 0; }
+    x.a = most;
+    x.b = 0.0;
+    return 0;
+}
+
+# Adds the length of a tick to a question: `(1.0)/60`.
+fn _joshua_pace_tick(t: *JoshuaText, rate, scale: f64): i64 {
+    _joshua_judge_setting(t, scale);
+    if (rate == 0) { return 0; }
+    _joshua_text_cstr(t, "/");
+    return _joshua_text_int(t, rate);
+}
+
+# ── fading ────────────────────
+
+# How a mood has come about. `from` is what it was when something last changed it, `ticks` ticks before the tick `tick`,
+# and `at` is what has become of it since. `rest` is the baseline that it goes to, and `held` has a bit for each emotion
+# that doesn't fade, because its cause goes on.
+struct JoshuaFade {
+    from: Bhv64MoodVector;
+    at: Bhv64MoodVector;
+    rest: Bhv64MoodVector;
+    held;
+    tick;
+    ticks;
+    pace: JoshuaPace;
+}
+
+# What it was.
+#must_use
+fn _joshua_fade_from(f: *JoshuaFade): *Bhv64MoodVector {
+    var p = f;
+    return p + offsetof(JoshuaFade, from);
+}
+
+# What it is.
+#must_use
+fn _joshua_fade_at(f: *JoshuaFade): *Bhv64MoodVector {
+    var p = f;
+    return p + offsetof(JoshuaFade, at);
+}
+
+# What it will be.
+#must_use
+fn _joshua_fade_rest(f: *JoshuaFade): *Bhv64MoodVector {
+    var p = f;
+    return p + offsetof(JoshuaFade, rest);
+}
+
+# How long its ticks are.
+#must_use
+fn _joshua_fade_pace(f: *JoshuaFade): *JoshuaPace {
+    var p = f;
+    return p + offsetof(JoshuaFade, pace);
+}
+
+# The mood in a state.
+#must_use
+fn _joshua_state_mood(s: *Bhv64EmotionalState): *Bhv64MoodVector {
+    var p = s;
+    return p + offsetof(Bhv64EmotionalState, mood);
+}
+
+# The baseline in a state.
+#must_use
+fn _joshua_state_baseline(s: *Bhv64EmotionalState): *Bhv64MoodVector {
+    var p = s;
+    return p + offsetof(Bhv64EmotionalState, baseline);
+}
+
+# Whether two moods are the same bits.
+#must_use
+fn _joshua_same_mood(a: *Bhv64MoodVector, b: *Bhv64MoodVector): i64 {
+    var p = a;
+    var q = b;
+    for (var e = 0; e < 8 * BHV_EMOTION_COUNT; e += 8) {
+        if (load64(p + e) != load64(q + e)) { return 0; }
+    }
+    return 1;
+}
+
+# Which emotions have a cause that goes on, a bit for each.
+#must_use
+fn _joshua_mood_held(s: *Bhv64EmotionalState): i64 {
+    var held = 0;
+    if (bhv64_emotional_state_cause_count(s) == 0) { return 0; }
+    for (var e = 0; e < BHV_EMOTION_COUNT; e += 1) {
+        held = held | bhv64_emotional_state_is_cause_active(s, e) << e;
+    }
+    return held;
+}
+
+# Lets a mood fade until a tick, and ticks are as long as _joshua_pace_know has it. `f.at` is what it is then, and the
+# state stays as it was. A mood that something has changed begins anew from what it is, and so does one with another
+# baseline, half-life, cause or length of a tick. After a tick in the past, because the simulation was reset, it goes on
+# from there. 1, or 0 without memory.
+#must_use
+fn _joshua_fade_until(f: *JoshuaFade, s: *Bhv64EmotionalState, tick, rate, scale: f64): i64 {
+    var pace: *JoshuaPace = _joshua_fade_pace(f);
+    var held = _joshua_mood_held(s);
+    if (tick < 0) { tick = 0; }
+    if (scale > 0.0 && f64_is_finite(scale) == 1) {} else { scale = 0.0; }
+    var on = _joshua_same_mood(_joshua_state_mood(s), _joshua_fade_at(f)) == 1
+    && _joshua_same_mood(_joshua_state_baseline(s), _joshua_fade_rest(f)) == 1;
+    if (on == 0 || held != f.held || tick < f.tick || pace.rate != rate || pace.scale != scale
+      || pace.half_life != s.decay_half_life_secs) {
+        if (_joshua_pace_know(pace, rate, scale, s.decay_half_life_secs) == 0) { return 0; }
+        f.from = s.mood;
+        f.rest = s.baseline;
+        f.held = held;
+        f.ticks = 0;
+        if (tick < f.tick) { f.tick = tick; }
+    }
+    f.ticks = f.ticks + (tick - f.tick);
+    f.tick = tick;
+    _joshua_fade(f);
+    return 1;
+}
+
+# Works out `f.at` from all the rest.
+fn _joshua_fade(f: *JoshuaFade): i64 {
+    var from: *Bhv64MoodVector = _joshua_fade_from(f);
+    var at: *Bhv64MoodVector = _joshua_fade_at(f);
+    *at = *from;
+    if (f.ticks == 0 || _joshua_same_mood(from, _joshua_fade_rest(f)) == 1) { return 0; }
+    # The ticks as two numbers, for from 2^53 on not every one is an f64.
+    var high: f64 = f64_from(f.ticks >> 11) * 2048.0;
+    var low: f64 = f64_from(f.ticks & 2047);
+    var n: JoshuaPair;
+    n.a = high + low;
+    n.b = low - (n.a - high);
+    _joshua_pair_times(&n, &n, _joshua_pace_step(_joshua_fade_pace(f)));
+    bhv64_mood_vector_fade(at, from, _joshua_fade_rest(f), n.a, n.b);
+    for (var e = 0; e < BHV_EMOTION_COUNT && f.held != 0; e += 1) {
+        if (((f.held >> e) & 1) == 1) { bhv64_mood_vector_set(at, e, bhv64_mood_vector_get(from, e)); }
+    }
+    return 0;
+}
+
+# ── growing ────────────────────
+
+# How near somebody is: 1 right here, and 0 as far away as the radius, in between as 1 - distance / radius. `beyond` is
+# what the radius as a setting is above its f64, and `q` is within it. 1, or 0 without memory.
+#must_use
+fn _joshua_nearness(p: *HVec3d, q: *HVec3d, radius: f64, beyond: f64, out: *JoshuaPair): i64 {
+    out.a = 0.0;
+    out.b = 0.0;
+    if (radius > 0.0) {} else { return 1; }
+    var far: f64 = hvec3d_distance(p, q);
+    if (far == 0.0 || f64_is_finite(radius) == 0) {
+        out.a = 1.0;
+        return 1;
+    }
+    var tiny: f64 = 0x2700000000000000;                    # 2^-399
+    var huge: f64 = 0x5700000000000000;                    # 2^369
+    var gap: f64 = radius - far;
+    if (radius > tiny && radius < huge && gap * 1099511627776.0 > radius) {
+        # What the distance is beyond its f64: its square is short of the exact one by twice that, times itself.
+        var square: JoshuaPair;
+        _joshua_wide_square(p, q, &square);
+        var rest: f64 = (f64_fma(-far, far, square.a) + square.b) / (2.0 * far);
+        var off: f64 = _joshua_difference_off(radius, far, gap) + (beyond - rest);
+        out.a = gap / radius;
+        out.b = (f64_fma(-out.a, radius, gap) + (off - out.a * beyond)) / radius;
+        return 1;
+    }
+    # At the edge next to nothing is left of them, and abaco takes a closer look.
+    if (_joshua_judge_there() == 0) { return 0; }
+    _joshua_judge_places(p, q);
+    var b: u8[128];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 128);
+    _joshua_text_cstr(&t, "1-sqrt((x-a)^2+(y-b)^2+(z-c)^2)/");
+    _joshua_judge_setting(&t, radius);
+    if (_joshua_judge_two(&b, &t, out) == 0) { return 0; }
+    if (out.a < 0.0) {
+        out.a = 0.0;
+        out.b = 0.0;
+    }
+    return 1;
+}
+
+# The square of the distance as the sum of two numbers.
+fn _joshua_wide_square(p: *HVec3d, q: *HVec3d, out: *JoshuaPair): i64 {
+    var a: *f64 = p;
+    var b: *f64 = q;
+    out.a = 0.0;
+    out.b = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        var d: f64 = a[k] - b[k];
+        var one: JoshuaPair;
+        one.a = d * d;
+        one.b = f64_fma(d, d, -one.a) + 2.0 * d * _joshua_difference_off(a[k], b[k], d);
+        _joshua_pair_sum(out, out, &one);
+    }
+    return 0;
+}
+
+# Adds `change` to an emotion, rounded once, and cut at -1 and 1 as every mood of bhava's.
+fn _joshua_mood_grow(m: *Bhv64MoodVector, e, change: *JoshuaPair): i64 {
+    var x: f64 = bhv64_mood_vector_get(m, e);
+    var sum: f64 = x + change.a;
+    return bhv64_mood_vector_set(m, e, sum + (_joshua_difference_off(x, -change.a, sum) + change.b));
+}

@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 5.1: **scenes can be edited, and each step undone exactly**
+**Last updated**: 2027-01-01, after phase 6.1: **NPCs feel, and know whom they like**
 
 ## Version
 
@@ -27,10 +27,11 @@
 | **4.2** Scenes in TOML, CYML and JSON | **done** 2027-01-01 |
 | **4.3** Scenes are written as TOML and CYML | waits for the pin: bayan can do it since 1.11.12 (K12), and the cyrius after 6.8.8 is to have that |
 | **5.1** The editor | **done** 2027-01-01 |
-| **6.1** Feelings, relationships, contagion | next |
-| The rest of M6, and M7 to M10 | not started |
+| **6.1** Feelings, relationships, contagion | **done** 2027-01-01, on bhava 3.2.2 |
+| **6.2** Creatures | next |
+| **6.3**, and M7 to M10 | not started |
 
-The [ledger](ledger.md) has 176 of 347 tests, 260 of 542 public items and 15 of 18 benchmarks. What is there is in `dist/joshua.cyr`, which a program can include. Its head says 0.2.0, as `VERSION` does.
+The [ledger](ledger.md) has 188 of 347 tests, 271 of 542 public items and 15 of 18 benchmarks. What is there is in `dist/joshua.cyr` and `dist/joshua-feelings.cyr`, which a program can include. Their heads say 0.2.0, as `VERSION` does.
 
 | File in `src/` | What it is |
 |---|---|
@@ -57,14 +58,18 @@ The [ledger](ledger.md) has 176 of 347 tests, 260 of 542 public items and 15 of 
 | `scene.cyr` | `JoshuaSceneDefinition`: templates and entities from TOML, CYML or JSON, and spawning them |
 | `editor.cyr` | `JoshuaEditorState`, `JoshuaEditorCommand`, `JoshuaSelection`: what an editor for scenes consists of |
 | `scene_editor.cyr` | `JoshuaSceneEditor`: changes a scene by commands, with undo and redo |
+| **`joshua-feelings`** | |
+| `fade.cyr` | what time does to a mood: the exact rest of it after any number of ticks, and how much it grows |
+| `feelings.cyr` | what an NPC feels and whom it knows, on bhava: what happens to it, who is in sight, JSON |
+| `contagion.cyr` | moods that spread, whose shares are added up exactly |
 
-## Checks after phase 5.1
+## Checks after phase 6.1
 
-On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0 and tyche 1.2.4:
+On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0, tyche 1.2.4 and bhava 3.2.2:
 
 - `scripts/gates.sh` passes, and nothing is skipped.
-- Twenty-three suites with 1,493 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
-- The oracle has 31 references, and the port answers 15 of them: 8,700 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 each for the time and for the grid, up to the ends of what an f64 holds, none wrong. 6,900 more on grids, all exactly between two points or right beside that, neither.
+- Twenty-seven suites with 1,731 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
+- The oracle has 32 references, and the port answers 19 of them: 9,100 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 each for the time and for the grid, up to the ends of what an f64 holds, none wrong. 6,900 more on grids, all exactly between two points or right beside that, neither.
 - A simulation is saved after 150 ticks of chance. The loaded one has the same 200 ticks after that, to the last byte, and so has a copy.
 - 250 simulations are played by calls in any order, and held to the rules of the states. Each is saved now and then, and saved texts with a few wrong bytes are refused, or taken and saved as the same again. This found that a clock with a
   scale such as 1/3 had no time at tick 0.
@@ -77,10 +82,13 @@ On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0 and tyche 1.2.4:
 - 260 scenes are edited by chance, in 11,700 moves, against a record of how all looked after each step. Undoing and doing again lead to exactly these, also when the editor is saved and loaded in between. Saved texts with a few wrong bytes
   are refused with words, or are editors that go back and forth.
 - Undoing and doing again work with every allocation refused, also that of the table in which a world finds its entities.
-- All memory is given back, also when any single block is refused, and nothing has changed then.
-- A program in a project of its own uses `dist/joshua.cyr` with hisab, abaco and tyche on all three targets, and on x86_64 with logging.
-- `scripts/gates_faults.py` plants 70 faults in the gates, and `scripts/oracle/faults.py` 43 in the oracle. Each is noticed.
-- CI passed on all three targets up to `e616901`, which has all of phase 4.2.
+- By hand 32,000 more calls for feelings, among them 24,000 for moods that spread: every number is the nearest f64.
+- A village of eight, who like or dislike each other while arrows fly, is saved after 150 ticks. With the NPCs that were loaded the next 150 are the same, to the last bit, and on all targets.
+- 60 games by chance are played twice, the second time with the list of NPCs turned around and one of them saved and loaded after each tick: nobody feels anything else. By hand 1,000 more.
+- All memory is given back, also when any single block is refused, and nothing has changed then. For feelings a suite does that with each step.
+- Two programs in projects of their own use `dist/joshua.cyr` with hisab, abaco and tyche, and `dist/joshua-feelings.cyr` with bhava, on all three targets, and on x86_64 with logging.
+- `scripts/gates_faults.py` plants 83 faults in the gates, and `scripts/oracle/faults.py` 45 in the oracle. Each is noticed.
+- CI passed on all three targets up to `12a1a87`, which has all of phase 5.1.
 
 Programs are built with their dead code until the pin reaches cyrius 6.8.1: 6.7.24 refuses to take it out of one with abaco (`[build] dce`).
 
@@ -124,6 +132,20 @@ The simulation and recordings (`tests/simulation.bcyr`, `tests/replay.bcyr`, `te
 | opening a scene of 1,000, and getting it back | 1.5, 0.8 ms | | |
 | loading an editor with 1,000 entities and 500 steps | 28 ms | | |
 
+Feelings (`tests/feelings/feelings.bcyr`), a hundred NPCs who each see some 28 others. 0.2.0 has no benchmarks for these:
+
+| Benchmark | joshua |
+|---|---:|
+| a tick of 100 NPCs, without feelings | 0.26 ms |
+| the same, and they feel: all are strangers | 0.54 ms |
+| all know each other | 2.6 ms |
+| and there are 20 arrows | 2.9 ms |
+| a tick in which the moods of 100 who know each other spread | 2.2 ms |
+| `joshua_npc_stimulate` | 3.4 µs |
+| saving and loading an NPC with feelings | 117 µs |
+
+Who knows a hundred others is looked up by the names, and bhava looks at one after the other (K20). With ten that takes 0.2 µs, and with a hundred 1.
+
 `tick_100_npcs` is a crowd in which many stand exactly at the edge of each other's sight. An NPC that sets off asks abaco, which takes some 20 µs; the ticks after that don't. One that something else pushes in every tick, such as physics, sets off anew each
 time: for crowds of those, steps with pairs of f64s in ganita (K8) would help.
 
@@ -144,7 +166,7 @@ The world against Rust 0.2.0, whose numbers are the last ones in `rust-old/bench
 
 ## Waiting for others
 
-K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus, K10 in hisab, K11 in bhava, K13, K16 and K18 in cyrius, and K17 in kiran. The maintainer says when they are repaired. None holds up M0 to M7.
+K1 to K3, K6 and K7 in the plan's [ledger](joshua-port-plan.md#7-upstream-ledger) are filed in kavach, t-ron and impetus, K10 in hisab, K20 in bhava, K13, K16 and K18 in cyrius, and K17 in kiran. The maintainer says when they are repaired. None holds up M0 to M7.
 
-**Repaired, and to come with the pin**: K8 in ganita 1.6.1, and K9 and K12 in bayan 1.11.12. The cyrius after 6.8.8 is to have both. Then scenes can be written as TOML and CYML (4.3), and an error can say the line of a wrong field. K6 and K8 need a
+**Repaired, and to come with the pin**: K8 and K19 in ganita 1.6.1 and 1.6.2, and K9 and K12 in bayan 1.11.12. K11 is repaired in bhava 3.2.2, which joshua uses. The cyrius after 6.8.8 is to have both. Then scenes can be written as TOML and CYML (4.3), and an error can say the line of a wrong field. K6 and K8 need a
 conversation with the maintainer before joshua builds on them.

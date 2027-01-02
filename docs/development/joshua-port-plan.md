@@ -77,7 +77,7 @@ The first five change what gets built, so they matter most.
 | vectors, k-d tree | hisab 1.4 | hisab 3.6.2 |
 | engine | kiran 1.1.0 | kiran 2.0.2 (2.0.3 is being worked on) |
 | physics | impetus 1.4 | impetus 2.1.1, bundle `impetus-3d` |
-| feelings | bhava 2.1 | bhava 3.2.0, bundle `bhava-f64` |
+| feelings | bhava 2.1 | bhava 3.2.2, bundle `bhava-f64` |
 | language models | agnosai 1.1 | hoosh 3.0.7, bundle `hoosh-client` (D4) |
 | creatures | jantu 1.2 | jantu 2.2.0 |
 | navigation | raasta 1.1 | raasta 2.1.1 |
@@ -223,7 +223,8 @@ joshua can be used without a window.
 
 ### M6 — Feelings, creatures, navigation (648 lines and the bhava part of `npc`, 17 tests)
 
-- [ ] **6.1** Feelings, relationships, contagion. *C11, C14*
+- [x] **6.1 Feelings** (2027-01-01): moods that fade and grow by the time of the simulation, relationships, and contagion, in the bundle `joshua-feelings` ([guide](../guides/feelings.md)). The core calls them by four functions that they register.
+      A mood is the exact one, rounded once, after any number of ticks. *C11, C14, C36, C37, C38, D17*
 - [ ] **6.2** Creatures. *C7*
 - [ ] **6.3** Navigation. *C2*
 
@@ -288,7 +289,7 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K8 | ganita | **Repaired in 1.6.1** (2027-01-01), which comes with the cyrius after 6.8.8. Public names for its steps with two and three f64s. Filed: `2027-01-01-the-wide-steps-have-no-public-names.md`. **joshua calls none of them any more** (3.1): products are exact by the stdlib's public `f64_fma`, and normal numbers are tyche's. The request stays useful for kiran, and for NPCs that something pushes in every tick (4.1): each of them asks abaco anew, some 40 to 80 µs, which steps with pairs of f64s would do in one | nothing |
 | K9 | bayan | **Repaired in 1.11.12** (2027-01-01), which comes with the cyrius after 6.8.8. The position of every value in the JSON tree, and not of numbers alone. Filed in bayan's `docs/development/issues/`, `2027-01-01-json-tree-keeps-a-position-for-numbers-only.md` | nothing: an error names the field, and no line |
 | K10 | hisab | PCG32 with a stream, in memory of the caller's. Filed: `2027-01-01-pcg32-has-one-stream.md`. joshua doesn't need it any more (D15); the maintainer keeps the request for hisab to review | nothing |
-| K11 | bhava | `apply_decay` loses what is below a microsecond at every call. Filed: `2027-01-01-decay-loses-what-is-below-a-microsecond.md` | nothing: joshua hands it whole microseconds |
+| K11 | bhava | `apply_decay` loses what is below a microsecond at every call. **Repaired in 3.2.2** (2027-01-01), at the maintainer's word: `bhv_mood_vector_fade` says what is left of a mood after any time, rounded once. Filed: `2027-01-01-decay-loses-what-is-below-a-microsecond.md` | nothing: joshua uses it since 6.1 |
 | K12 | bayan | Calls that write TOML and CYML. **Repaired in 1.11.12** (2027-01-01): `bayan_toml_v_build` and `bayan_cyml_doc_build`. It comes with the cyrius after 6.8.8 | **writing scenes, 4.3**: the pin has to move, which the maintainer says |
 | K13 | cyrius | A strict form of the JSON readers that `#derive` generates. Filed: `2027-01-01-generated-json-readers-have-no-strict-form.md` | nothing: joshua checks the fields of its types on bayan's tree |
 | K14 | tyche | A stream of the caller's own. **Repaired in 1.2.4** (2027-01-01), at the maintainer's word: `rng_stream_seed`, `rng_stream_u64`, `rng_stream_uniform` and `rng_stream_normal` on eight bytes of the caller's | nothing: joshua uses it since 3.1 |
@@ -296,6 +297,8 @@ Asked and answered in phase 0.3. The [report](probes.md) has the numbers and wha
 | K16 | cyrius | A call that gives a hash table back. Filed: `2027-01-01-a-hash-table-cant-be-given-back.md` | nothing: the table of a world lies in an arena |
 | K17 | kiran | garjan 2.9.3, and the new name in one line of `src/sound_made.cyr`. Filed: `2027-01-01-garjan-2.9.3-renames-rng-seed.md` | a game with kiran's sound and joshua |
 | K18 | cyrius | A hash table that can't grow refuses what it has held before. Filed: `2027-01-01-a-table-that-cant-grow-refuses-what-has-room.md` | nothing: a world empties its table and enters all again, by the public calls |
+| K19 | ganita | Exact sums of f64s, as kiran asked for. **They are there since 1.6.2** (`ganita_sum64_add`), and come with a cyrius after 6.8.8 | nothing: joshua adds with pairs of f64s when moods spread, and asks abaco where these don't tell |
+| K20 | bhava | `bhv_relationship_graph_get` looks at one relationship after the other, some 18 ns for each: 1 µs for an NPC that knows a hundred others. Filed: `2027-01-01-a-relationship-is-looked-up-from-the-front.md` | nothing. A hundred NPCs who all know each other take 2.6 ms for a tick, and as strangers 0.5 |
 
 **K6 and K8 need a conversation with the maintainer**: in both joshua goes around a library, or plans to ([0005](../adr/0005-bayan-reads-and-writes-json.md)). Nothing more is built on them before that.
 

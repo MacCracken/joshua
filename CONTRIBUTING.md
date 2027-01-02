@@ -8,7 +8,7 @@ which features there have to be, and is never edited.
 ```sh
 git clone https://github.com/MacCracken/joshua
 cd joshua
-cyrius deps
+cyrius deps --features feelings
 cyrius build
 cyrius test
 ```

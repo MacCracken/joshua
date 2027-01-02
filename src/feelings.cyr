@@ -1,0 +1,685 @@
+# feelings.cyr — how NPCs feel, and whom they like: bhava's moods and relationships, tick by tick.
+#
+# It is the bundle joshua-feelings, which goes behind the core and bhava-f64.cyr. Without it NPCs feel nothing, and all
+# else is the same.
+#
+#     joshua_feelings_start(&err);                                        # once, before the first tick
+#     var t, v = joshua_npc_record_interaction(guard, "Anna", 0.5, 0.3, &err);
+#     t, v = joshua_npc_stimulate(guard, BHV_EMOTION_JOY, 0.8, tick, &err);
+#     t, v = joshua_simulation_tick_npcs(sim, npcs, &err);                # whoever is in sight is felt
+#     t, v = joshua_simulation_apply_mood_contagion(sim, npcs, &err);     # and moods spread among friends
+#     if (joshua_npc_mood_state(guard) == BHV_MOOD_STATE_GUARDED) { … }
+#
+# In each tick a mood fades first. Then it grows by what the NPC sees, as strongly as this is for 1/60 of a second:
+#
+#     a projectile      as bhava's trigger `threatened`, all of it right here and nothing at the edge of what is seen
+#     an NPC it likes   joy +0.05 and trust +0.05
+#     one it dislikes   arousal +0.1 and trust -0.1
+#     an unknown one    interest +0.02
+#
+# What an NPC feels lies in `n.feelings`, and is made when it is first needed.
+
+# The feelings of an NPC: bhava's state, whose mood is that of its last tick, its relationships, and how the mood has
+# come about. `radius` and `beyond` are its radius of perception and what that is above its f64, once it was needed.
+struct JoshuaFeelings {
+    state: Bhv64EmotionalState;
+    relationships: Bhv64RelationshipGraph;
+    fade: JoshuaFade;
+    radius: f64;
+    beyond: f64;
+}
+
+# What an address of them is.
+#must_use
+#inline
+fn _joshua_feelings_of(p): *JoshuaFeelings { return p; }
+
+# bhava's state in them.
+#must_use
+fn _joshua_feelings_state(s: *JoshuaFeelings): *Bhv64EmotionalState {
+    var p = s;
+    return p + offsetof(JoshuaFeelings, state);
+}
+
+# The relationships in them.
+#must_use
+fn _joshua_feelings_relationships(s: *JoshuaFeelings): *Bhv64RelationshipGraph {
+    var p = s;
+    return p + offsetof(JoshuaFeelings, relationships);
+}
+
+# How the mood has come about.
+#must_use
+fn _joshua_feelings_fade(s: *JoshuaFeelings): *JoshuaFade {
+    var p = s;
+    return p + offsetof(JoshuaFeelings, fade);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_feelings_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for what an NPC feels");
+}
+
+# What a threat right here does to each emotion, in the order of bhava's: its trigger `threatened`, whose numbers are
+# settings. Each has the two numbers of a JoshuaPair.
+var _joshua_threat: f64[12];
+
+# Lets NPCs feel from now on. A program calls it once, before the first tick and before it loads an NPC. `Err` without
+# memory.
+#must_use
+fn joshua_feelings_start(err: *JoshuaError): Result {
+    var t: Bhv64MoodTrigger;
+    if (_joshua_judge_there() == 0) { return _joshua_feelings_no_memory(err); }
+    if (bhv64_trigger_threatened(&t) != BHV_ERR_NONE) { return _joshua_feelings_no_memory(err); }
+    var fine = 1;
+    for (var i = 0; i < bhv64_mood_trigger_response_count(&t) && fine == 1; i += 1) {
+        var r: *Bhv64MoodResponse = bhv64_mood_trigger_response(&t, i);
+        fine = _joshua_setting_two(r.intensity, &_joshua_threat + r.emotion * sizeof(JoshuaPair));
+    }
+    bhv64_mood_trigger_drop(&t);
+    if (fine == 0) { return _joshua_feelings_no_memory(err); }
+    _joshua_npc_feelings_by(&_joshua_feelings_feel, &_joshua_feelings_free, &_joshua_feelings_save,
+      &_joshua_feelings_load);
+    return Ok(0);
+}
+
+# A setting as the sum of two numbers, by abaco, which is there. 0 without memory.
+#must_use
+fn _joshua_setting_two(x: f64, out: *JoshuaPair): i64 {
+    var b: u8[64];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 64);
+    _joshua_judge_setting(&t, x);
+    return _joshua_judge_two(&b, &t, out);
+}
+
+# The feelings of an NPC, and new ones if it has none yet: no mood, a half-life of 300 s, and nobody it knows.
+#must_use
+fn _joshua_feelings_have(n: *JoshuaNpc, err: *JoshuaError): Result {
+    if (n.feelings != 0) { return Ok(n.feelings); }
+    var s: *JoshuaFeelings = _joshua_feelings_of(alloc_via(fl_allocator(), sizeof(JoshuaFeelings)));
+    if (s == 0) { return _joshua_feelings_no_memory(err); }
+    memset(s, 0, sizeof(JoshuaFeelings));
+    bhv64_emotional_state_new(_joshua_feelings_state(s));
+    bhv64_relationship_graph_new(_joshua_feelings_relationships(s));
+    _joshua_feelings_take(s, _joshua_feelings_fade(s));    # at time 0, and not at that of the wall clock
+    n.feelings = s;
+    return Ok(s);
+}
+
+# Gives them back.
+fn _joshua_feelings_free(p): i64 {
+    var s: *JoshuaFeelings = _joshua_feelings_of(p);
+    bhv64_emotional_state_drop(_joshua_feelings_state(s));
+    bhv64_relationship_graph_drop(_joshua_feelings_relationships(s));
+    return free_via(fl_allocator(), s);
+}
+
+# Makes a fade theirs: the mood is what it says, as of its tick. bhava's `last_updated` is the time of that tick, to a
+# microsecond, and at the most some 250,000 years.
+fn _joshua_feelings_take(s: *JoshuaFeelings, f: *JoshuaFade): i64 {
+    var fade: *JoshuaFade = _joshua_feelings_fade(s);
+    var state: *Bhv64EmotionalState = _joshua_feelings_state(s);
+    if (fade != f) { *fade = *f; }
+    state.mood = f.at;
+    var pace: *JoshuaPair = _joshua_pace_pace(_joshua_fade_pace(f));
+    var micros: f64 = f64_from(f.tick) * pace.a * 1000000.0 / 60.0;
+    if (micros < 8000000000000000000.0) {} else { micros = 8000000000000000000.0; }
+    var whole = f64_to(f64_floor(micros + 0.5));
+    var p = state;
+    bhv_time_new(p + offsetof(Bhv64EmotionalState, last_updated), whole / 1000000, whole % 1000000 * 1000);
+    return 0;
+}
+
+# Lets them fade until a tick, for what happens to the NPC by itself. Ticks are as long as in the last one of a
+# simulation, or else `tick_secs`. `f` has the result. 1, or 0 without memory.
+#must_use
+fn _joshua_feelings_until(n: *JoshuaNpc, s: *JoshuaFeelings, f: *JoshuaFade, tick): i64 {
+    *f = *_joshua_feelings_fade(s);
+    var pace: *JoshuaPace = _joshua_fade_pace(f);
+    var scale: f64 = pace.scale;
+    if (pace.rate == 0) { scale = n.tick_secs; }
+    return _joshua_fade_until(f, _joshua_feelings_state(s), tick, pace.rate, scale);
+}
+
+# ── feeling ────────────────────
+
+# How an NPC feels in general. Its mood is that at once, and goes back to it from then on. Each number is from -1 to 1;
+# one that is beyond is cut, and one that is none is left as it was. `Err` without memory.
+# rust src/npc.rs: Npc::with_emotional_baseline
+#must_use
+fn joshua_npc_set_emotional_baseline(n: *JoshuaNpc, baseline: *Bhv64MoodVector, err: *JoshuaError): Result {
+    var s: *JoshuaFeelings = _joshua_feelings_of(_joshua_feelings_have(n, err)?);
+    var state: *Bhv64EmotionalState = _joshua_feelings_state(s);
+    for (var e = 0; e < BHV_EMOTION_COUNT; e += 1) {
+        bhv64_mood_vector_set(_joshua_state_baseline(state), e, bhv64_mood_vector_get(baseline, e));
+    }
+    state.mood = state.baseline;
+    return Ok(0);
+}
+
+# How many seconds it takes until half of a mood is gone, as a setting; 300 if nobody says. An infinite one never fades.
+# `Err`, and nothing has changed, when it isn't above 0, and without memory.
+# rust src/npc.rs: Npc::with_decay_half_life
+#must_use
+fn joshua_npc_set_decay_half_life(n: *JoshuaNpc, secs: f64, err: *JoshuaError): Result {
+    var s: *JoshuaFeelings = _joshua_feelings_of(_joshua_feelings_have(n, err)?);
+    var t, v = bhv64_emotional_state_set_decay_half_life(_joshua_feelings_state(s), secs, 0);
+    if (t == Ok) { return Ok(0); }
+    return joshua_fail(err, JOSHUA_ERR_NPC, "a half-life has to be above 0");
+}
+
+# Something makes an NPC feel something in a tick, by bhava's trigger for that. It remembers that: "Mood: guarded
+# (trigger: threatened)". `Err`, and nothing has changed, without memory.
+# rust src/npc.rs: Npc::apply_mood_trigger
+#must_use
+fn joshua_npc_apply_mood_trigger(n: *JoshuaNpc, trigger: *Bhv64MoodTrigger, tick, err: *JoshuaError): Result {
+    var s: *JoshuaFeelings = _joshua_feelings_of(_joshua_feelings_have(n, err)?);
+    var f: JoshuaFade;
+    if (_joshua_feelings_until(n, s, &f, tick) == 0) { return _joshua_feelings_no_memory(err); }
+    var mood: Bhv64MoodVector = f.at;
+    for (var i = 0; i < bhv64_mood_trigger_response_count(trigger); i += 1) {
+        var r: *Bhv64MoodResponse = bhv64_mood_trigger_response(trigger, i);
+        bhv64_mood_vector_nudge(&mood, r.emotion, r.intensity);
+    }
+    var name: Str = Str { trigger.name, trigger.name_len };
+    _joshua_feelings_remember(n, &mood, "trigger: ", &name, 0, tick, err)?;
+    _joshua_feelings_take(s, &f);
+    _joshua_feelings_state(s).mood = mood;
+    #ifdef JOSHUA_LOGGING
+    var event: JoshuaEvent;
+    _joshua_event(&event, SK_TRACE, "joshua::npc", "mood trigger applied");
+    _joshua_event_str(&event, "npc", n.config.name);
+    _joshua_event_str(&event, "trigger", &name);
+    _joshua_event_cstr(&event, "mood", bhv_mood_state_str(joshua_npc_mood_state(n)));
+    _joshua_event_end(&event);
+    #endif
+    return Ok(0);
+}
+
+# One emotion, a BhvEmotion, gets stronger by `intensity` in a tick, or weaker when that is below 0. The NPC remembers
+# it: "Mood: euphoric (joy +0.80)". `Err`, and nothing has changed, when there is no such emotion or the intensity is
+# infinite or no number, and without memory.
+# rust src/npc.rs: Npc::stimulate
+#must_use
+fn joshua_npc_stimulate(n: *JoshuaNpc, emotion, intensity: f64, tick, err: *JoshuaError): Result {
+    if (emotion < 0 || emotion >= BHV_EMOTION_COUNT) {
+        return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "there is no such emotion");
+    }
+    if (f64_is_finite(intensity) == 0) {
+        return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "an intensity has to be a number");
+    }
+    var s: *JoshuaFeelings = _joshua_feelings_of(_joshua_feelings_have(n, err)?);
+    var f: JoshuaFade;
+    if (_joshua_feelings_until(n, s, &f, tick) == 0) { return _joshua_feelings_no_memory(err); }
+    var mood: Bhv64MoodVector = f.at;
+    bhv64_mood_vector_nudge(&mood, emotion, intensity);
+    # An f64 can have 309 digits in front of the point.
+    var digits: u8[320];
+    var at = 0;
+    if (intensity >= 0.0) {
+        intensity = f64_abs(intensity);                    # a 0 may have a sign
+        store8(&digits, 43);
+        at = 1;
+    }
+    at = at + fmt_float_fixed_buf(intensity, &digits + at, 2);
+    var much: Str = Str { &digits, at };
+    _joshua_feelings_remember(n, &mood, bhv_emotion_str(emotion), &much, 1, tick, err)?;
+    _joshua_feelings_take(s, &f);
+    _joshua_feelings_state(s).mood = mood;
+    return Ok(0);
+}
+
+# Remembers that the mood has become another: "Mood: " and its state, and in parentheses `what` and `more`, with a
+# blank between them when `apart` is 1.
+#must_use
+fn _joshua_feelings_remember(n: *JoshuaNpc, mood: *Bhv64MoodVector, what: cstring, more: Str, apart, tick,
+  err: *JoshuaError): Result {
+    var state: Bhv64EmotionalState;
+    bhv64_emotional_state_with_baseline(&state, mood);     # without a cause there is nothing to give back
+    var said = bhv_mood_state_str(bhv64_emotional_state_classify(&state));
+    var room = strlen(said) + strlen(what) + str_len(more) + 16;
+    var b = alloc_via(fl_allocator(), room);
+    if (b == 0) { return _joshua_feelings_no_memory(err); }
+    var t: JoshuaText;
+    _joshua_text_begin(&t, b, room);
+    _joshua_text_cstr(&t, "Mood: ");
+    _joshua_text_cstr(&t, said);
+    _joshua_text_cstr(&t, " (");
+    _joshua_text_cstr(&t, what);
+    if (apart == 1) { _joshua_text_cstr(&t, " "); }
+    _joshua_text_bytes(&t, str_data(more), str_len(more));
+    _joshua_text_cstr(&t, ")");
+    var whole: Str = Str { b, t.len };
+    var k, m = joshua_memory_entry_mood_changed(tick, &whole, err);
+    free_via(fl_allocator(), b);
+    if (k == Err) { return Err(m); }
+    var u, v = joshua_npc_memory_push(n.memory, joshua_memory_entry_of(m), err);
+    if (u == Ok) { return Ok(0); }
+    joshua_memory_entry_free(joshua_memory_entry_of(m));
+    return Err(v);
+}
+
+# What an NPC's mood is called, a BhvMoodState: BHV_MOOD_STATE_CALM for one that feels nothing.
+# rust src/npc.rs: Npc::mood_state
+#must_use
+fn joshua_npc_mood_state(n: *JoshuaNpc): i64 {
+    if (n.feelings == 0) { return BHV_MOOD_STATE_CALM; }
+    return bhv64_emotional_state_classify(_joshua_feelings_state(n.feelings));
+}
+
+# What an NPC feels as of its last tick, into `out`.
+# rust src/npc.rs: Npc::mood
+fn joshua_npc_mood(n: *JoshuaNpc, out: *Bhv64MoodVector): i64 {
+    if (n.feelings == 0) { return bhv64_mood_vector_neutral(out); }
+    *out = _joshua_feelings_of(n.feelings).state.mood;
+    return 0;
+}
+
+# bhava's state of an NPC, for all that bhava can do with it: causes that go on, a snapshot, how far the mood is from
+# its baseline. Whatever changes in it counts from the last tick on. It belongs to the NPC. `Err` without memory.
+#must_use
+fn joshua_npc_emotional_state(n: *JoshuaNpc, err: *JoshuaError): Result {
+    var s = _joshua_feelings_have(n, err)?;
+    return Ok(_joshua_feelings_state(s));
+}
+
+# ── relationships ────────────────────
+
+# An NPC has had to do with somebody, whom it knows by the name: affinity and trust change by so much, and are cut at -1
+# and 0 and at 1. It starts with an affinity of 0 and a trust of 0.5. `Err`, and nothing has changed, when a number is
+# infinite or none, for a name that is no UTF-8, and without memory.
+# rust src/npc.rs: Npc::record_interaction
+#must_use
+fn joshua_npc_record_interaction(n: *JoshuaNpc, target: Str, affinity: f64, trust: f64, err: *JoshuaError): Result {
+    _joshua_need_utf8(target, err)?;
+    if (f64_is_finite(affinity) == 0 || f64_is_finite(trust) == 0) {
+        return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "affinity and trust have to change by a number");
+    }
+    var s = _joshua_feelings_have(n, err)?;
+    var own: Str = n.config.name;
+    var bad = bhv64_relationship_graph_record_interaction(_joshua_feelings_relationships(s), str_data(own),
+      str_len(own), str_data(target), str_len(target), affinity, trust);
+    if (bad != BHV_ERR_NONE) { return _joshua_feelings_no_memory(err); }
+    return Ok(0);
+}
+
+# What an NPC thinks of somebody with that name, or 0 when it doesn't know them. It belongs to the NPC, and holds until
+# it gets to know somebody else.
+# rust src/npc.rs: Npc::relationship_to
+#must_use
+fn joshua_npc_relationship_to(n: *JoshuaNpc, target: Str): *Bhv64Relationship {
+    if (n.feelings == 0) { return 0; }
+    var own: Str = n.config.name;
+    return bhv64_relationship_graph_get(_joshua_feelings_relationships(n.feelings), str_data(own), str_len(own),
+      str_data(target), str_len(target));
+}
+
+# Whom an NPC likes, with an affinity above 0.1: the addresses of its relationships to them, into `out` as far as there
+# is room for `cap` of them. Returns how many they are.
+# rust src/npc.rs: Npc::allies
+fn joshua_npc_allies(n: *JoshuaNpc, out: *i64, cap): i64 {
+    if (n.feelings == 0) { return 0; }
+    var own: Str = n.config.name;
+    return bhv64_relationship_graph_allies(_joshua_feelings_relationships(n.feelings), str_data(own), str_len(own), out,
+      cap);
+}
+
+# The same for whom it dislikes, with an affinity below -0.1.
+# rust src/npc.rs: Npc::rivals
+fn joshua_npc_rivals(n: *JoshuaNpc, out: *i64, cap): i64 {
+    if (n.feelings == 0) { return 0; }
+    var own: Str = n.config.name;
+    return bhv64_relationship_graph_rivals(_joshua_feelings_relationships(n.feelings), str_data(own), str_len(own), out,
+      cap);
+}
+
+# All relationships of an NPC, for all that bhava can do with them. They belong to the NPC. `Err` without memory.
+#must_use
+fn joshua_npc_relationships(n: *JoshuaNpc, err: *JoshuaError): Result {
+    var s = _joshua_feelings_have(n, err)?;
+    return Ok(_joshua_feelings_relationships(s));
+}
+
+# ── a tick ────────────────────
+
+# Lets an NPC feel a tick (see _joshua_npc_feel): its mood fades, and then it grows by all whom it sees, whose shares
+# are added up first. Who threatens it is remembered when it comes into sight.
+#must_use
+fn _joshua_feelings_feel(n: *JoshuaNpc, look: *JoshuaNpcLook, err: *JoshuaError): Result {
+    var s: *JoshuaFeelings = _joshua_feelings_of(_joshua_feelings_have(n, err)?);
+    var near: JoshuaPair;
+    near.a = 0.0;
+    near.b = 0.0;
+    var liked = 0;
+    var disliked = 0;
+    var unknown = 0;
+    var told = 0;
+    var fine = 1;
+    var f: JoshuaFade = *_joshua_feelings_fade(s);
+    if (_joshua_fade_until(&f, _joshua_feelings_state(s), look.tick, look.rate, look.scale) == 0) {
+        return _joshua_feelings_no_memory(err);
+    }
+    for (var i = 0; i < vec_len(look.seen) && fine == 1; i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(look.seen, i));
+        if (e.kind == JOSHUA_ENTITY_PROJECTILE) {
+            fine = _joshua_feelings_threat(n, s, look.place, e, &near);
+            if (fine == 1 && _joshua_npc_saw_before(n, joshua_entity_id(e)) == 0) {
+                if (told == 0) { told = vec_with_capacity_a(fl_allocator(), 1); }
+                fine = told != 0 && _joshua_feelings_tell(told, look, e) == 1;
+            }
+        }
+        if (e.kind != JOSHUA_ENTITY_NPC) { continue; }
+        var r: *Bhv64Relationship = joshua_npc_relationship_to(n, e.name);
+        if (r == 0) { unknown = unknown + 1; } else {
+            liked = liked + bhv64_relationship_is_positive(r);
+            disliked = disliked + bhv64_relationship_is_negative(r);
+        }
+    }
+    var more = 0;
+    if (told != 0) { more = vec_len(told); }
+    if (fine == 0 || _joshua_npc_memory_room(n.memory, 2 + more) == 0) {
+        for (var i = 0; i < more; i += 1) { joshua_memory_entry_free(joshua_memory_entry_of(vec_get(told, i))); }
+        if (told != 0) { vec_free_a(fl_allocator(), told); }
+        return _joshua_feelings_no_memory(err);
+    }
+    _joshua_feelings_take(s, &f);
+    if (near.a != 0.0 || liked + disliked + unknown > 0) {
+        var hundredths: i64[BHV_EMOTION_COUNT];
+        memset(&hundredths, 0, 8 * BHV_EMOTION_COUNT);
+        hundredths[BHV_EMOTION_JOY] = 5 * liked;
+        hundredths[BHV_EMOTION_TRUST] = 5 * liked - 10 * disliked;
+        hundredths[BHV_EMOTION_AROUSAL] = 10 * disliked;
+        hundredths[BHV_EMOTION_INTEREST] = 2 * unknown;
+        var mood: *Bhv64MoodVector = _joshua_state_mood(_joshua_feelings_state(s));
+        for (var e = 0; e < BHV_EMOTION_COUNT; e += 1) {
+            var change: JoshuaPair;
+            _joshua_feelings_change(&change, &near, e, hundredths[e], _joshua_pace_pace(_joshua_fade_pace(&f)));
+            if (change.a != 0.0) { _joshua_mood_grow(mood, e, &change); }
+        }
+    }
+    return Ok(told);
+}
+
+# How much an emotion grows in a tick: by all that threatens, which is `near` together, and by so many hundredths.
+fn _joshua_feelings_change(out: *JoshuaPair, near: *JoshuaPair, e, hundredths, pace: *JoshuaPair): i64 {
+    var other: JoshuaPair;
+    other.a = f64_from(hundredths) / 100.0;
+    other.b = f64_fma(-other.a, 100.0, f64_from(hundredths)) / 100.0;
+    _joshua_pair_times(out, near, &_joshua_threat + e * sizeof(JoshuaPair));
+    _joshua_pair_sum(out, out, &other);
+    return _joshua_pair_times(out, out, pace);
+}
+
+# Adds to `near` how near a threat is. 0 without memory.
+#must_use
+fn _joshua_feelings_threat(n: *JoshuaNpc, s: *JoshuaFeelings, place: *HVec3d, e: *JoshuaEntity,
+  near: *JoshuaPair): i64 {
+    var radius: f64 = n.config.perception_radius;
+    if (s.radius != radius) {
+        var two: JoshuaPair;
+        two.b = 0.0;
+        if (f64_is_finite(radius) == 1) {
+            if (_joshua_judge_there() == 0 || _joshua_setting_two(radius, &two) == 0) { return 0; }
+        }
+        s.radius = radius;
+        s.beyond = two.b;
+    }
+    var one: JoshuaPair;
+    if (_joshua_nearness(place, joshua_entity_position(e), radius, s.beyond, &one) == 0) { return 0; }
+    _joshua_pair_sum(near, near, &one);
+    return 1;
+}
+
+# Adds the memory of a threat that comes into sight: "Threatened by arrow at 5.0m". 0 without memory.
+#must_use
+fn _joshua_feelings_tell(told, look: *JoshuaNpcLook, e: *JoshuaEntity): i64 {
+    var digits: u8[320];
+    var wide = fmt_float_fixed_buf(hvec3d_distance(look.place, joshua_entity_position(e)), &digits, 1);
+    var room = str_len(e.name) + wide + 20;
+    var b = alloc_via(fl_allocator(), room);
+    if (b == 0) { return 0; }
+    var t: JoshuaText;
+    _joshua_text_begin(&t, b, room);
+    _joshua_text_cstr(&t, "Threatened by ");
+    _joshua_text_bytes(&t, str_data(e.name), str_len(e.name));
+    _joshua_text_cstr(&t, " at ");
+    _joshua_text_bytes(&t, &digits, wide);
+    _joshua_text_cstr(&t, "m");
+    var whole: Str = Str { b, t.len };
+    var k, m = joshua_memory_entry_mood_changed(look.tick, &whole, 0);
+    free_via(fl_allocator(), b);
+    if (k == Err) { return 0; }
+    if (_joshua_room(told, 1) != 0) {
+        joshua_memory_entry_free(joshua_memory_entry_of(m));
+        return 0;
+    }
+    vec_push_a(fl_allocator(), told, m);
+    return 1;
+}
+
+# ── JSON ────────────────────
+
+# Puts what an NPC feels into bayan's value of it (see _joshua_npc_feel): `emotional_state` and `relationships` as bhava
+# writes them, and in `mood_time` the tick that the mood is of and how it has come about. 0 when something can't be
+# saved, and without memory.
+fn _joshua_feelings_save(d: *JoshuaJson, v, n: *JoshuaNpc): i64 {
+    var k, have = _joshua_feelings_have(n, 0);
+    if (k == Err) { return 0; }
+    var s: *JoshuaFeelings = _joshua_feelings_of(have);
+    var f: JoshuaFade;
+    if (_joshua_feelings_until(n, s, &f, s.fade.tick) == 0) { return 0; }
+    _joshua_feelings_take(s, &f);
+    var state = _joshua_bhava_value(d, "emotional_state", &bhv64_emotional_state_to_json, _joshua_feelings_state(s));
+    var others = _joshua_bhava_value(d, "relationships", &bhv64_relationship_graph_to_json,
+      _joshua_feelings_relationships(s));
+    v = _joshua_json_put(d, v, "emotional_state", state);
+    v = _joshua_json_put(d, v, "relationships", others);
+    var pace: *JoshuaPace = _joshua_fade_pace(&f);
+    var t = bayan_json_v_obj_new_a(d.tree);
+    t = _joshua_json_put(d, t, "tick", bayan_json_v_uint_new_a(d.tree, f.tick));
+    t = _joshua_json_put(d, t, "ticks", bayan_json_v_uint_new_a(d.tree, f.ticks));
+    t = _joshua_json_put(d, t, "from", _joshua_bhava_value(d, "from", &bhv64_mood_vector_to_json,
+        _joshua_fade_from(&f)));
+    t = _joshua_json_put(d, t, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, pace.rate));
+    t = _joshua_json_put(d, t, "time_scale", _joshua_json_f64(d, "time_scale", pace.scale));
+    return _joshua_json_put(d, v, "mood_time", t);
+}
+
+# What one of bhava's writers says about `p`, as bayan's value. 0 when it has a number that is none, which would be a
+# null, and without memory.
+fn _joshua_bhava_value(d: *JoshuaJson, key: cstring, write, p): i64 {
+    # bhava writes as much as there is room for, and says how much it is.
+    var sb: i64[3];
+    sb[0] = &sb;
+    sb[1] = 0;
+    sb[2] = 0;
+    var long = fncall2(write, &sb, p);
+    sb[0] = alloc_via(d.tree, long + 1);
+    sb[2] = long;
+    if (sb[0] == 0) { return 0; }
+    fncall2(write, &sb, p);
+    var v = bayan_json_v_parse_buf_a(d.tree, sb[0], long);
+    if (v != 0 && _joshua_json_has_null(v) == 1) { return _joshua_json_no_number(d, key); }
+    return v;
+}
+
+# Whether a value has a null in it.
+#must_use
+fn _joshua_json_has_null(v): i64 {
+    for (var i = 0; bayan_json_v_is_arr(v) == true && i < bayan_json_v_arr_len(v); i += 1) {
+        if (_joshua_json_has_null(bayan_json_v_arr_get(v, i)) == 1) { return 1; }
+    }
+    for (var i = 0; bayan_json_v_is_obj(v) == true && i < bayan_json_v_obj_len(v); i += 1) {
+        if (_joshua_json_has_null(bayan_json_v_obj_val(v, i)) == 1) { return 1; }
+    }
+    return bayan_json_v_is_null(v) == true;
+}
+
+# Reads what an NPC feels from bayan's value of it (see _joshua_npc_feel). bhava reads what is bhava's, and what it
+# makes of it has to say the same again: it would cut a joy of 7, and pass over much else (D17).
+#must_use
+fn _joshua_feelings_load(d: *JoshuaJson, v, n: *JoshuaNpc): Result {
+    var s: *JoshuaFeelings = _joshua_feelings_of(_joshua_feelings_have(n, d.err)?);
+    var state: *Bhv64EmotionalState = _joshua_feelings_state(s);
+    var graph: *Bhv64RelationshipGraph = _joshua_feelings_relationships(s);
+    var fade: *JoshuaFade = _joshua_feelings_fade(s);
+    _joshua_bhava_read(d, v, "emotional_state", &bhv64_emotional_state_from_json, &bhv64_emotional_state_to_json,
+      state)?;
+    if (state.decay_half_life_secs <= 0.0) {
+        return _joshua_json_wrong(d, "decay_half_life_secs", "has to be above 0");
+    }
+    _joshua_feelings_causes(d, state)?;
+    _joshua_bhava_read(d, v, "relationships", &bhv64_relationship_graph_from_json, &bhv64_relationship_graph_to_json,
+      graph)?;
+    _joshua_feelings_check(d, graph)?;
+    var t = _joshua_json_need(d, v, "mood_time")?;
+    fade.tick = _joshua_json_need_count(d, t, "tick")?;
+    fade.ticks = _joshua_json_need_count(d, t, "ticks")?;
+    if (fade.ticks > fade.tick) { return _joshua_json_wrong(d, "ticks", "can't be above `tick`"); }
+    _joshua_bhava_read(d, t, "from", &bhv64_mood_vector_from_json, &bhv64_mood_vector_to_json,
+      _joshua_fade_from(fade))?;
+    var c: JoshuaSimulationConfig;
+    var scale: f64[1];
+    joshua_simulation_config_init(&c);
+    var rate = _joshua_json_need_count(d, t, "tick_rate_hz")?;
+    _joshua_json_need_f64(d, t, "time_scale", &scale)?;
+    if (rate > 0) {
+        c.tick_rate_hz = rate;
+        c.time_scale = scale[0];
+        joshua_simulation_config_validate(&c, d.err)?;
+    }
+    if (scale[0] < 0.0) { return _joshua_json_wrong(d, "time_scale", "can't be below 0"); }
+    fade.rest = state.baseline;
+    fade.held = _joshua_mood_held(state);
+    if (_joshua_pace_know(_joshua_fade_pace(fade), rate, scale[0], state.decay_half_life_secs) == 0) {
+        return _joshua_feelings_no_memory(d.err);
+    }
+    _joshua_fade(fade);
+    if (_joshua_same_mood(_joshua_state_mood(state), _joshua_fade_at(fade)) == 0) {
+        return _joshua_json_wrong(d, "mood", "isn't what `from` has become after `ticks`");
+    }
+    return Ok(0);
+}
+
+# Checks the causes that go on, which bhava takes as they are: added one by one, they have to be as many again. It keeps
+# 64 at the most, and joins two with the same name.
+#must_use
+fn _joshua_feelings_causes(d: *JoshuaJson, s: *Bhv64EmotionalState): Result {
+    var n = bhv64_emotional_state_cause_count(s);
+    if (n == 0) { return Ok(0); }
+    var new: Bhv64EmotionalState;
+    bhv64_emotional_state_new(&new);
+    var bad = 0;
+    var full = 0;
+    for (var i = 0; i < n && bad == 0 && full == 0; i += 1) {
+        var c: *BhvActiveCause = bhv64_emotional_state_cause(s, i);
+        var m = bhv_active_cause_emotion_count(c);
+        var es = alloc_via(d.tree, 8 * m + 8);
+        full = es == 0;
+        for (var k = 0; k < m && full == 0; k += 1) { store64(es + 8 * k, bhv_active_cause_emotion(c, k)); }
+        if (full == 0) { full = bhv64_emotional_state_add_active_cause(&new, c.id, c.id_len, es, m) != BHV_ERR_NONE; }
+        bad = bhv64_emotional_state_cause_count(&new) != i + 1;
+        if (full == 0 && bad == 0) {
+            bad = bhv_active_cause_emotion_count(bhv64_emotional_state_cause(&new, i)) != m;
+        }
+    }
+    bhv64_emotional_state_drop(&new);
+    if (full == 1) { return _joshua_json_no_memory(d); }
+    if (bad == 0) { return Ok(0); }
+    return _joshua_json_wrong(d, "active_causes", "has more than 64 causes, or the same one or an emotion twice");
+}
+
+# Checks the numbers of relationships, which bhava takes as they are, and that nobody is in them twice. joshua looks a
+# pair up by its names, and would never find the second one.
+#must_use
+fn _joshua_feelings_check(d: *JoshuaJson, g: *Bhv64RelationshipGraph): Result {
+    var n = bhv64_relationship_graph_len(g);
+    var order = alloc_via(d.tree, 16 * n + 8);
+    if (order == 0) { return _joshua_json_no_memory(d); }
+    d.list = "relationships";
+    for (var i = 0; i < n; i += 1) {
+        var r: *Bhv64Relationship = bhv64_relationship_graph_relationship(g, i);
+        d.at = i;
+        if (r.affinity < -1.0 || r.affinity > 1.0) {
+            return _joshua_json_wrong(d, "affinity", "has to be from -1 to 1");
+        }
+        if (r.trust < 0.0 || r.trust > 1.0) { return _joshua_json_wrong(d, "trust", "has to be from 0 to 1"); }
+        store64(order + 8 * i, i);
+    }
+    sort_stable_words(order, n, order + 8 * n, &_joshua_relationship_order, g);
+    for (var i = 1; i < n; i += 1) {
+        if (_joshua_relationship_order(g, load64(order + 8 * i - 8), load64(order + 8 * i)) != 0) { continue; }
+        d.at = load64(order + 8 * i);
+        return _joshua_json_wrong(d, "target", "is there twice for this `source`");
+    }
+    d.list = 0;
+    return Ok(0);
+}
+
+# Which of two relationships comes first by the names.
+fn _joshua_relationship_order(g, a, b): i64 {
+    var p: *Bhv64Relationship = bhv64_relationship_graph_relationship(g, a);
+    var q: *Bhv64Relationship = bhv64_relationship_graph_relationship(g, b);
+    var one: Str = Str { p.source, p.source_len };
+    var other: Str = Str { q.source, q.source_len };
+    var order = _joshua_str_order(&one, &other);
+    if (order != 0) { return order; }
+    var two: Str = Str { p.target, p.target_len };
+    var last: Str = Str { q.target, q.target_len };
+    return _joshua_str_order(&two, &last);
+}
+
+# Has bhava read the field `key` into `out`, which is new, and write it again. The two have to say the same.
+#must_use
+fn _joshua_bhava_read(d: *JoshuaJson, v, key: cstring, read, write, out): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    var text: Str = bayan_json_v_build_a(d.tree, x);
+    if (text == 0) { return _joshua_json_no_memory(d); }
+    var t, bad = fncall3(read, str_data(text), str_len(text), out);
+    if (t == Err && bad == BHV_ERR_OUT_OF_MEMORY) { return _joshua_json_no_memory(d); }
+    # What bhava refuses is compared with what it writes of a new one, for a field that is missing or of another kind.
+    var again = _joshua_bhava_value(d, key, write, out);
+    if (again == 0) { return _joshua_json_no_memory(d); }
+    _joshua_json_says(d, key, x, again, t == Ok)?;
+    if (t == Ok) { return Ok(0); }
+    return _joshua_json_wrong(d, key, "has something in a list that bhava never writes");
+}
+
+# Whether `x` says all that `y` does, or with 0 for `all`, whether it has all fields of `y` and they are of its kinds.
+# Names in `x` that `y` doesn't have are passed over, as everywhere, and one that is there twice is a mistake. `key` is
+# the field that they are of.
+#must_use
+fn _joshua_json_says(d: *JoshuaJson, key: cstring, x, y, all): Result {
+    if (bayan_json_v_is_obj(y) == true) {
+        for (var i = 0; i < bayan_json_v_obj_len(y); i += 1) {
+            var name: Str = bayan_json_v_obj_key(y, i);
+            var b = alloc_via(d.tree, str_len(name) + 1);
+            if (b == 0) { return _joshua_json_no_memory(d); }
+            memcpy(b, str_data(name), str_len(name));
+            store8(b + str_len(name), 0);
+            _joshua_json_says(d, b, _joshua_json_need(d, x, b)?, bayan_json_v_obj_val(y, i), all)?;
+        }
+        return Ok(0);
+    }
+    var kind = 0;
+    var same = 1;
+    if (bayan_json_v_is_arr(y) == true) {
+        kind = bayan_json_v_is_arr(x) == true;
+        if (all == 1 && kind == 1) { same = bayan_json_v_arr_len(x) == bayan_json_v_arr_len(y); }
+        for (var i = 0; all == 1 && kind == 1 && same == 1 && i < bayan_json_v_arr_len(y); i += 1) {
+            _joshua_json_says(d, key, bayan_json_v_arr_get(x, i), bayan_json_v_arr_get(y, i), all)?;
+        }
+    } elif (bayan_json_v_is_str(y) == true) {
+        kind = bayan_json_v_is_str(x) == true;
+        if (all == 1 && kind == 1) { same = str_eq(bayan_json_v_str(x), bayan_json_v_str(y)); }
+    } else {
+        kind = bayan_json_v_is_int(x) == true || bayan_json_v_is_uint(x) == true || bayan_json_v_is_float(x) == true;
+        if (kind == 1 && f64_is_finite(bayan_json_v_float(x)) == 0) { return _joshua_json_too_large(d, key); }
+        if (all == 1 && kind == 1) { same = bayan_json_v_float(x) == bayan_json_v_float(y); }
+    }
+    if (kind == 0) { return _joshua_json_wrong(d, key, "is of another kind than what bhava writes"); }
+    if (same == 1) { return Ok(0); }
+    return _joshua_json_wrong(d, key, "says something that it never has");
+}

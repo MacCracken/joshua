@@ -1,0 +1,9 @@
+# What is compiled with the bundle joshua-feelings, and the library that it stands on.
+[test]
+modules = [
+    "../../lib/bhava-f64.cyr",
+    "../../src/fade.cyr",
+    "../../src/feelings.cyr",
+    "../../src/contagion.cyr",
+    "people.cyr",
+]

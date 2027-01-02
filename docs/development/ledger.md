@@ -15,7 +15,7 @@
 | 4.2, done | 21 of 21 | 23 of 23 | 1 of 1 |
 | 4.3 | 0 of 1 | 0 of 1 |  |
 | 5.1, done | 22 of 22 | 46 of 46 | 1 of 1 |
-| 6.1 | 0 of 12 | 0 of 11 |  |
+| 6.1, done | 12 of 12 | 11 of 11 |  |
 | 6.2 | 0 of 20 | 0 of 12 |  |
 | 6.3 | 0 of 15 | 0 of 25 |  |
 | 7.1 | 0 of 24 | 0 of 33 | 0 of 1 |
@@ -27,7 +27,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 176 of 347 | 260 of 542 | 15 of 18 |
+| **All** | 188 of 347 | 271 of 542 | 15 of 18 |
 
 ## Not carried
 
@@ -151,16 +151,16 @@
 | `src/npc.rs` | `failed_tick_changes_nothing` | 4.1 | `tests/npc.tcyr:212` |
 | `src/npc.rs` | `highest_priority_wins` | 4.1 | `tests/npc.tcyr:321` |
 | `src/npc.rs` | `npc_and_entity_ids_of_a_seed_differ` | 1.1 | `tests/ids.tcyr:68` |
-| `src/npc.rs` | `npc_has_emotional_state` | 6.1 |  |
-| `src/npc.rs` | `npc_stimulate_and_classify` | 6.1 |  |
-| `src/npc.rs` | `npc_apply_mood_trigger` | 6.1 |  |
-| `src/npc.rs` | `npc_relationships` | 6.1 |  |
-| `src/npc.rs` | `npc_emotional_baseline` | 6.1 |  |
-| `src/npc.rs` | `npc_tick_with_emotions` | 6.1 |  |
-| `src/npc.rs` | `mood_contagion_between_npcs` | 6.1 |  |
-| `src/npc.rs` | `emotions_fade_at_the_pace_of_the_simulation` | 6.1 |  |
-| `src/npc.rs` | `emotions_fade_after_a_reset_and_in_old_saves` | 6.1 |  |
-| `src/npc.rs` | `extreme_ticks_do_not_break_the_mood` | 6.1 |  |
+| `src/npc.rs` | `npc_has_emotional_state` | 6.1 | `tests/feelings/feelings.tcyr:6` |
+| `src/npc.rs` | `npc_stimulate_and_classify` | 6.1 | `tests/feelings/feelings.tcyr:21` |
+| `src/npc.rs` | `npc_apply_mood_trigger` | 6.1 | `tests/feelings/feelings.tcyr:52` |
+| `src/npc.rs` | `npc_relationships` | 6.1 | `tests/feelings/feelings.tcyr:372` |
+| `src/npc.rs` | `npc_emotional_baseline` | 6.1 | `tests/feelings/feelings.tcyr:68` |
+| `src/npc.rs` | `npc_tick_with_emotions` | 6.1 | `tests/feelings/feelings.tcyr:276` |
+| `src/npc.rs` | `mood_contagion_between_npcs` | 6.1 | `tests/feelings/contagion.tcyr:19` |
+| `src/npc.rs` | `emotions_fade_at_the_pace_of_the_simulation` | 6.1 | `tests/feelings/feelings.tcyr:113` |
+| `src/npc.rs` | `emotions_fade_after_a_reset_and_in_old_saves` | 6.1 | `tests/feelings/feelings.tcyr:165` |
+| `src/npc.rs` | `extreme_ticks_do_not_break_the_mood` | 6.1 | `tests/feelings/feelings.tcyr:179` |
 | `src/npc/ai.rs` | `doc 166` | 8.3 |  |
 | `src/npc/ai/tests.rs` | `model_is_told_who_and_where_the_npc_is` | 8.3 |  |
 | `src/npc/ai/tests.rs` | `each_npc_gets_its_own_decision` | 8.3 |  |
@@ -376,8 +376,8 @@
 | `tests/regressions.rs` | `player_ids_and_hosts_are_unique` | 9.1 |  |
 | `tests/regressions.rs` | `debug_output_hides_the_password` | 9.1 |  |
 | `tests/regressions.rs` | `logging_can_be_initialized_twice` | 1.1 | `tests/logging/level.tcyr:54` |
-| `tests/regressions.rs` | `emotions_fade` | 6.1 |  |
-| `tests/regressions.rs` | `contagion_with_an_npc_that_is_gone` | 6.1 |  |
+| `tests/regressions.rs` | `emotions_fade` | 6.1 | `tests/feelings/feelings.tcyr:114` |
+| `tests/regressions.rs` | `contagion_with_an_npc_that_is_gone` | 6.1 | `tests/feelings/contagion.tcyr:71` |
 | `tests/regressions.rs` | `a_threat_does_not_calm_down` | 6.2 |  |
 | `tests/regressions.rs` | `any_drive_can_be_set` | 6.2 |  |
 | `tests/regressions.rs` | `positions_left_of_the_grid_are_outside` | 6.3 |  |
@@ -612,7 +612,7 @@
 | `src/npc.rs` | `NpcId::default` | 1.1 |  | `src/ids.cyr:28` |
 | `src/npc.rs` | `NpcId::display` | 1.1 |  | `src/ids.cyr:67` |
 | `src/npc.rs` | `NpcConfig` | 4.1 |  | `src/npc.cyr:19` |
-| `src/npc.rs` | `NpcConfig::json` | 4.1 |  | `src/npc.cyr:814` |
+| `src/npc.rs` | `NpcConfig::json` | 4.1 |  | `src/npc.cyr:872` |
 | `src/npc.rs` | `NpcConfig::new` | 4.1 |  | `src/npc.cyr:37` |
 | `src/npc.rs` | `NpcConfig::with_speed` | 4.1 |  | `src/npc.cyr:19` |
 | `src/npc.rs` | `NpcConfig::with_personality` | 4.1 |  | `src/npc.cyr:72` |
@@ -621,10 +621,10 @@
 | `src/npc.rs` | `NpcAction` | 3.1 |  | `src/action.cyr:7` |
 | `src/npc.rs` | `NpcAction::json` | 3.1 |  | `src/action.cyr:123` |
 | `src/npc.rs` | `NpcAction::move_to` | 3.1 |  | `src/action.cyr:30` |
-| `src/npc.rs` | `Perception` | 4.1 |  | `src/npc.cyr:213` |
-| `src/npc.rs` | `Perception::json` | 4.1 |  | `src/npc.cyr:840` |
-| `src/npc.rs` | `PerceivedEntity` | 4.1 |  | `src/npc.cyr:202` |
-| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  | `src/npc.cyr:833` |
+| `src/npc.rs` | `Perception` | 4.1 |  | `src/npc.cyr:242` |
+| `src/npc.rs` | `Perception::json` | 4.1 |  | `src/npc.cyr:898` |
+| `src/npc.rs` | `PerceivedEntity` | 4.1 |  | `src/npc.cyr:231` |
+| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  | `src/npc.cyr:891` |
 | `src/npc.rs` | `MemoryEntry` | 4.1 |  | `src/memory.cyr:8` |
 | `src/npc.rs` | `MemoryEntry::json` | 4.1 |  | `src/memory.cyr:228` |
 | `src/npc.rs` | `MemoryEntry::tick` | 4.1 |  | `src/memory.cyr:23` |
@@ -644,27 +644,27 @@
 | `src/npc.rs` | `NpcRule::json` | 4.1 |  | `src/strategy.cyr:248` |
 | `src/npc.rs` | `NpcRule::new` | 4.1 |  | `src/strategy.cyr:47` |
 | `src/npc.rs` | `NpcRule::with_priority` | 4.1 |  | `src/strategy.cyr:47` |
-| `src/npc.rs` | `Npc` | 4.1 |  | `src/npc.cyr:101` |
-| `src/npc.rs` | `Npc::json` | 4.1 |  | `src/npc.cyr:860` |
-| `src/npc.rs` | `Npc::new` | 4.1 |  | `src/npc.cyr:127` |
-| `src/npc.rs` | `Npc::with_tick_secs` | 4.1 |  | `src/npc.cyr:101` |
-| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` | `src/npc.cyr:229` |
-| `src/npc.rs` | `Npc::select_action` | 4.1 |  | `src/npc.cyr:396` |
-| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given | `src/npc.cyr:510` |
-| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` | `src/npc.cyr:523` |
-| `src/npc.rs` | `Npc::decide` | 4.1 |  | `src/npc.cyr:387` |
-| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths` | `src/npc.cyr:441` |
-| `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` |  |
-| `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::stimulate` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::mood_state` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::mood` | 6.1 | `feelings.grow`, `feelings.threat` |  |
-| `src/npc.rs` | `Npc::record_interaction` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::relationship_to` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::allies` | 6.1 |  |  |
-| `src/npc.rs` | `Npc::rivals` | 6.1 |  |  |
-| `src/npc.rs` | `apply_mood_contagion` | 6.1 |  |  |
+| `src/npc.rs` | `Npc` | 4.1 |  | `src/npc.cyr:102` |
+| `src/npc.rs` | `Npc::json` | 4.1 |  | `src/npc.cyr:918` |
+| `src/npc.rs` | `Npc::new` | 4.1 |  | `src/npc.cyr:155` |
+| `src/npc.rs` | `Npc::with_tick_secs` | 4.1 |  | `src/npc.cyr:102` |
+| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` | `src/npc.cyr:258` |
+| `src/npc.rs` | `Npc::select_action` | 4.1 |  | `src/npc.cyr:434` |
+| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given | `src/npc.cyr:567` |
+| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` | `src/npc.cyr:580` |
+| `src/npc.rs` | `Npc::decide` | 4.1 |  | `src/npc.cyr:425` |
+| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths` | `src/npc.cyr:482` |
+| `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  | `src/feelings.cyr:150` |
+| `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` | `src/feelings.cyr:164` |
+| `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  | `src/feelings.cyr:175` |
+| `src/npc.rs` | `Npc::stimulate` | 6.1 |  | `src/feelings.cyr:204` |
+| `src/npc.rs` | `Npc::mood_state` | 6.1 |  | `src/feelings.cyr:265` |
+| `src/npc.rs` | `Npc::mood` | 6.1 | `feelings.grow`, `feelings.threat` | `src/feelings.cyr:273` |
+| `src/npc.rs` | `Npc::record_interaction` | 6.1 |  | `src/feelings.cyr:293` |
+| `src/npc.rs` | `Npc::relationship_to` | 6.1 |  | `src/feelings.cyr:310` |
+| `src/npc.rs` | `Npc::allies` | 6.1 |  | `src/feelings.cyr:321` |
+| `src/npc.rs` | `Npc::rivals` | 6.1 |  | `src/feelings.cyr:330` |
+| `src/npc.rs` | `apply_mood_contagion` | 6.1 | `feelings.caught` | `src/contagion.cyr:41` |
 | `src/npc/ai.rs` | `AiConfig` | 8.3 |  |  |
 | `src/npc/ai.rs` | `AiConfig::json` | 8.3 |  |  |
 | `src/npc/ai.rs` | `AiConfig::new` | 8.3 |  |  |
@@ -881,8 +881,8 @@
 | `src/simulation.rs` | `Simulation::despawn` | 3.1 |  | `src/simulation.cyr:381` |
 | `src/simulation.rs` | `Simulation::emit` | 3.1 |  | `src/simulation.cyr:352` |
 | `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  | `src/scene.cyr:525` |
-| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:684` |
-| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:694` |
+| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:741` |
+| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:751` |
 | `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
 | `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` | `src/simulation.cyr:311` |
 | `src/simulation.rs` | `Simulation::rng` | 3.1 | the generator itself | `src/simulation.cyr:302` |

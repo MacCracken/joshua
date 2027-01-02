@@ -79,8 +79,21 @@ git = "https://github.com/MacCracken/tyche.git"
 tag = "1.2.4"
 modules = ["dist/tyche.cyr"]
 
+# Moods and relationships in f64 (D10). Its clock takes chrono and its texts unicode, which come with it. Only the bundle
+# joshua-feelings needs it: `cyrius deps --features feelings` vendors it.
+[deps.bhava]
+git = "https://github.com/MacCracken/bhava.git"
+tag = "3.2.2"
+modules = ["dist/bhava-f64.cyr"]
+optional = true
+
+[features]
+default = []
+feelings = ["bhava"]
+
 # dist/joshua.cyr, which is what a game takes: the modules in the order in which they need each other, and no src/ file
-# includes another. `cyrius distlib` writes it. The other bundles of §4 follow as [lib.<name>] with their milestones.
+# includes another. `cyrius distlib --all` writes it and the others. Those of §4 follow as [lib.<name>] with their
+# milestones.
 [lib]
 modules = [
     "src/text.cyr",
@@ -106,6 +119,14 @@ modules = [
     "src/scene.cyr",
     "src/editor.cyr",
     "src/scene_editor.cyr",
+]
+
+# dist/joshua-feelings.cyr: how NPCs feel and whom they like. It goes behind the core and bhava-f64.cyr.
+[lib.feelings]
+modules = [
+    "src/fade.cyr",
+    "src/feelings.cyr",
+    "src/contagion.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

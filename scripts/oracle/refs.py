@@ -311,23 +311,43 @@ def _(*numbers):
 
 # ── feelings: src/npc.rs ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# What Npc::tick does to feelings. The core is ported without them, and `joshua-feelings` has them in phase 6.1.
+def cut(x):
+    """A mood is from -1 to 1."""
+    return Q(1) if less(1, x) else Q(-1) if less(x, -1) else x
+
+
 @ref("feelings.grow", "npc.rs: Npc::mood", "siw", "d")
 def _(strength, rate, scale):
-    """How much a feeling grows in a tick when somebody is in sight. The strength is that of a tick at 60 Hz, and it grows by time (C14)."""
-    return [strength * 60 * scale / rate]
+    """What a feeling has become after a tick in which somebody is in sight, from 0. The strength is that of a tick at 60 Hz, and it grows by
+    time (C14)."""
+    return [cut(strength * 60 * scale / rate)]
 
 
-@ref("feelings.threat", "npc.rs: Npc::mood", "dwsiw", "d")
-def _(distance, radius, strength, rate, scale):
-    """The same for a threat: as strong as it is right here, and not at all at the edge of what is seen."""
-    return [max(Q(0), 1 - distance / radius) * strength * 60 * scale / rate]
+@ref("feelings.threat", "npc.rs: Npc::mood", "3dwsiw3d*", "d")
+def _(x, y, z, radius, strength, rate, scale, *threats):
+    """The same for all threats in sight together: each is as strong as that right here, and nothing at the edge of what is seen."""
+    near = Q(0)
+    for p in triples(threats):
+        square = sum((a - b) ** 2 for a, b in zip((x, y, z), p))
+        if square < radius ** 2:
+            near = near + (1 - sqrt(square) / radius)
+    return [cut(near * strength * 60 * scale / rate)]
+
+
+@ref("feelings.caught", "npc.rs: apply_mood_contagion", "diw2d*", "d")
+def _(mood, rate, scale, *others):
+    """What a feeling has become after a tick of contagion. Of each of the others, who feel `a` and for whom the affinity is `b`, it catches
+    a b / 4: bhava's rule with an expressiveness and a susceptibility of one half. The sum is at most 1, is felt from 0.01 on, and is that of a
+    tick at 60 Hz (C36, C38)."""
+    sum_ = sum((a * b / 4 for a, b in zip(others[::2], others[1::2])), Q(0))
+    if F64.value(F64.nearest(abs(sum_))) <= F64.value(F64.nearest(Q(1, 100))):
+        return [mood]
+    return [cut(mood + cut(sum_) * 60 * scale / rate)]
 
 
 @ref("feelings.fade", "npc.rs: Npc::with_decay_half_life", "2dw2iw", "d")
 def _(mood, baseline, half_life, ticks, rate, scale):
-    """A mood that goes back to its baseline, half of the way in each half-life. How the port gets there is decided in phase 6.1 (C11): bhava takes
-    whole microseconds only."""
+    """A mood that goes back to its baseline, half of the way in each half-life (C11)."""
     return [baseline + (mood - baseline) * power(Q(2), -ticks * scale / rate / half_life)]
 
 

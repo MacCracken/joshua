@@ -174,13 +174,31 @@ def _(*n):
 @old("feelings.grow")
 def _(strength, rate, scale):
     """The same in every tick, however long it is."""
-    return [f32(float(strength))]
+    return [min(max(f32(float(strength)), -1.0), 1.0)]
 
 
 @old("feelings.threat")
-def _(distance, radius, strength, rate, scale):
-    near = f32(1.0 - f32(div(distance, radius)))
-    return [f32(f32(float(strength)) * (near if near > 0.0 else 0.0))]
+def _(x, y, z, radius, strength, rate, scale, *threats):
+    mood = 0.0
+    for p in triples(threats):
+        way = minus(p, (x, y, z))
+        far = math.sqrt(dot(way, way))
+        if far <= radius:
+            near = f32(1.0 - f32(div(far, radius)))
+            mood = min(max(f32(mood + f32(f32(float(strength)) * (near if near > 0.0 else 0.0))), -1.0), 1.0)
+    return [mood]
+
+
+@old("feelings.caught")
+def _(mood, rate, scale, *others):
+    """In f32, one after the other, and the same in every tick, however long it is."""
+    caught = 0.0
+    for a, b in zip(others[::2], others[1::2]):
+        a, b = f32(a), f32(b)
+        caught = min(max(f32(caught + f32(f32(a * f32(0.25 * abs(b))) * (-1.0 if b < 0.0 else 1.0))), -1.0), 1.0)
+    if not abs(caught) > f32(0.01):
+        return [f32(mood)]
+    return [min(max(f32(f32(mood) + caught), -1.0), 1.0)]
 
 
 @old("feelings.fade")

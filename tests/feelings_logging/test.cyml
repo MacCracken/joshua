@@ -1,0 +1,11 @@
+# The bundle joshua-feelings compiled with `-D JOSHUA_LOGGING`, and the library that it stands on.
+[test]
+stdlib = ["sakshi", "io"]
+defines = ["JOSHUA_LOGGING"]
+modules = [
+    "../../lib/bhava-f64.cyr",
+    "../../src/fade.cyr",
+    "../../src/feelings.cyr",
+    "../../src/contagion.cyr",
+    "../feelings/people.cyr",
+]
