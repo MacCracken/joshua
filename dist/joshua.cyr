@@ -705,6 +705,103 @@ fn _joshua_json_build(d: *JoshuaJson, v, al): Result {
     return Ok(text);
 }
 
+# ── records of other libraries ────────────────────
+
+# What another library's writer says about `p`, as bayan's value. 0 when it has a number that is none, which would be a
+# null, and without memory.
+fn _joshua_json_theirs(d: *JoshuaJson, key: cstring, write, p): i64 {
+    # Such a writer takes a record of where, how much is there and how much fits. It writes that much, and says how long
+    # all of it is.
+    var sb: i64[3];
+    sb[0] = &sb;
+    sb[1] = 0;
+    sb[2] = 0;
+    var long = fncall2(write, &sb, p);
+    if (long < 0) {
+        d.odd = key;
+        d.why = "has a value that there is no name for, and can't be saved";
+        return 0;
+    }
+    sb[0] = alloc_via(d.tree, long + 1);
+    sb[2] = long;
+    if (sb[0] == 0) { return 0; }
+    fncall2(write, &sb, p);
+    var v = bayan_json_v_parse_buf_a(d.tree, sb[0], long);
+    if (v != 0 && _joshua_json_has_null(v) == 1) { return _joshua_json_no_number(d, key); }
+    return v;
+}
+
+# Whether a value has a null in it.
+#must_use
+fn _joshua_json_has_null(v): i64 {
+    for (var i = 0; bayan_json_v_is_arr(v) == true && i < bayan_json_v_arr_len(v); i += 1) {
+        if (_joshua_json_has_null(bayan_json_v_arr_get(v, i)) == 1) { return 1; }
+    }
+    for (var i = 0; bayan_json_v_is_obj(v) == true && i < bayan_json_v_obj_len(v); i += 1) {
+        if (_joshua_json_has_null(bayan_json_v_obj_val(v, i)) == 1) { return 1; }
+    }
+    return bayan_json_v_is_null(v) == true;
+}
+
+# Has another library read the field `key` into `out`, which is new, and write it again. The two have to say the same:
+# such a reader cuts a joy of 7, and passes over much else. `none` is its error for when there is no memory.
+#must_use
+fn _joshua_json_read_theirs(d: *JoshuaJson, v, key: cstring, read, write, out, none): Result {
+    return _joshua_json_read_one(d, _joshua_json_need(d, v, key)?, key, read, write, out, none);
+}
+
+# The same with the value itself, of which `key` is the name, or 0 for one in a list.
+#must_use
+fn _joshua_json_read_one(d: *JoshuaJson, x, key: cstring, read, write, out, none): Result {
+    var text: Str = bayan_json_v_build_a(d.tree, x);
+    if (text == 0) { return _joshua_json_no_memory(d); }
+    var t, bad = fncall3(read, str_data(text), str_len(text), out);
+    if (t == Err && bad == none) { return _joshua_json_no_memory(d); }
+    # What it refuses is compared with what it writes of a new one, for a field that is missing or of another kind.
+    var again = _joshua_json_theirs(d, key, write, out);
+    if (again == 0) { return _joshua_json_no_memory(d); }
+    _joshua_json_says(d, key, x, again, t == Ok)?;
+    if (t == Ok) { return Ok(0); }
+    return _joshua_json_wrong(d, key, "has something in a list that is never written there");
+}
+
+# Whether `x` says all that `y` does, or with 0 for `all`, whether it has all fields of `y` and they are of its kinds.
+# Names in `x` that `y` doesn't have are passed over, as everywhere, and one that is there twice is a mistake. `key` is
+# the field that they are of.
+#must_use
+fn _joshua_json_says(d: *JoshuaJson, key: cstring, x, y, all): Result {
+    if (bayan_json_v_is_obj(y) == true) {
+        for (var i = 0; i < bayan_json_v_obj_len(y); i += 1) {
+            var name: Str = bayan_json_v_obj_key(y, i);
+            var b = alloc_via(d.tree, str_len(name) + 1);
+            if (b == 0) { return _joshua_json_no_memory(d); }
+            memcpy(b, str_data(name), str_len(name));
+            store8(b + str_len(name), 0);
+            _joshua_json_says(d, b, _joshua_json_need(d, x, b)?, bayan_json_v_obj_val(y, i), all)?;
+        }
+        return Ok(0);
+    }
+    var kind = 0;
+    var same = 1;
+    if (bayan_json_v_is_arr(y) == true) {
+        kind = bayan_json_v_is_arr(x) == true;
+        if (all == 1 && kind == 1) { same = bayan_json_v_arr_len(x) == bayan_json_v_arr_len(y); }
+        for (var i = 0; all == 1 && kind == 1 && same == 1 && i < bayan_json_v_arr_len(y); i += 1) {
+            _joshua_json_says(d, key, bayan_json_v_arr_get(x, i), bayan_json_v_arr_get(y, i), all)?;
+        }
+    } elif (bayan_json_v_is_str(y) == true) {
+        kind = bayan_json_v_is_str(x) == true;
+        if (all == 1 && kind == 1) { same = str_eq(bayan_json_v_str(x), bayan_json_v_str(y)); }
+    } else {
+        kind = bayan_json_v_is_int(x) == true || bayan_json_v_is_uint(x) == true || bayan_json_v_is_float(x) == true;
+        if (kind == 1 && f64_is_finite(bayan_json_v_float(x)) == 0) { return _joshua_json_too_large(d, key); }
+        if (all == 1 && kind == 1) { same = bayan_json_v_float(x) == bayan_json_v_float(y); }
+    }
+    if (kind == 0) { return _joshua_json_wrong(d, key, "is of another kind than it should be"); }
+    if (same == 1) { return Ok(0); }
+    return _joshua_json_wrong(d, key, "says something that it never has");
+}
+
 # --- rng.cyr ---
 
 # rng.cyr — the random numbers of a simulation: the same ones for the same seed, in every run and on every target.
@@ -930,6 +1027,13 @@ fn joshua_npc_id_order(a: *JoshuaNpcId, b: *JoshuaNpcId): i64 {
 # of 8, 4, 4, 4 and 12.
 # rust src/world.rs: EntityId::display
 fn joshua_entity_id_text(id: *JoshuaEntityId, out): cstring { return _joshua_uuid_text(id.high, id.low, out); }
+
+# Takes an ID from such a text, as the target of an action has it. `Err`, and `id` stays as it is, when it is none.
+#must_use
+fn joshua_entity_id_from_text(id: *JoshuaEntityId, text: Str, err: *JoshuaError): Result {
+    if (_joshua_uuid_parse(str_data(text), str_len(text), id) == 1) { return Ok(0); }
+    return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "the text of an ID has to be a UUID");
+}
 
 # The same for an NPC.
 # rust src/npc.rs: NpcId::display
@@ -1502,6 +1606,105 @@ fn _joshua_above(x: f64): f64 {
     bits = bits + 1;
     var out: f64 = bits;
     return out;
+}
+
+# --- pair.cyr ---
+
+# pair.cyr — numbers with some 106 bits, and how long a tick is. Feelings and drives go by time, and a tick is `scale` /
+# `rate` seconds long, which is hardly ever an f64: 1/60 isn't, and the scale is a setting, so 0.1 is a tenth (ADR
+# 0003).
+
+# A number as the sum of two f64s: the nearest one, and what is missing to it. That is some 106 bits.
+struct JoshuaPair { a: f64; b: f64; }
+
+# x + y.
+fn _joshua_pair_sum(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var s: f64 = x.a + y.a;
+    var low: f64 = x.b + y.b;
+    var rest: f64 = _joshua_difference_off(x.a, -y.a, s) + low;
+    var more: f64 = _joshua_difference_off(x.b, -y.b, low);
+    var h: f64 = s + rest;
+    rest = (rest - (h - s)) + more;
+    out.a = h + rest;
+    out.b = rest - (out.a - h);
+    return 0;
+}
+
+# x · y.
+fn _joshua_pair_times(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var p: f64 = x.a * y.a;
+    var rest: f64 = f64_fma(x.a, y.a, -p) + (x.a * y.b + x.b * y.a);
+    out.a = p + rest;
+    out.b = rest - (out.a - p);
+    return 0;
+}
+
+# x / y, for a y that isn't 0.
+fn _joshua_pair_over(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var q: f64 = x.a / y.a;
+    var rest: f64 = (f64_fma(-q, y.a, x.a) + (x.b - q * y.b)) / y.a;
+    out.a = q + rest;
+    out.b = rest - (out.a - q);
+    return 0;
+}
+
+# A setting as a pair, by abaco, which is there. 0 without memory.
+#must_use
+fn _joshua_setting_two(x: f64, out: *JoshuaPair): i64 {
+    var b: u8[64];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 64);
+    _joshua_judge_setting(&t, x);
+    return _joshua_judge_two(&b, &t, out);
+}
+
+# Adds the length of a tick to a question: `(1.0)/60`.
+fn _joshua_tick_text(t: *JoshuaText, rate, scale: f64): i64 {
+    _joshua_judge_setting(t, scale);
+    if (rate == 0) { return 0; }
+    _joshua_text_cstr(t, "/");
+    return _joshua_text_int(t, rate);
+}
+
+# Cuts what is beyond 2^900, where everything has faded or is as strong as can be, so that nothing becomes infinite.
+fn _joshua_pair_cut(x: *JoshuaPair): i64 {
+    var most: f64 = 0x7830000000000000;                    # 2^900
+    if (x.a <= most) { return 0; }
+    x.a = most;
+    x.b = 0.0;
+    return 0;
+}
+
+# The seconds of a tick, which is JoshuaNpcLook's. The one that was worked out last is kept: mostly all are as long.
+struct JoshuaTick { rate; scale: f64; secs: JoshuaPair; }
+var _joshua_tick: i64[4];
+
+# How many seconds a tick is, as a pair. 0 for a scale that is no number above 0: no time passes then. 1, or 0 without
+# memory.
+#must_use
+fn _joshua_tick_secs(rate, scale: f64, out: *JoshuaPair): i64 {
+    var last: *JoshuaTick = &_joshua_tick;
+    if (scale > 0.0 && f64_is_finite(scale) == 1) {} else {
+        out.a = 0.0;
+        out.b = 0.0;
+        return 1;
+    }
+    if (last.rate != rate || last.scale != scale) {
+        var b: u8[64];
+        var t: JoshuaText;
+        var new: JoshuaTick;
+        if (_joshua_judge_there() == 0) { return 0; }
+        _joshua_text_begin(&t, &b, 64);
+        _joshua_tick_text(&t, rate, scale);
+        if (_joshua_judge_two(&b, &t, out) == 0) { return 0; }
+        _joshua_pair_cut(out);
+        new.rate = rate;
+        new.scale = scale;
+        new.secs = *out;
+        *last = new;
+    }
+    *out = last.secs;
+    return 1;
 }
 
 # --- clock.cyr ---
@@ -6504,7 +6707,8 @@ const _JOSHUA_PATIENCE = 60;
 # An NPC and the entity that it moves. `config`, `memory`, `strategy` and `tick_secs` are for everybody to change; for
 # all else there are functions.
 #
-# `decision` is what was decided for the next tick, or 0. `blocked` is 1 when there was no way to `unreachable`, which
+# `decision` is what was decided for the next tick, or 0, and `goes_on` whether it is something that goes on (C39).
+# `blocked` is 1 when there was no way to `unreachable`, which
 # was tried at the age of `tried_at`. `on_the_way` counts the ticks in which a script has waited for the NPC to arrive.
 # `in_sight` has the IDs of whoever it saw last. `last_action` is what it did last, or 0, and `again` whether it did the
 # same before. `ticks_alive` is its age. `tick_secs` is the length of a tick in seconds, a setting; it counts for an NPC
@@ -6516,6 +6720,7 @@ struct JoshuaNpc {
     memory: *JoshuaNpcMemory;
     strategy: *JoshuaReasoningStrategy;
     decision: *JoshuaNpcAction;
+    goes_on;
     walk: JoshuaWalk;
     blocked;
     unreachable: HVec3d;
@@ -6537,17 +6742,20 @@ struct JoshuaNpc {
 #     free(feelings)                               gives them back
 #     save(d: *JoshuaJson, v, n): i64              puts them into bayan's value of an NPC, and returns that, or 0
 #     load(d: *JoshuaJson, v, n): Result           reads them from there
+#     dislikes(n, name: Str): i64                  whether it dislikes somebody, for joshua-creatures
 var _joshua_npc_feel = 0;
 var _joshua_npc_feelings_free = 0;
 var _joshua_npc_feelings_save = 0;
 var _joshua_npc_feelings_load = 0;
+var _joshua_npc_dislikes = 0;
 
 # Registers them, all together.
-fn _joshua_npc_feelings_by(feel, free, save, load): i64 {
+fn _joshua_npc_feelings_by(feel, free, save, load, dislikes): i64 {
     _joshua_npc_feel = feel;
     _joshua_npc_feelings_free = free;
     _joshua_npc_feelings_save = save;
     _joshua_npc_feelings_load = load;
+    _joshua_npc_dislikes = dislikes;
     return 0;
 }
 
@@ -6836,6 +7044,15 @@ fn _joshua_npc_saw(place: *HVec3d, seen, radius: f64, tick, err: *JoshuaError): 
 fn joshua_npc_decide(n: *JoshuaNpc, a: *JoshuaNpcAction): i64 {
     if (n.decision != a) { joshua_npc_action_free(n.decision); }
     n.decision = a;
+    n.goes_on = 0;
+    return 0;
+}
+
+# The same for something that goes on, such as eating: as long as it is decided again in each tick, it has begun once,
+# and the game hears of it once (C39). It is as with rules (C31); what joshua_npc_decide decides begins every time.
+fn joshua_npc_go_on_with(n: *JoshuaNpc, a: *JoshuaNpcAction): i64 {
+    joshua_npc_decide(n, a);
+    n.goes_on = 1;
     return 0;
 }
 
@@ -7211,7 +7428,7 @@ fn _joshua_actor_act(s: *JoshuaSimulation, actors, count, i, tick, find, ctx, er
         }
         JOSHUA_ACTION_WAIT => { _joshua_walk_stop(_joshua_npc_walk_of(n)); }
         JOSHUA_ACTION_THINK => {}
-        _ => { began[0] = n.strategy.kind != JOSHUA_REASONING_RULE_BASED || n.again == 0; }
+        _ => { began[0] = n.again == 0 || (n.goes_on == 0 && n.strategy.kind != JOSHUA_REASONING_RULE_BASED); }
     }
     if (began[0] == 1) {
         _joshua_actor_tell(s, a, err)?;
@@ -7469,6 +7686,7 @@ fn _joshua_npc_value(d: *JoshuaJson, n: *JoshuaNpc): i64 {
     v = _joshua_json_put(d, v, "memory", _joshua_npc_memory_value(d, n.memory));
     v = _joshua_json_put(d, v, "strategy", _joshua_reasoning_strategy_value(d, n.strategy));
     v = _joshua_json_put(d, v, "decision", _joshua_npc_maybe_action_value(d, n.decision));
+    v = _joshua_json_put(d, v, "goes_on", bayan_json_v_bool_new_a(d.tree, n.goes_on == 1 && n.decision != 0));
     var route = bayan_json_v_arr_new_a(d.tree);
     for (var i = 0; i < _joshua_walk_left(w) && route != 0; i += 1) {
         var p: HVec3d;
@@ -7548,6 +7766,10 @@ fn _joshua_npc_fill(d: *JoshuaJson, v, n: *JoshuaNpc): Result {
     joshua_npc_memory_free(n.memory);
     n.memory = memory;
     n.decision = _joshua_npc_maybe_action_read(d, v, "decision")?;
+    n.goes_on = _joshua_json_need_bool(d, v, "goes_on")?;
+    if (n.goes_on == 1 && n.decision == 0) {
+        return _joshua_json_wrong(d, "goes_on", "has to be false without a `decision`");
+    }
     n.last_action = _joshua_npc_maybe_action_read(d, v, "last_action")?;
     n.ticks_alive = _joshua_json_need_count(d, v, "ticks_alive")?;
     n.on_the_way = _joshua_json_need_count(d, v, "ticks_on_the_way")?;

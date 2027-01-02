@@ -1,0 +1,140 @@
+# flight.cyr — where creatures go who flee, and who look around: 15 units away from what they fear, or some place 4 to
+# 12 units away. It is all in the plane; nobody flees up or down.
+#
+# Each threat pushes away from itself, by 1 over its distance, and at most by 1,000, when it is right here. The sum of
+# them is the way. Places are the nearest f64, by abaco, which takes some 50 µs; a creature needs a new one every few
+# seconds.
+
+# The sum of all pushes to the east, which is +X, and to the south, +Z, and how strong all are together.
+struct JoshuaPush { east: JoshuaPair; south: JoshuaPair; size: f64; }
+
+# The part to the east.
+#must_use
+fn _joshua_push_east(p: *JoshuaPush): *JoshuaPair { return p; }
+
+# The part to the south.
+#must_use
+fn _joshua_push_south(p: *JoshuaPush): *JoshuaPair {
+    var q = p;
+    return q + offsetof(JoshuaPush, south);
+}
+
+# Nobody pushes yet.
+fn _joshua_push_init(p: *JoshuaPush): i64 { return memset(p, 0, sizeof(JoshuaPush)); }
+
+# Adds the push of a threat on who is at a place. One that is infinitely far away has none.
+fn _joshua_push_add(p: *JoshuaPush, at: *HVec3d, threat: *HVec3d): i64 {
+    if (hvec3d_is_finite(threat) == 0) { return 0; }
+    var far: f64 = 1.0;
+    var x: f64 = at.x - threat.x;
+    var z: f64 = at.z - threat.z;
+    # The square of a distance past 2^450 would be past the largest f64 soon, and so all of it is made smaller.
+    var huge: f64 = 0x5C10000000000000;                    # 2^450
+    if (f64_abs(x) > huge || f64_abs(z) > huge) { far = 0x1A70000000000000; }          # 2^-600
+    var dx: JoshuaPair;
+    var dz: JoshuaPair;
+    dx.a = x * far;
+    dx.b = _joshua_difference_off(at.x, threat.x, x) * far;
+    dz.a = z * far;
+    dz.b = _joshua_difference_off(at.z, threat.z, z) * far;
+    var square: JoshuaPair;
+    var one: JoshuaPair;
+    _joshua_pair_times(&square, &dx, &dx);
+    _joshua_pair_times(&one, &dz, &dz);
+    _joshua_pair_sum(&square, &square, &one);
+    one.a = 1000000.0;
+    one.b = 0.0;
+    if (far == 1.0 && square.a < 0.000001) {
+        _joshua_pair_times(&dx, &dx, &one);
+        _joshua_pair_times(&dz, &dz, &one);
+    } else {
+        _joshua_pair_over(&dx, &dx, &square);
+        _joshua_pair_over(&dz, &dz, &square);
+        one.a = far;
+        _joshua_pair_times(&dx, &dx, &one);
+        _joshua_pair_times(&dz, &dz, &one);
+    }
+    _joshua_pair_sum(_joshua_push_east(p), _joshua_push_east(p), &dx);
+    _joshua_pair_sum(_joshua_push_south(p), _joshua_push_south(p), &dz);
+    p.size = p.size + f64_abs(dx.a) + f64_abs(dz.a);
+    return 0;
+}
+
+# Whether they push anywhere. They don't for who is right on top of a threat, or in the middle between several. What is
+# left of pushes that cancel each other out is their rounding, below 2^-90 of them.
+#must_use
+fn _joshua_pushes(p: *JoshuaPush): i64 {
+    var least: f64 = 0x3AF0000000000000;                   # 2^-80
+    return f64_abs(p.east.a) + f64_abs(p.south.a) > p.size * least;
+}
+
+# Tells abaco, which is there, of a place and of a push.
+fn _joshua_push_tell(p: *JoshuaPush, at: *HVec3d): i64 {
+    Evaluator_set_variable(_joshua_judge, "x", at.x);
+    Evaluator_set_variable(_joshua_judge, "y", at.y);
+    Evaluator_set_variable(_joshua_judge, "z", at.z);
+    Evaluator_set_variable(_joshua_judge, "u", p.east.a);
+    Evaluator_set_variable(_joshua_judge, "v", p.east.b);
+    Evaluator_set_variable(_joshua_judge, "w", p.south.a);
+    return Evaluator_set_variable(_joshua_judge, "k", p.south.b);
+}
+
+# The place 15 units from `at` on the way that they push. 0 without memory.
+#must_use
+fn _joshua_flight_to(p: *JoshuaPush, at: *HVec3d, out: *HVec3d): i64 {
+    var x: f64[1];
+    var z: f64[1];
+    if (_joshua_judge_there() == 0) { return 0; }
+    _joshua_push_tell(p, at);
+    if (_joshua_judge_ask("x+15*(u+v)/sqrt((u+v)^2+(w+k)^2)", 1, &x) == 0) { return 0; }
+    if (_joshua_judge_ask("z+15*(w+k)/sqrt((u+v)^2+(w+k)^2)", 1, &z) == 0) { return 0; }
+    hvec3d_set(out, x[0], at.y, z[0]);
+    return 1;
+}
+
+# Whether who flees goes on to where they were going: that is more than 5 units away, and not more than some 45 degrees
+# off the way that they are pushed, a cosine above 0.7. 1, 0, or -1 without memory.
+#must_use
+fn _joshua_flight_on(p: *JoshuaPush, at: *HVec3d, to: *HVec3d): i64 {
+    var near = _joshua_within(at, to, 5.0);
+    if (near != 0) { return 0 - (near < 0); }
+    var x: f64 = to.x - at.x;
+    var y: f64 = to.y - at.y;
+    var z: f64 = to.z - at.z;
+    var along: f64 = x * p.east.a + z * p.south.a;         # the cosine times both lengths
+    var both: f64 = (x * x + y * y + z * z) * (p.east.a * p.east.a + p.south.a * p.south.a);
+    var over: f64 = along * along - 0.49 * both;
+    if (f64_is_finite(both) == 1 && both > 0.0 && f64_abs(over) > both * 0.000000000001) {
+        return along > 0.0 && over > 0.0;
+    }
+    var exact: f64[1];
+    if (_joshua_judge_there() == 0) { return -1; }
+    _joshua_push_tell(p, at);
+    Evaluator_set_variable(_joshua_judge, "a", to.x);
+    Evaluator_set_variable(_joshua_judge, "b", to.y);
+    Evaluator_set_variable(_joshua_judge, "c", to.z);
+    if (_joshua_judge_ask("(a-x)*(u+v)+(c-z)*(w+k)", 1, &exact) == 0) { return -1; }
+    if (exact[0] <= 0.0) { return 0; }
+    if (_joshua_judge_ask("((a-x)*(u+v)+(c-z)*(w+k))^2-0.49*((a-x)^2+(b-y)^2+(c-z)^2)*((u+v)^2+(w+k)^2)", 1,
+        &exact) == 0) { return -1; }
+    return exact[0] > 0.0;
+}
+
+# A place in some direction, which the draw `turn` says, from 0 to below 1 for a whole turn: `least` units away, and up
+# to `more` more by the draw `part`. 0 without memory.
+#must_use
+fn _joshua_somewhere(at: *HVec3d, turn: f64, part: f64, least, more, out: *HVec3d): i64 {
+    var x: f64[1];
+    var z: f64[1];
+    if (_joshua_judge_there() == 0) { return 0; }
+    Evaluator_set_variable(_joshua_judge, "x", at.x);
+    Evaluator_set_variable(_joshua_judge, "z", at.z);
+    Evaluator_set_variable(_joshua_judge, "u", turn);
+    Evaluator_set_variable(_joshua_judge, "v", part);
+    Evaluator_set_variable(_joshua_judge, "w", f64_from(least));
+    Evaluator_set_variable(_joshua_judge, "k", f64_from(more));
+    if (_joshua_judge_ask("x+cos(2*pi*u)*(w+k*v)", 1, &x) == 0) { return 0; }
+    if (_joshua_judge_ask("z+sin(2*pi*u)*(w+k*v)", 1, &z) == 0) { return 0; }
+    hvec3d_set(out, x[0], at.y, z[0]);
+    return 1;
+}

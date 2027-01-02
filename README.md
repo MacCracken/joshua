@@ -6,7 +6,7 @@ Joshua is NOT a game engine — that's [kiran](https://github.com/MacCracken/kir
 
 ## Status
 
-**Being ported from Rust to Cyrius.** `main` has its foundation, the world, the tick loop, recordings, NPCs with feelings, scenes and the editor so far: [state.md](docs/development/state.md) says how far it is, and the [plan](docs/development/joshua-port-plan.md) what comes when. The port will be 1.0.0.
+**Being ported from Rust to Cyrius.** `main` has its foundation, the world, the tick loop, recordings, NPCs with feelings, creatures, scenes and the editor so far: [state.md](docs/development/state.md) says how far it is, and the [plan](docs/development/joshua-port-plan.md) what comes when. The port will be 1.0.0.
 
 **To use joshua today, take the Rust crate 0.2.0** at the tag of that name. It is a pre-release, and the last version in Rust. This is what it has, and what 1.0.0 will have again, but for video, which comes after it:
 

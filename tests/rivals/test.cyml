@@ -1,0 +1,14 @@
+# The bundles joshua-feelings and joshua-creatures together, and the libraries that they stand on: who dislikes somebody
+# is afraid of them.
+[test]
+modules = [
+    "../../lib/bhava-f64.cyr",
+    "../../src/fade.cyr",
+    "../../src/feelings.cyr",
+    "../../src/contagion.cyr",
+    "../../lib/jantu.cyr",
+    "../../src/drive.cyr",
+    "../../src/flight.cyr",
+    "../../src/creature.cyr",
+    "../creatures/habitat.cyr",
+]

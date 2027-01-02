@@ -16,10 +16,6 @@ S = F32.text
 TOP = (1 << 64) - 1
 
 
-def draw():
-    return random.getrandbits(32)
-
-
 def word():
     return random.getrandbits(64)
 
@@ -115,7 +111,7 @@ CASES = {
     "nav.centre": lambda: [random.randint(-999, 999), random.randint(-999, 999)] + some(2) + [above(3)],
     "nav.length": lambda: some(3 * random.randint(1, 8)), "nav.reached": lambda: some(4, 3) + [above(4)],
     "creature.drive": lambda: [F32.nearest(Q(random.random())), random.choice("0.06 0.03 0.02 -0.5 -0.2 -0.3 -0.44".split()), random.randint(0, 400), rate(), scale()],
-    "creature.wander": lambda: some(3) + [draw(), draw()], "creature.flee": lambda: some(3, 30) + some(3 * random.randint(1, 4), 30),
+    "creature.wander": lambda: some(3) + [word(), word()], "creature.flee": lambda: some(3, 30) + some(3 * random.randint(1, 4), 30),
     "creature.keeps_going": lambda: some(6, 30) + some(3 * random.randint(1, 3), 30),
     "feelings.grow": lambda: [random.choice(FELT), rate(), scale()], "feelings.threat": threats, "feelings.caught": feelers,
     "feelings.fade": lambda: [number(1), number(1), random.choice((D("300"), above(600))), random.randrange(9000), rate(), scale()],
@@ -157,7 +153,7 @@ EDGES = [
     ("nav.centre", [0, -1, NONE, ONE, D("0.1")]), ("nav.length", AT), ("nav.length", AT + AT), ("nav.length", [NONE] * 3 + [D("3"), D("9"), D("4")]),
     ("nav.reached", [D("3"), NONE, NONE, D("4"), D("5")]), ("nav.reached", [NONE] * 5), ("nav.reached", [NONE] * 4 + [D("-1")]),
     ("creature.drive", [S("0.5"), "0.06", 300, 60, ONE]), ("creature.drive", [S("1"), "0.06", 9, 60, ONE]), ("creature.drive", [S("0.01"), "-0.5", 60, 60, ONE]),
-    ("creature.wander", AT + [0, 0]), ("creature.wander", AT + [1 << 30, 0xFFFFFFFF]), ("creature.wander", AT + [1 << 31, 1]), ("creature.wander", AT + [3 << 30, 1 << 31]),
+    ("creature.wander", AT + [0, 0]), ("creature.wander", AT + [1 << 62, TOP]), ("creature.wander", AT + [1 << 63, 1 << 11]), ("creature.wander", AT + [3 << 62, 1 << 63]),
     ("creature.flee", AT + AT), ("creature.flee", AT + [NONE, D("2"), D("3"), D("2"), D("2"), D("3")]),      # right on top of it, and between two
     ("creature.flee", AT + [D("1.0001"), D("2"), D("3")]),
     ("creature.keeps_going", [NONE] * 3 + [D("5"), NONE, NONE, D("-1"), NONE, NONE]), ("creature.keeps_going", [NONE] * 3 + [D("6"), NONE, NONE, D("-1"), NONE, NONE]),

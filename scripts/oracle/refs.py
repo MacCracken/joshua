@@ -268,9 +268,10 @@ def _(level, rate, ticks, hz, scale):
 
 @ref("creature.wander", "creature.rs: CreatureState::act", "3d2i", "3d")
 def _(x, y, z, first, second):
-    """A place somewhere around: in a direction from the first draw, 4 to 12 units away by the second."""
-    c, s = turned(Q(first, 1 << 32))
-    far = 4 + 8 * Q(second, 1 << 32)
+    """A place somewhere around: in a direction from the first draw, 4 to 12 units away by the second. The draws are words of tyche's, and the
+    upper 53 bits of each count, as for rng.f64."""
+    c, s = turned(Q(first >> 11, 1 << 53))
+    far = 4 + 8 * Q(second >> 11, 1 << 53)
     return [x + c * far, y, z + s * far]
 
 

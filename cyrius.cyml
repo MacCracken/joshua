@@ -24,6 +24,7 @@ modules = [
     "src/ids.cyr",
     "src/log.cyr",
     "src/reach.cyr",
+    "src/pair.cyr",
     "src/clock.cyr",
     "src/walk.cyr",
     "src/grid.cyr",
@@ -87,9 +88,18 @@ tag = "3.2.2"
 modules = ["dist/bhava-f64.cyr"]
 optional = true
 
+# Instincts, drives and threats, in f32 (D10). Only the bundle joshua-creatures needs it: `cyrius deps --features
+# creatures`.
+[deps.jantu]
+git = "https://github.com/MacCracken/jantu.git"
+tag = "2.2.0"
+modules = ["dist/jantu.cyr"]
+optional = true
+
 [features]
 default = []
 feelings = ["bhava"]
+creatures = ["jantu"]
 
 # dist/joshua.cyr, which is what a game takes: the modules in the order in which they need each other, and no src/ file
 # includes another. `cyrius distlib --all` writes it and the others. Those of §4 follow as [lib.<name>] with their
@@ -104,6 +114,7 @@ modules = [
     "src/ids.cyr",
     "src/log.cyr",
     "src/reach.cyr",
+    "src/pair.cyr",
     "src/clock.cyr",
     "src/walk.cyr",
     "src/grid.cyr",
@@ -127,6 +138,15 @@ modules = [
     "src/fade.cyr",
     "src/feelings.cyr",
     "src/contagion.cyr",
+]
+
+# dist/joshua-creatures.cyr: animals that live by their instincts. It goes behind the core and jantu.cyr, and behind
+# joshua-feelings.cyr, if that is there.
+[lib.creatures]
+modules = [
+    "src/drive.cyr",
+    "src/flight.cyr",
+    "src/creature.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

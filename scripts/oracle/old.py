@@ -136,8 +136,8 @@ def _(level, rate, ticks, hz, scale):
 
 @old("creature.wander")
 def _(x, y, z, a, b):
-    angle = between(0.0, math.tau, a)
-    far = between(12.0 / 3.0, 12.0, b)
+    angle = between(0.0, math.tau, a >> 32)              # a draw of PCG32 had 32 bits
+    far = between(12.0 / 3.0, 12.0, b >> 32)
     return [x + math.cos(angle) * far, y + 0.0 * far, z + math.sin(angle) * far]
 
 

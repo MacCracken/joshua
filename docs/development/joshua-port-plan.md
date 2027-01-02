@@ -225,7 +225,8 @@ joshua can be used without a window.
 
 - [x] **6.1 Feelings** (2027-01-01): moods that fade and grow by the time of the simulation, relationships, and contagion, in the bundle `joshua-feelings` ([guide](../guides/feelings.md)). The core calls them by four functions that they register.
       A mood is the exact one, rounded once, after any number of ticks. *C11, C14, C36, C37, C38, D17*
-- [ ] **6.2** Creatures. *C7*
+- [x] **6.2 Creatures** (2027-01-01): animals that live by jantu's instincts, in the bundle `joshua-creatures` ([guide](../guides/creatures.md)). Drives go by the time of the simulation and are exact, and where a creature flees and wanders to is the
+      nearest f64. Rivals are threats when `joshua-feelings` is there as well. *C7, C39, C40, C41, D17*
 - [ ] **6.3** Navigation. *C2*
 
 ### M7 — Physics and kiran (1,284 lines, 41 tests)

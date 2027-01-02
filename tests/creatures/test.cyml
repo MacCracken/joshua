@@ -1,0 +1,10 @@
+# What is compiled with the bundle joshua-creatures, and the library that it stands on. Not the feelings: a creature
+# lives without them, too.
+[test]
+modules = [
+    "../../lib/jantu.cyr",
+    "../../src/drive.cyr",
+    "../../src/flight.cyr",
+    "../../src/creature.cyr",
+    "habitat.cyr",
+]

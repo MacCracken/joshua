@@ -1,0 +1,42 @@
+# rivals.tcyr — creatures with feelings: rivals are threats.
+
+# rust tests/creatures.rs: rivals_are_threats
+fn test_rivals() {
+    test_group("a deer and a wolf");
+    begin(20);
+    var deer = add("deer", 0.0);
+    add("wolf", 5.0);
+    live(1);
+    assert(body(deer).position.x == 0.0, "who doesn't know the wolf stays");
+    var t, v = joshua_npc_record_interaction(npc(deer), "wolf", 0.9, 0.5, err);
+    must(t, v);
+    live(1);
+    assert(body(deer).position.x == 0.0, "and so does who likes it");
+    t, v = joshua_npc_record_interaction(npc(deer), "wolf", -1.8, -0.5, err);
+    must(t, v);
+    live(2);
+    assert(body(deer).position.x < -5.0, "who dislikes it runs away");
+    assert_eq(creature(deer).survival, JNT_SURVIVAL_STATE_FLEEING, "and is fleeing");
+    var mood: Bhv64MoodVector;
+    joshua_npc_mood(npc(deer), &mood);
+    assert(mood.arousal > 0.5 && mood.trust < 0.0, "it feels that as well");
+    return end();
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var t, v = joshua_feelings_start(err);
+    must(t, v);
+    var live_ = fl_live_count();
+    test_rivals();
+    assert_eq(fl_live_count(), live_, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

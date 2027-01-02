@@ -8,31 +8,6 @@
 # 0003). What grows is as strong as it would be at 60 ticks for each second, so that it takes the same time at any other
 # rate (C14, C36).
 
-# A number as the sum of two f64s: the nearest one, and what is missing to it. That is some 106 bits.
-struct JoshuaPair { a: f64; b: f64; }
-
-# x + y.
-fn _joshua_pair_sum(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
-    var s: f64 = x.a + y.a;
-    var low: f64 = x.b + y.b;
-    var rest: f64 = _joshua_difference_off(x.a, -y.a, s) + low;
-    var more: f64 = _joshua_difference_off(x.b, -y.b, low);
-    var h: f64 = s + rest;
-    rest = (rest - (h - s)) + more;
-    out.a = h + rest;
-    out.b = rest - (out.a - h);
-    return 0;
-}
-
-# x · y.
-fn _joshua_pair_times(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
-    var p: f64 = x.a * y.a;
-    var rest: f64 = f64_fma(x.a, y.a, -p) + (x.a * y.b + x.b * y.a);
-    out.a = p + rest;
-    out.b = rest - (out.a - p);
-    return 0;
-}
-
 # ── how long a tick is ────────────────────
 
 # What a tick of `scale` / `rate` seconds is: `step` of a half-life, and `pace` of a tick at 60 Hz. Both are 0 when no
@@ -74,39 +49,22 @@ fn _joshua_pace_know(p: *JoshuaPace, rate, scale: f64, half_life: f64): i64 {
             var t: JoshuaText;
             _joshua_text_begin(&t, &b, 128);
             _joshua_text_cstr(&t, "60*");
-            _joshua_pace_tick(&t, rate, scale);
+            _joshua_tick_text(&t, rate, scale);
             if (_joshua_judge_two(&b, &t, _joshua_pace_pace(&new)) == 0) { return 0; }
             if (half_life > 0.0 && f64_is_finite(half_life) == 1) {
                 _joshua_text_begin(&t, &b, 128);
-                _joshua_pace_tick(&t, rate, scale);
+                _joshua_tick_text(&t, rate, scale);
                 _joshua_text_cstr(&t, "/");
                 _joshua_judge_setting(&t, half_life);
                 if (_joshua_judge_two(&b, &t, _joshua_pace_step(&new)) == 0) { return 0; }
             }
-            _joshua_pace_cut(_joshua_pace_pace(&new));
-            _joshua_pace_cut(_joshua_pace_step(&new));
+            _joshua_pair_cut(_joshua_pace_pace(&new));
+            _joshua_pair_cut(_joshua_pace_step(&new));
         }
         *last = new;
     }
     *p = *last;
     return 1;
-}
-
-# Cuts what is beyond 2^900, where everything has faded or is as strong as can be, so that nothing becomes infinite.
-fn _joshua_pace_cut(x: *JoshuaPair): i64 {
-    var most: f64 = 0x7830000000000000;                    # 2^900
-    if (x.a <= most) { return 0; }
-    x.a = most;
-    x.b = 0.0;
-    return 0;
-}
-
-# Adds the length of a tick to a question: `(1.0)/60`.
-fn _joshua_pace_tick(t: *JoshuaText, rate, scale: f64): i64 {
-    _joshua_judge_setting(t, scale);
-    if (rate == 0) { return 0; }
-    _joshua_text_cstr(t, "/");
-    return _joshua_text_int(t, rate);
 }
 
 # ── fading ────────────────────

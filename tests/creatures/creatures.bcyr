@@ -1,0 +1,73 @@
+# creatures.bcyr — what creatures cost: a hundred of them in a game, content, grazing and fleeing, and one that is saved
+# and loaded.
+
+var al = 0;                                                # for texts
+
+# A tick of the game: all act, and it goes on.
+fn hundred() { return tick(0); }
+
+# The same without the creatures.
+fn bodies() {
+    var t, v = joshua_simulation_tick_npcs(sim, npcs, 0);
+    t, v = joshua_simulation_step(sim, 0);
+    return joshua_tick_result_free(joshua_tick_result_of(v));
+}
+
+# One of them is saved and loaded.
+fn saved() {
+    reset_via(al);
+    var t, v = joshua_creature_to_json(creature(5), al, 0);
+    t, v = joshua_creature_from_json(v, 0);
+    return joshua_creature_free(joshua_creature_of(v));
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times, rounds) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# A hundred of them on a grid, who see some 28 others.
+fn herd() {
+    begin(60);
+    for (var i = 0; i < 100; i += 1) {
+        add("deer", 5.0 * f64_from(i % 10));
+        body(i).position.z = 5.0 * f64_from(i / 10);
+        npc(i).config.perception_radius = 15.0;
+    }
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    al = arena_allocator_growable(65536);
+    herd();
+    tick(0);
+    measure("100 NPCs, without creatures", &bodies, 10, 20);
+    end();
+    herd();
+    tick(0);
+    measure("100 creatures that want nothing", &hundred, 10, 20);
+    measure("a creature, saved and loaded", &saved, 20, 20);
+    end();
+    herd();
+    for (var i = 0; i < 100; i += 1) {
+        joshua_creature_set_drive(creature(i), JNT_INSTINCT_TYPE_HUNGER, 1.0);
+        if (i % 4 == 0) { put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 3.0 * f64_from(i % 20), f64_from(i) / 2.0); }
+    }
+    tick(0);
+    measure("100 that graze", &hundred, 10, 6);
+    end();
+    herd();
+    for (var i = 0; i < 5; i += 1) { put("wolf", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, 11.0 * f64_from(i), 22.0); }
+    measure("100 that begin to flee", &hundred, 1, 1);
+    measure("100 that flee", &hundred, 10, 6);
+    return end();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

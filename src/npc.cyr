@@ -94,7 +94,8 @@ const _JOSHUA_PATIENCE = 60;
 # An NPC and the entity that it moves. `config`, `memory`, `strategy` and `tick_secs` are for everybody to change; for
 # all else there are functions.
 #
-# `decision` is what was decided for the next tick, or 0. `blocked` is 1 when there was no way to `unreachable`, which
+# `decision` is what was decided for the next tick, or 0, and `goes_on` whether it is something that goes on (C39).
+# `blocked` is 1 when there was no way to `unreachable`, which
 # was tried at the age of `tried_at`. `on_the_way` counts the ticks in which a script has waited for the NPC to arrive.
 # `in_sight` has the IDs of whoever it saw last. `last_action` is what it did last, or 0, and `again` whether it did the
 # same before. `ticks_alive` is its age. `tick_secs` is the length of a tick in seconds, a setting; it counts for an NPC
@@ -106,6 +107,7 @@ struct JoshuaNpc {
     memory: *JoshuaNpcMemory;
     strategy: *JoshuaReasoningStrategy;
     decision: *JoshuaNpcAction;
+    goes_on;
     walk: JoshuaWalk;
     blocked;
     unreachable: HVec3d;
@@ -127,17 +129,20 @@ struct JoshuaNpc {
 #     free(feelings)                               gives them back
 #     save(d: *JoshuaJson, v, n): i64              puts them into bayan's value of an NPC, and returns that, or 0
 #     load(d: *JoshuaJson, v, n): Result           reads them from there
+#     dislikes(n, name: Str): i64                  whether it dislikes somebody, for joshua-creatures
 var _joshua_npc_feel = 0;
 var _joshua_npc_feelings_free = 0;
 var _joshua_npc_feelings_save = 0;
 var _joshua_npc_feelings_load = 0;
+var _joshua_npc_dislikes = 0;
 
 # Registers them, all together.
-fn _joshua_npc_feelings_by(feel, free, save, load): i64 {
+fn _joshua_npc_feelings_by(feel, free, save, load, dislikes): i64 {
     _joshua_npc_feel = feel;
     _joshua_npc_feelings_free = free;
     _joshua_npc_feelings_save = save;
     _joshua_npc_feelings_load = load;
+    _joshua_npc_dislikes = dislikes;
     return 0;
 }
 
@@ -426,6 +431,15 @@ fn _joshua_npc_saw(place: *HVec3d, seen, radius: f64, tick, err: *JoshuaError): 
 fn joshua_npc_decide(n: *JoshuaNpc, a: *JoshuaNpcAction): i64 {
     if (n.decision != a) { joshua_npc_action_free(n.decision); }
     n.decision = a;
+    n.goes_on = 0;
+    return 0;
+}
+
+# The same for something that goes on, such as eating: as long as it is decided again in each tick, it has begun once,
+# and the game hears of it once (C39). It is as with rules (C31); what joshua_npc_decide decides begins every time.
+fn joshua_npc_go_on_with(n: *JoshuaNpc, a: *JoshuaNpcAction): i64 {
+    joshua_npc_decide(n, a);
+    n.goes_on = 1;
     return 0;
 }
 
@@ -801,7 +815,7 @@ fn _joshua_actor_act(s: *JoshuaSimulation, actors, count, i, tick, find, ctx, er
         }
         JOSHUA_ACTION_WAIT => { _joshua_walk_stop(_joshua_npc_walk_of(n)); }
         JOSHUA_ACTION_THINK => {}
-        _ => { began[0] = n.strategy.kind != JOSHUA_REASONING_RULE_BASED || n.again == 0; }
+        _ => { began[0] = n.again == 0 || (n.goes_on == 0 && n.strategy.kind != JOSHUA_REASONING_RULE_BASED); }
     }
     if (began[0] == 1) {
         _joshua_actor_tell(s, a, err)?;
@@ -1059,6 +1073,7 @@ fn _joshua_npc_value(d: *JoshuaJson, n: *JoshuaNpc): i64 {
     v = _joshua_json_put(d, v, "memory", _joshua_npc_memory_value(d, n.memory));
     v = _joshua_json_put(d, v, "strategy", _joshua_reasoning_strategy_value(d, n.strategy));
     v = _joshua_json_put(d, v, "decision", _joshua_npc_maybe_action_value(d, n.decision));
+    v = _joshua_json_put(d, v, "goes_on", bayan_json_v_bool_new_a(d.tree, n.goes_on == 1 && n.decision != 0));
     var route = bayan_json_v_arr_new_a(d.tree);
     for (var i = 0; i < _joshua_walk_left(w) && route != 0; i += 1) {
         var p: HVec3d;
@@ -1138,6 +1153,10 @@ fn _joshua_npc_fill(d: *JoshuaJson, v, n: *JoshuaNpc): Result {
     joshua_npc_memory_free(n.memory);
     n.memory = memory;
     n.decision = _joshua_npc_maybe_action_read(d, v, "decision")?;
+    n.goes_on = _joshua_json_need_bool(d, v, "goes_on")?;
+    if (n.goes_on == 1 && n.decision == 0) {
+        return _joshua_json_wrong(d, "goes_on", "has to be false without a `decision`");
+    }
     n.last_action = _joshua_npc_maybe_action_read(d, v, "last_action")?;
     n.ticks_alive = _joshua_json_need_count(d, v, "ticks_alive")?;
     n.on_the_way = _joshua_json_need_count(d, v, "ticks_on_the_way")?;

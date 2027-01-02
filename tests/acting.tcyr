@@ -574,6 +574,49 @@ fn test_saving() {
     return 0;
 }
 
+# Using a lever.
+fn pull(): *JoshuaNpcAction {
+    var t, a = joshua_npc_action_interact("lever", err);
+    return joshua_npc_action_of(must(t, a));
+}
+
+# What is decided begins every time, and what goes on begins once (C39), also when it is saved in between.
+fn test_goes_on() {
+    test_group("what goes on");
+    begin();
+    var a = led("a", 0.0);
+    var begun = 0;
+    for (var k = 0; k < 3; k += 1) {
+        joshua_npc_decide(npc(a), pull());
+        begun = begun + tick_events();
+    }
+    assert_eq(begun, 3, "a game that decides the same three times means it three times");
+    begun = 0;
+    for (var k = 0; k < 6; k += 1) {
+        joshua_npc_go_on_with(npc(a), pull());
+        var t, text = joshua_npc_to_json(npc(a), default_alloc(), err);
+        var u, back = joshua_npc_from_json(must(t, text), err);
+        must(u, back);
+        joshua_npc_free(npc(a));
+        vec_set(npcs, a, back);
+        begun = begun + tick_events();
+        if (k == 2) { begun = begun + tick_events(); }     # it waits for a tick
+    }
+    assert_eq(begun, 1, "going on is no beginning, but for the first time after something else");
+    return end();
+}
+
+# A tick of all of them. Returns how many events there were.
+fn tick_events(): i64 {
+    var t, v = joshua_simulation_tick_npcs(sim, npcs, err);
+    must(t, v);
+    t, v = joshua_simulation_step(sim, err);
+    var r: *JoshuaTickResult = joshua_tick_result_of(must(t, v));
+    var many = joshua_tick_result_event_count(r);
+    joshua_tick_result_free(r);
+    return many;
+}
+
 # With each block refused once: an NPC's own tick has changed nothing then, and nothing is lost.
 fn test_no_memory() {
     test_group("without memory");
@@ -619,6 +662,7 @@ fn main() {
     test_absent();
     test_ways();
     test_saving();
+    test_goes_on();
     test_no_memory();
     return assert_summary();
 }

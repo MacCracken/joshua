@@ -1,0 +1,96 @@
+# pair.cyr — numbers with some 106 bits, and how long a tick is. Feelings and drives go by time, and a tick is `scale` /
+# `rate` seconds long, which is hardly ever an f64: 1/60 isn't, and the scale is a setting, so 0.1 is a tenth (ADR
+# 0003).
+
+# A number as the sum of two f64s: the nearest one, and what is missing to it. That is some 106 bits.
+struct JoshuaPair { a: f64; b: f64; }
+
+# x + y.
+fn _joshua_pair_sum(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var s: f64 = x.a + y.a;
+    var low: f64 = x.b + y.b;
+    var rest: f64 = _joshua_difference_off(x.a, -y.a, s) + low;
+    var more: f64 = _joshua_difference_off(x.b, -y.b, low);
+    var h: f64 = s + rest;
+    rest = (rest - (h - s)) + more;
+    out.a = h + rest;
+    out.b = rest - (out.a - h);
+    return 0;
+}
+
+# x · y.
+fn _joshua_pair_times(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var p: f64 = x.a * y.a;
+    var rest: f64 = f64_fma(x.a, y.a, -p) + (x.a * y.b + x.b * y.a);
+    out.a = p + rest;
+    out.b = rest - (out.a - p);
+    return 0;
+}
+
+# x / y, for a y that isn't 0.
+fn _joshua_pair_over(out: *JoshuaPair, x: *JoshuaPair, y: *JoshuaPair): i64 {
+    var q: f64 = x.a / y.a;
+    var rest: f64 = (f64_fma(-q, y.a, x.a) + (x.b - q * y.b)) / y.a;
+    out.a = q + rest;
+    out.b = rest - (out.a - q);
+    return 0;
+}
+
+# A setting as a pair, by abaco, which is there. 0 without memory.
+#must_use
+fn _joshua_setting_two(x: f64, out: *JoshuaPair): i64 {
+    var b: u8[64];
+    var t: JoshuaText;
+    _joshua_text_begin(&t, &b, 64);
+    _joshua_judge_setting(&t, x);
+    return _joshua_judge_two(&b, &t, out);
+}
+
+# Adds the length of a tick to a question: `(1.0)/60`.
+fn _joshua_tick_text(t: *JoshuaText, rate, scale: f64): i64 {
+    _joshua_judge_setting(t, scale);
+    if (rate == 0) { return 0; }
+    _joshua_text_cstr(t, "/");
+    return _joshua_text_int(t, rate);
+}
+
+# Cuts what is beyond 2^900, where everything has faded or is as strong as can be, so that nothing becomes infinite.
+fn _joshua_pair_cut(x: *JoshuaPair): i64 {
+    var most: f64 = 0x7830000000000000;                    # 2^900
+    if (x.a <= most) { return 0; }
+    x.a = most;
+    x.b = 0.0;
+    return 0;
+}
+
+# The seconds of a tick, which is JoshuaNpcLook's. The one that was worked out last is kept: mostly all are as long.
+struct JoshuaTick { rate; scale: f64; secs: JoshuaPair; }
+var _joshua_tick: i64[4];
+
+# How many seconds a tick is, as a pair. 0 for a scale that is no number above 0: no time passes then. 1, or 0 without
+# memory.
+#must_use
+fn _joshua_tick_secs(rate, scale: f64, out: *JoshuaPair): i64 {
+    var last: *JoshuaTick = &_joshua_tick;
+    if (scale > 0.0 && f64_is_finite(scale) == 1) {} else {
+        out.a = 0.0;
+        out.b = 0.0;
+        return 1;
+    }
+    if (last.rate != rate || last.scale != scale) {
+        var b: u8[64];
+        var t: JoshuaText;
+        var new: JoshuaTick;
+        if (_joshua_judge_there() == 0) { return 0; }
+        _joshua_text_begin(&t, &b, 64);
+        _joshua_tick_text(&t, rate, scale);
+        if (_joshua_judge_two(&b, &t, out) == 0) { return 0; }
+        _joshua_pair_cut(out);
+        new.rate = rate;
+        new.scale = scale;
+        new.secs = *out;
+        *last = new;
+    }
+    *out = last.secs;
+    return 1;
+}

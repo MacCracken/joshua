@@ -1,0 +1,850 @@
+# creature.cyr — animals that live by their instincts, on jantu: they get hungry and eat, flee from what they fear,
+# rest, seek company and look at what is new.
+#
+# It is the bundle joshua-creatures, which goes behind the core and jantu.cyr. A creature belongs to an NPC with the
+# strategy `Random`, and decides for it in every tick:
+#
+#     var t, v = joshua_creature_new(&err);
+#     var deer: *JoshuaCreature = joshua_creature_of(v);
+#     joshua_creature_set_drive(deer, JNT_INSTINCT_TYPE_HUNGER, 0.9);
+#     joshua_entity_tag(berries, JOSHUA_FOOD, &err);                     # what it can eat has a tag
+#     # in each tick, before joshua_simulation_tick_npcs
+#     t, v = joshua_creature_act(deer, npc, sim, &err);
+#
+# With joshua-feelings, rivals of the NPC are threats, too.
+
+# Tag of entities that hungry creatures eat.
+# rust src/creature.rs: FOOD
+const JOSHUA_FOOD = "food";
+# Tag of entities that thirsty creatures drink from.
+# rust src/creature.rs: WATER
+const JOSHUA_WATER = "water";
+# Tag of entities that creatures are afraid of. They also fear projectiles.
+# rust src/creature.rs: THREAT
+const JOSHUA_THREAT = "threat";
+
+# How close a creature has to be to eat, drink, fight or look at something, and how close creatures keep to each other,
+# in units.
+const _JOSHUA_REACH = 1.5;
+const _JOSHUA_COMPANY = 4.0;
+
+# How fast drives change, in hundredths for each second: hunger and thirst, tiredness, curiosity and loneliness grow,
+# and the others are for who eats, drinks or fights, rests, is in company, and for who is no longer afraid.
+enum JoshuaDriveChange {
+    _JOSHUA_HUNGRIER = 6;
+    _JOSHUA_MORE_TIRED = 3;
+    _JOSHUA_MORE_CURIOUS = 2;
+    _JOSHUA_LONELIER = 2;
+    _JOSHUA_EATING = -50;
+    _JOSHUA_RESTING = -20;
+    _JOSHUA_MEETING = -30;
+    _JOSHUA_CALMER = -20;
+    _JOSHUA_LOOKED = -40;                                  # at once, and not by time
+}
+
+# How many things it remembers to have looked at, and how many it couldn't get to. When there are more, the oldest go.
+const _JOSHUA_MOST_KNOWN = 64;
+const _JOSHUA_MOST_MISSED = 16;
+
+# An animal. `dominance` is its place in the group, from 0 at the bottom to 1. `agility` is how fast it is compared with
+# what it fears, from 0 to 1, and `relative_size` how large: 1 is as large, and 2 much larger. With its aggression they
+# say what it does about a threat. `survival` is a JNT_SURVIVAL_STATE_*, and `social_role` a JNT_SOCIAL_ROLE_*. All of
+# these are for everybody to change.
+#
+# `instincts` has room for the nine of jantu's, and `many` of them are there; joshua_creature_instinct gives one, whose
+# drive a game may set as well. `drives` has for each what is beside its level. `goal` is the instinct that it does
+# something about until it has had enough, or -1. `known` has the IDs of what it has looked at.
+#
+# `heading` is 1 when its last way was to the entity with the ID behind it, 2 when it was to some place, and 0
+# otherwise. `missed` has the IDs of what there was no way to, each with the age of the NPC then, and `strayed` the age
+# when there was no way to some place, or -1. `age` is that of the NPC when the creature last acted.
+# rust src/creature.rs: CreatureState
+struct JoshuaCreature {
+    instincts: i64[18];
+    drives: i64[36];
+    many;
+    survival;
+    social_role;
+    dominance: f64;
+    agility: f64;
+    relative_size: f64;
+    goal;
+    known: i64[128];
+    known_count;
+    heading;
+    heading_high;
+    heading_low;
+    missed: i64[48];
+    missed_count;
+    strayed;
+    age;
+    rate;
+    scale: f64;
+    secs: JoshuaPair;
+}
+
+# What an address of a creature is, for whoever got it from a Result.
+#must_use
+#inline
+fn joshua_creature_of(p): *JoshuaCreature { return p; }
+
+# A creature with six instincts: hunger, thirst, curiosity, company and rest are at 0.5, and fear is at 0, for it has no
+# cause yet. It is in the middle of its group, rather fast, and half as large as what it fears. Whoever makes it gives
+# it back with joshua_creature_free.
+# rust src/creature.rs: CreatureState::new, CreatureState::default
+#must_use
+fn joshua_creature_new(err: *JoshuaError): Result {
+    var c: *JoshuaCreature = joshua_creature_of(alloc_via(fl_allocator(), sizeof(JoshuaCreature)));
+    if (c == 0) { return _joshua_creature_no_memory(err); }
+    _joshua_creature_begin(c);
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_HUNGER, 0.5);
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_THIRST, 0.5);
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_FEAR, 0.0);
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_CURIOSITY, 0.5);
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_SOCIAL, 0.5);
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_REST, 0.5);
+    return Ok(c);
+}
+
+# Makes a creature without any instincts.
+fn _joshua_creature_begin(c: *JoshuaCreature): i64 {
+    memset(c, 0, sizeof(JoshuaCreature));
+    c.survival = JNT_SURVIVAL_STATE_STABLE;
+    c.social_role = JNT_SOCIAL_ROLE_BETA;
+    c.dominance = 0.5;
+    c.agility = 0.7;
+    c.relative_size = 0.5;
+    c.goal = -1;
+    c.strayed = -1;
+    return 0;
+}
+
+# Gives a creature back. 0 is fine.
+fn joshua_creature_free(c: *JoshuaCreature): i64 {
+    if (c == 0) { return 0; }
+    return free_via(fl_allocator(), c);
+}
+
+# Fails because an allocation was refused.
+#must_use
+fn _joshua_creature_no_memory(err: *JoshuaError): Result {
+    return joshua_fail(err, JOSHUA_ERR_OUT_OF_MEMORY, "there is no room for a creature");
+}
+
+# ── instincts ────────────────────
+
+# The i-th instinct, from 0 to below `many`.
+#must_use
+fn joshua_creature_instinct(c: *JoshuaCreature, i): *JntInstinct {
+    var p = c;
+    return p + offsetof(JoshuaCreature, instincts) + i * sizeof(JntInstinct);
+}
+
+# What is beside its level.
+#must_use
+fn _joshua_creature_beside(c: *JoshuaCreature, i): *JoshuaDrive {
+    var p = c;
+    return _joshua_drive_of(p + offsetof(JoshuaCreature, drives) + i * sizeof(JoshuaDrive));
+}
+
+# Where an instinct is, or -1 when the creature doesn't have it.
+#must_use
+fn _joshua_creature_find(c: *JoshuaCreature, type): i64 {
+    for (var i = 0; i < c.many; i += 1) {
+        if (joshua_creature_instinct(c, i).instinct_type == type) { return i; }
+    }
+    return -1;
+}
+
+# Sets the drive of an instinct, a JNT_INSTINCT_TYPE_*, from 0 for having had enough to 1. The creature gets the
+# instinct, if it hasn't got it. Returns 1, or 0 when there is no such instinct.
+# rust src/creature.rs: CreatureState::set_drive
+fn joshua_creature_set_drive(c: *JoshuaCreature, type, level: f32): i64 {
+    if (type < 0 || type >= JNT_INSTINCT_TYPE_COUNT) { return 0; }
+    var i = _joshua_creature_find(c, type);
+    if (i < 0) {
+        i = c.many;
+        c.many = i + 1;
+        jnt_instinct_new(joshua_creature_instinct(c, i), type);
+    }
+    var one: *JntInstinct = joshua_creature_instinct(c, i);
+    jnt_drive_level_new(_joshua_instinct_drive(one), level);
+    jnt_instinct_update_priority(one);
+    _joshua_drive_set(_joshua_creature_beside(c, i), f32_to(one.drive.value));
+    return 1;
+}
+
+# How strong a drive is, or 0 for an instinct that the creature doesn't have.
+# rust src/creature.rs: CreatureState::drive
+#must_use
+fn joshua_creature_drive(c: *JoshuaCreature, type): f32 {
+    var i = _joshua_creature_find(c, type);
+    if (i < 0) { return f32_from(0.0); }
+    return joshua_creature_instinct(c, i).drive.value;
+}
+
+# The instinct with the highest priority, as jantu has it, or 0 for a creature without any.
+# rust src/creature.rs: CreatureState::dominant_instinct
+#must_use
+fn joshua_creature_dominant_instinct(c: *JoshuaCreature): *JntInstinct {
+    var i = jnt_dominant_instinct(joshua_creature_instinct(c, 0), c.many);
+    if (i < 0) { return 0; }
+    return joshua_creature_instinct(c, i);
+}
+
+# Changes a drive by so many hundredths for each second of a tick, and by so many at once.
+fn _joshua_creature_change(c: *JoshuaCreature, type, by_time, at_once): i64 {
+    var i = _joshua_creature_find(c, type);
+    if (i < 0) { return 0; }
+    var p = c;
+    return _joshua_drive_change(joshua_creature_instinct(c, i), _joshua_creature_beside(c, i),
+      p + offsetof(JoshuaCreature, secs), by_time, at_once);
+}
+
+# Says how long its ticks are from now on. 0 without memory.
+#must_use
+fn _joshua_creature_ticks(c: *JoshuaCreature, rate, scale: f64): i64 {
+    var secs: JoshuaPair;
+    if (scale > 0.0 && f64_is_finite(scale) == 1) {} else { scale = 0.0; }
+    if (c.rate == rate && c.scale == scale) { return 1; }
+    if (_joshua_tick_secs(rate, scale, &secs) == 0) { return 0; }
+    for (var i = 0; i < c.many; i += 1) {
+        _joshua_drive_set(_joshua_creature_beside(c, i), f32_to(joshua_creature_instinct(c, i).drive.value));
+    }
+    c.rate = rate;
+    c.scale = scale;
+    c.secs = secs;
+    return 1;
+}
+
+# ── living ────────────────────
+
+# Lives for a tick: feels, and decides what the NPC does. It belongs in front of joshua_simulation_tick_npcs. The
+# creature
+#
+# - flees from entities with the tag JOSHUA_THREAT, from projectiles and, with joshua-feelings, from rivals. Or it
+#   fights, freezes or submits, depending on its aggression, `agility`, `relative_size` and `dominance`
+# - goes to the nearest food or water when it is hungry or thirsty, and eats and drinks until it has had enough
+# - rests, seeks company, looks at things that it doesn't know yet, and starts fights when it is aggressive
+# - wanders around when it doesn't see what it is looking for
+#
+# It does something about a drive that has reached 0.4, until that is below 0.2. What there was no way to is left out
+# for 60 ticks, and as long as it is on its way to something else; then it counts again (C41).
+#
+# Eating and fighting are JOSHUA_ACTION_INTERACT, which begins once (C39): what happens to the other entity is up to the
+# game. The time is that of the simulation (C37).
+#
+# `Err`, and nothing has changed, when the simulation isn't running, for an NPC with a script or with rules, which
+# listens to nobody (C40), when its entity isn't in the world, and without memory.
+# rust src/creature.rs: CreatureState::act
+#must_use
+fn joshua_creature_act(c: *JoshuaCreature, n: *JoshuaNpc, s: *JoshuaSimulation, err: *JoshuaError): Result {
+    if (s.state != JOSHUA_SIMULATION_RUNNING) {
+        return _joshua_simulation_cannot(s, "creatures cannot act in state ", err);
+    }
+    var kind = n.strategy.kind;
+    if (kind == JOSHUA_REASONING_SCRIPTED || kind == JOSHUA_REASONING_RULE_BASED) {
+        return _joshua_fail_about(err, JOSHUA_ERR_NPC,
+          "a creature can't decide for an NPC with a script or with rules: ", str_data(n.config.name),
+          str_len(n.config.name));
+    }
+    var seen = _joshua_npc_look(n, joshua_simulation_world(s), err)?;
+    var config: *JoshuaSimulationConfig = joshua_simulation_config(s);
+    var r: *JoshuaRng = joshua_simulation_rng(s);
+    var before: JoshuaCreature = *c;
+    var drawn: JoshuaRng = *r;
+    var t = Err;
+    var a = 0;
+    _joshua_creature_learn(c, n);
+    if (_joshua_creature_ticks(c, config.tick_rate_hz, config.time_scale) == 1) {
+        _joshua_creature_feel(c, n, seen);
+        t, a = _joshua_creature_choose(c, n, s, seen, err);
+    } else { t, a = _joshua_creature_no_memory(err); }
+    vec_free_a(fl_allocator(), seen);
+    if (t == Err) {
+        *c = before;
+        *r = drawn;
+        return Err(a);
+    }
+    joshua_npc_go_on_with(n, joshua_npc_action_of(a));
+    return Ok(0);
+}
+
+# Only feels for a tick of `tick_secs` seconds: drives grow with time, and threats cause fear. joshua_creature_act does
+# that, too. `Err`, and nothing has changed, when the NPC's entity isn't in the world, and without memory.
+# rust src/creature.rs: CreatureState::tick
+#must_use
+fn joshua_creature_tick(c: *JoshuaCreature, n: *JoshuaNpc, w: *JoshuaWorld, err: *JoshuaError): Result {
+    var seen = _joshua_npc_look(n, w, err)?;
+    var known = _joshua_creature_ticks(c, 0, n.tick_secs);
+    if (known == 1) { _joshua_creature_feel(c, n, seen); }
+    vec_free_a(fl_allocator(), seen);
+    if (known == 0) { return _joshua_creature_no_memory(err); }
+    return Ok(0);
+}
+
+# Whether somebody in sight is a threat.
+#must_use
+fn _joshua_creature_fears(n: *JoshuaNpc, e: *JoshuaEntity): i64 {
+    if (e.kind == JOSHUA_ENTITY_PROJECTILE || joshua_entity_has_tag(e, JOSHUA_THREAT) == 1) { return 1; }
+    if (e.kind != JOSHUA_ENTITY_NPC || _joshua_npc_dislikes == 0) { return 0; }
+    return fncall2(_joshua_npc_dislikes, n, e.name);
+}
+
+# Whether it is fleeing, fighting or freezing.
+#must_use
+fn _joshua_creature_reacts(c: *JoshuaCreature): i64 { return c.survival >= JNT_SURVIVAL_STATE_FLEEING; }
+
+# Lets drives grow, and fear come and go.
+fn _joshua_creature_feel(c: *JoshuaCreature, n: *JoshuaNpc, seen): i64 {
+    _joshua_creature_change(c, JNT_INSTINCT_TYPE_HUNGER, _JOSHUA_HUNGRIER, 0);
+    _joshua_creature_change(c, JNT_INSTINCT_TYPE_THIRST, _JOSHUA_HUNGRIER, 0);
+    _joshua_creature_change(c, JNT_INSTINCT_TYPE_REST, _JOSHUA_MORE_TIRED, 0);
+    _joshua_creature_change(c, JNT_INSTINCT_TYPE_CURIOSITY, _JOSHUA_MORE_CURIOUS, 0);
+    _joshua_creature_change(c, JNT_INSTINCT_TYPE_SOCIAL, _JOSHUA_LONELIER, 0);
+    #ifdef JOSHUA_LOGGING
+    _joshua_creature_told(c, n);
+    #endif
+    var fear: f32 = joshua_creature_drive(c, JNT_INSTINCT_TYPE_FEAR);
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        if (_joshua_creature_fears(n, joshua_entity_of(vec_get(seen, i))) == 0) { continue; }
+        # A threat doesn't calm down who was more afraid already.
+        if (fear < f32_from(0.8)) { joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_FEAR, 0.8); }
+        if (_joshua_creature_reacts(c) == 0) { c.survival = JNT_SURVIVAL_STATE_THREATENED; }
+        return 0;
+    }
+    # It takes a few seconds to calm down.
+    if (fear > f32_from(0.0)) { _joshua_creature_change(c, JNT_INSTINCT_TYPE_FEAR, _JOSHUA_CALMER, 0); }
+    if (c.survival >= JNT_SURVIVAL_STATE_THREATENED && fear >= f32_from(0.2)) {
+        c.survival = JNT_SURVIVAL_STATE_THREATENED;
+        return 0;
+    }
+    var critical = 0;
+    var sated = 0;
+    for (var i = 0; i < c.many; i += 1) {
+        var d: *JntDriveLevel = _joshua_instinct_drive(joshua_creature_instinct(c, i));
+        critical = critical + jnt_drive_level_is_critical(d);
+        sated = sated + jnt_drive_level_is_sated(d);
+    }
+    c.survival = JNT_SURVIVAL_STATE_STABLE;
+    if (sated == c.many) { c.survival = JNT_SURVIVAL_STATE_THRIVING; }
+    if (critical > 0) { c.survival = JNT_SURVIVAL_STATE_STRESSED; }
+    return 0;
+}
+
+#ifdef JOSHUA_LOGGING
+# Tells how a creature is.
+fn _joshua_creature_told(c: *JoshuaCreature, n: *JoshuaNpc): i64 {
+    var event: JoshuaEvent;
+    var top: *JntInstinct = joshua_creature_dominant_instinct(c);
+    _joshua_event(&event, SK_TRACE, "joshua::creature", "creature feels");
+    _joshua_event_str(&event, "npc", n.config.name);
+    _joshua_creature_name(&event, "survival", &jnt_survival_state_debug, c.survival);
+    if (top != 0) { _joshua_creature_name(&event, "dominant", &jnt_instinct_type_debug, top.instinct_type); }
+    return _joshua_event_end(&event);
+}
+
+# Adds the name that jantu has for a value.
+fn _joshua_creature_name(event: *JoshuaEvent, name: cstring, write, value): i64 {
+    var b: u8[32];
+    var sb: i64[3];
+    sb[0] = &b;
+    sb[1] = 0;
+    sb[2] = 31;
+    fncall2(write, &sb, value);
+    b[sb[1]] = 0;
+    return _joshua_event_cstr(event, name, &b);
+}
+#endif
+
+# ── deciding ────────────────────
+
+# Notes whether its last way was one. What was missed longer ago counts again, unless it is on its way to something
+# else.
+fn _joshua_creature_learn(c: *JoshuaCreature, n: *JoshuaNpc): i64 {
+    var there: HVec3d;
+    if (n.blocked == 1 && n.tried_at > c.age) {
+        if (c.heading == 1) { _joshua_creature_miss(c, c.heading_high, c.heading_low, n.ticks_alive); }
+        if (c.heading == 2) { c.strayed = n.ticks_alive; }
+    }
+    c.heading = 0;
+    c.age = n.ticks_alive;
+    if (joshua_npc_destination(n, &there) == 1) { return 0; }
+    var left = 0;
+    for (var i = 0; i < c.missed_count; i += 1) {
+        if (c.age - c.missed[3 * i + 2] >= _JOSHUA_PATIENCE) { continue; }
+        for (var k = 0; k < 3; k += 1) { c.missed[3 * left + k] = c.missed[3 * i + k]; }
+        left = left + 1;
+    }
+    c.missed_count = left;
+    return 0;
+}
+
+# Notes that there was no way to somebody, in the place of the oldest when there is no room.
+fn _joshua_creature_miss(c: *JoshuaCreature, high, low, age): i64 {
+    if (c.missed_count == _JOSHUA_MOST_MISSED) {
+        for (var k = 3; k < 3 * _JOSHUA_MOST_MISSED; k += 1) { c.missed[k - 3] = c.missed[k]; }
+        c.missed_count = c.missed_count - 1;
+    }
+    var at = 3 * c.missed_count;
+    c.missed[at] = high;
+    c.missed[at + 1] = low;
+    c.missed[at + 2] = age;
+    c.missed_count = c.missed_count + 1;
+    return 0;
+}
+
+# Whether it has missed somebody.
+#must_use
+fn _joshua_creature_missed(c: *JoshuaCreature, id: *JoshuaEntityId): i64 {
+    for (var i = 0; i < c.missed_count; i += 1) {
+        if (c.missed[3 * i] == id.high && c.missed[3 * i + 1] == id.low) { return 1; }
+    }
+    return 0;
+}
+
+# Whether it has looked at something.
+#must_use
+fn _joshua_creature_knows(c: *JoshuaCreature, id: *JoshuaEntityId): i64 {
+    for (var i = 0; i < c.known_count; i += 1) {
+        if (c.known[2 * i] == id.high && c.known[2 * i + 1] == id.low) { return 1; }
+    }
+    return 0;
+}
+
+# Notes that it has looked at something, in the place of the oldest when there is no room.
+fn _joshua_creature_look_at(c: *JoshuaCreature, id: *JoshuaEntityId): i64 {
+    if (c.known_count == _JOSHUA_MOST_KNOWN) {
+        for (var k = 2; k < 2 * _JOSHUA_MOST_KNOWN; k += 1) { c.known[k - 2] = c.known[k]; }
+        c.known_count = c.known_count - 1;
+    }
+    c.known[2 * c.known_count] = id.high;
+    c.known[2 * c.known_count + 1] = id.low;
+    c.known_count = c.known_count + 1;
+    return 0;
+}
+
+# Whether somebody in sight is what it looks for.
+#must_use
+fn _joshua_creature_wants(c: *JoshuaCreature, e: *JoshuaEntity): i64 {
+    match c.goal {
+        JNT_INSTINCT_TYPE_HUNGER => { return joshua_entity_has_tag(e, JOSHUA_FOOD); }
+        JNT_INSTINCT_TYPE_THIRST => { return joshua_entity_has_tag(e, JOSHUA_WATER); }
+        JNT_INSTINCT_TYPE_AGGRESSION => { return e.kind == JOSHUA_ENTITY_NPC || e.kind == JOSHUA_ENTITY_PLAYER; }
+        JNT_INSTINCT_TYPE_CURIOSITY => { return _joshua_creature_knows(c, joshua_entity_id(e)) == 0; }
+        _ => { return e.kind == JOSHUA_ENTITY_NPC; }
+    }
+    return 0;
+}
+
+# The nearest of those in sight that it looks for and has a way to, or 0. With `threats` the nearest threat. Of two that
+# are as far away, it is the one that came into the world first.
+#must_use
+fn _joshua_creature_nearest(c: *JoshuaCreature, n: *JoshuaNpc, seen, place: *HVec3d, threats): *JoshuaEntity {
+    var best: *JoshuaEntity = joshua_entity_of(0);
+    var least: f64 = F64_INFINITY;
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(seen, i));
+        if (threats == 1) {
+            if (_joshua_creature_fears(n, e) == 0) { continue; }
+        } elif (_joshua_creature_wants(c, e) == 0 || _joshua_creature_missed(c, joshua_entity_id(e)) == 1) { continue; }
+        var far: f64 = hvec3d_distance(place, joshua_entity_position(e));
+        if (best != 0 && far >= least) { continue; }
+        best = e;
+        least = far;
+    }
+    return best;
+}
+
+# What to do something about: it sticks to that until it has had enough, or else it would run to and fro between food
+# and water, but not while something else is critical. A new one is what is most urgent, from 0.4 on. That isn't the
+# dominant instinct, for priorities end at 1, and a creature that starves would first go for a drink.
+fn _joshua_creature_pick(c: *JoshuaCreature): i64 {
+    var critical = 0;
+    for (var i = 0; i < c.many; i += 1) {
+        critical = critical + jnt_drive_level_is_critical(_joshua_instinct_drive(joshua_creature_instinct(c, i)));
+    }
+    var now = _joshua_creature_find(c, c.goal);
+    if (now >= 0) {
+        var d: *JntDriveLevel = _joshua_instinct_drive(joshua_creature_instinct(c, now));
+        if (jnt_drive_level_is_sated(d) == 0 && (critical == 0 || jnt_drive_level_is_critical(d) == 1)) { return 0; }
+    }
+    var weights: JntPriorityWeights;
+    jnt_priority_weights_default(&weights);
+    var most: f64 = -1.0;
+    c.goal = -1;
+    for (var i = 0; i < c.many; i += 1) {
+        var one: *JntInstinct = joshua_creature_instinct(c, i);
+        if (one.drive.value < f32_from(0.4)) { continue; }
+        # The product of two f32s is an f64.
+        var weight: f32 = jnt_priority_weights_for_type(&weights, one.instinct_type);
+        var urgent: f64 = f32_to(one.drive.value) * f32_to(weight);
+        if (urgent < most) { continue; }
+        most = urgent;
+        c.goal = one.instinct_type;
+    }
+    return 0;
+}
+
+# Decides. `Ok` with a new action. What it changes is taken back by the caller when it fails.
+#must_use
+fn _joshua_creature_choose(c: *JoshuaCreature, n: *JoshuaNpc, s: *JoshuaSimulation, seen, err: *JoshuaError): Result {
+    var own: *JoshuaEntity = joshua_world_get(joshua_simulation_world(s), joshua_npc_entity_id(n));
+    var place: *HVec3d = joshua_entity_position(own);
+    if (hvec3d_is_finite(place) == 0) { return joshua_npc_action_wait(err); }          # there are no ways from there
+    var near: *JoshuaEntity = _joshua_creature_nearest(c, n, seen, place, 1);
+    if (near != 0) {
+        c.goal = -1;
+        return _joshua_creature_face(c, n, s, seen, place, near, err);
+    }
+    _joshua_creature_pick(c);
+    var reach: f64 = _JOSHUA_REACH;
+    match c.goal {
+        JNT_INSTINCT_TYPE_HUNGER => {}
+        JNT_INSTINCT_TYPE_THIRST => {}
+        JNT_INSTINCT_TYPE_AGGRESSION => {}
+        JNT_INSTINCT_TYPE_CURIOSITY => {}
+        JNT_INSTINCT_TYPE_SOCIAL => { reach = _JOSHUA_COMPANY; }
+        JNT_INSTINCT_TYPE_REPRODUCTION => { reach = _JOSHUA_COMPANY; }
+        JNT_INSTINCT_TYPE_NURTURING => { reach = _JOSHUA_COMPANY; }
+        _ => {
+            # It sleeps, hides until the fear is gone, or wants nothing.
+            if (c.goal == JNT_INSTINCT_TYPE_REST) { _joshua_creature_change(c, c.goal, _JOSHUA_RESTING, 0); }
+            return joshua_npc_action_wait(err);
+        }
+    }
+    near = _joshua_creature_nearest(c, n, seen, place, 0);
+    if (near == 0) { return _joshua_creature_wander(c, n, s, place, err); }
+    var there = _joshua_within(place, joshua_entity_position(near), reach);
+    if (there < 0) { return _joshua_creature_no_memory(err); }
+    if (there == 0) {
+        var id: *JoshuaEntityId = joshua_entity_id(near);
+        c.heading = 1;
+        c.heading_high = id.high;
+        c.heading_low = id.low;
+        return joshua_npc_action_move_to(joshua_entity_position(near), err);
+    }
+    if (c.goal == JNT_INSTINCT_TYPE_CURIOSITY) {
+        _joshua_creature_look_at(c, joshua_entity_id(near));
+        _joshua_creature_change(c, c.goal, 0, _JOSHUA_LOOKED);
+        return joshua_npc_action_think(err);
+    }
+    if (reach == _JOSHUA_COMPANY) {
+        _joshua_creature_change(c, c.goal, _JOSHUA_MEETING, 0);
+        return joshua_npc_action_wait(err);
+    }
+    _joshua_creature_change(c, c.goal, _JOSHUA_EATING, 0);
+    return _joshua_creature_use(near, err);
+}
+
+# Does something to an entity: eats it, drinks from it or fights it.
+#must_use
+fn _joshua_creature_use(e: *JoshuaEntity, err: *JoshuaError): Result {
+    var b: u8[JOSHUA_ID_TEXT];
+    var id: Str = Str { joshua_entity_id_text(joshua_entity_id(e), &b), JOSHUA_ID_TEXT - 1 };
+    return joshua_npc_action_interact(&id, err);
+}
+
+# Goes to a place somewhere around, and from there to the next. When there was no way to the last one, it waits for 60
+# ticks, as an NPC does before it tries again (C18).
+#must_use
+fn _joshua_creature_wander(c: *JoshuaCreature, n: *JoshuaNpc, s: *JoshuaSimulation, place: *HVec3d,
+  err: *JoshuaError): Result {
+    var to: HVec3d;
+    if (joshua_npc_destination(n, &to) == 1) { return joshua_npc_action_move_to(&to, err); }
+    if (c.strayed >= 0 && c.age - c.strayed < _JOSHUA_PATIENCE) { return joshua_npc_action_wait(err); }
+    c.strayed = -1;
+    var turn: f64 = joshua_simulation_rand_f64(s);
+    var part: f64 = joshua_simulation_rand_f64(s);
+    if (_joshua_somewhere(place, turn, part, 4, 8, &to) == 0) { return _joshua_creature_no_memory(err); }
+    c.heading = 2;
+    return joshua_npc_action_move_to(&to, err);
+}
+
+# Faces threats, of which `near` is the nearest.
+#must_use
+fn _joshua_creature_face(c: *JoshuaCreature, n: *JoshuaNpc, s: *JoshuaSimulation, seen, place: *HVec3d,
+  near: *JoshuaEntity, err: *JoshuaError): Result {
+    var aggression: f32 = joshua_creature_drive(c, JNT_INSTINCT_TYPE_AGGRESSION);
+    var response = jnt_select_threat_response(aggression, f32_from(c.agility), f32_from(c.relative_size),
+      f32_from(c.dominance));
+    if (response == JNT_THREAT_RESPONSE_FLIGHT) {
+        c.survival = JNT_SURVIVAL_STATE_FLEEING;
+        return _joshua_creature_flee(n, s, seen, place, err);
+    }
+    if (response == JNT_THREAT_RESPONSE_FIGHT) {
+        c.survival = JNT_SURVIVAL_STATE_FIGHTING;
+        var there = _joshua_within(place, joshua_entity_position(near), _JOSHUA_REACH);
+        if (there < 0) { return _joshua_creature_no_memory(err); }
+        if (there == 1) { return _joshua_creature_use(near, err); }
+        return joshua_npc_action_move_to(joshua_entity_position(near), err);
+    }
+    # It plays dead, or shows that it is no danger: both without moving.
+    c.survival = JNT_SURVIVAL_STATE_FREEZING;
+    return joshua_npc_action_wait(err);
+}
+
+# Runs away from threats, the more from those that are near. It keeps going as long as that is a good way.
+#must_use
+fn _joshua_creature_flee(n: *JoshuaNpc, s: *JoshuaSimulation, seen, place: *HVec3d, err: *JoshuaError): Result {
+    var p: JoshuaPush;
+    var to: HVec3d;
+    _joshua_push_init(&p);
+    for (var i = 0; i < vec_len(seen); i += 1) {
+        var e: *JoshuaEntity = joshua_entity_of(vec_get(seen, i));
+        if (_joshua_creature_fears(n, e) == 1) { _joshua_push_add(&p, place, joshua_entity_position(e)); }
+    }
+    var fine = 1;
+    if (_joshua_pushes(&p) == 0) {
+        # Right on top of it, or in the middle between several: anywhere is fine.
+        fine = _joshua_somewhere(place, joshua_simulation_rand_f64(s), 0.0, 15, 0, &to);
+    } else {
+        var on = 0;
+        if (joshua_npc_destination(n, &to) == 1) { on = _joshua_flight_on(&p, place, &to); }
+        if (on == 0) { fine = _joshua_flight_to(&p, place, &to); }
+        if (on < 0) { fine = 0; }
+    }
+    if (fine == 0) { return _joshua_creature_no_memory(err); }
+    return joshua_npc_action_move_to(&to, err);
+}
+
+# ── JSON ────────────────────
+
+# A creature as JSON in the memory of `al`. `Ok` with a Str; `Err` without memory, and when a number is infinite or
+# none.
+# rust src/creature.rs: CreatureState::json
+#must_use
+fn joshua_creature_to_json(c: *JoshuaCreature, al, err: *JoshuaError): Result {
+    return _joshua_json_write(&_joshua_creature_value, c, al, err);
+}
+
+# A creature of such a text. `Ok` with a new one; `Err` when the text isn't one, or says something that no creature is
+# like, and without memory.
+#must_use
+fn joshua_creature_from_json(text: Str, err: *JoshuaError): Result {
+    var d: JoshuaJson;
+    _joshua_json_begin(&d, JOSHUA_ERR_INVALID_PARAMETER, err)?;
+    var t, v = _joshua_json_parse(&d, text);
+    if (t == Ok) {
+        var c: *JoshuaCreature = joshua_creature_of(alloc_via(fl_allocator(), sizeof(JoshuaCreature)));
+        if (c == 0) { t, v = _joshua_creature_no_memory(err); } else {
+            _joshua_creature_begin(c);
+            t, v = _joshua_creature_read(&d, v, c);
+            if (t == Ok) { v = c; } else { joshua_creature_free(c); }
+        }
+    }
+    _joshua_json_end(&d);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# A creature as bayan's value. jantu writes its instincts and the names of its states.
+fn _joshua_creature_value(d: *JoshuaJson, c: *JoshuaCreature): i64 {
+    var v = bayan_json_v_obj_new_a(d.tree);
+    var all = bayan_json_v_arr_new_a(d.tree);
+    var beside = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < c.many && all != 0 && beside != 0; i += 1) {
+        var one: *JntInstinct = joshua_creature_instinct(c, i);
+        var x: *JoshuaDrive = _joshua_creature_beside(c, i);
+        # A drive that a game has set goes on from there, and would do so in the next tick.
+        if (f32_to(one.drive.value) != x.at) { _joshua_drive_set(x, f32_to(one.drive.value)); }
+        var own = _joshua_json_theirs(d, "instincts", &jnt_instinct_to_json, one);
+        if (own == 0 || bayan_json_v_arr_push_a(d.tree, all, own) != 0) { all = 0; }
+        var from: JntDriveLevel;
+        jnt_drive_level_new(&from, f32_from(x.from));
+        var w = bayan_json_v_obj_new_a(d.tree);
+        w = _joshua_json_put(d, w, "from", _joshua_json_theirs(d, "from", &jnt_drive_level_to_json, &from));
+        w = _joshua_json_put(d, w, "by_time", bayan_json_v_int_new_a(d.tree, x.by_time));
+        w = _joshua_json_put(d, w, "at_once", bayan_json_v_int_new_a(d.tree, x.at_once));
+        if (w == 0 || bayan_json_v_arr_push_a(d.tree, beside, w) != 0) { beside = 0; }
+    }
+    v = _joshua_json_put(d, v, "instincts", all);
+    v = _joshua_json_put(d, v, "survival",
+      _joshua_json_theirs(d, "survival", &jnt_survival_state_to_json, c.survival));
+    v = _joshua_json_put(d, v, "social_role",
+      _joshua_json_theirs(d, "social_role", &jnt_social_role_to_json, c.social_role));
+    v = _joshua_json_put(d, v, "dominance", _joshua_json_f64(d, "dominance", c.dominance));
+    v = _joshua_json_put(d, v, "agility", _joshua_json_f64(d, "agility", c.agility));
+    v = _joshua_json_put(d, v, "relative_size", _joshua_json_f64(d, "relative_size", c.relative_size));
+    var goal = bayan_json_v_null_a(d.tree);
+    if (c.goal >= 0) { goal = _joshua_json_theirs(d, "goal", &jnt_instinct_type_to_json, c.goal); }
+    v = _joshua_json_put(d, v, "goal", goal);
+    var known = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < c.known_count && known != 0; i += 1) {
+        var id = JoshuaEntityId { c.known[2 * i], c.known[2 * i + 1] };
+        var one = _joshua_uuid_value(d, &id);
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, known, one) != 0) { known = 0; }
+    }
+    v = _joshua_json_put(d, v, "known", known);
+    v = _joshua_json_put(d, v, "drives", beside);
+    v = _joshua_json_put(d, v, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, c.rate));
+    v = _joshua_json_put(d, v, "time_scale", _joshua_json_f64(d, "time_scale", c.scale));
+    v = _joshua_json_put(d, v, "age", bayan_json_v_uint_new_a(d.tree, c.age));
+    return _joshua_creature_ways_value(d, v, c);
+}
+
+# Puts where it was heading, and what it has missed, into its value.
+fn _joshua_creature_ways_value(d: *JoshuaJson, v, c: *JoshuaCreature): i64 {
+    var heading = bayan_json_v_null_a(d.tree);
+    if (c.heading == 1) {
+        var id = JoshuaEntityId { c.heading_high, c.heading_low };
+        heading = _joshua_uuid_value(d, &id);
+    }
+    if (c.heading == 2) { heading = _joshua_json_cstr(d, "somewhere"); }
+    v = _joshua_json_put(d, v, "heading", heading);
+    var missed = bayan_json_v_arr_new_a(d.tree);
+    for (var i = 0; i < c.missed_count && missed != 0; i += 1) {
+        var id = JoshuaEntityId { c.missed[3 * i], c.missed[3 * i + 1] };
+        var one = bayan_json_v_obj_new_a(d.tree);
+        one = _joshua_json_put(d, one, "entity_id", _joshua_uuid_value(d, &id));
+        one = _joshua_json_put(d, one, "age", bayan_json_v_uint_new_a(d.tree, c.missed[3 * i + 2]));
+        if (one == 0 || bayan_json_v_arr_push_a(d.tree, missed, one) != 0) { missed = 0; }
+    }
+    v = _joshua_json_put(d, v, "missed", missed);
+    var strayed = bayan_json_v_null_a(d.tree);
+    if (c.strayed >= 0) { strayed = bayan_json_v_uint_new_a(d.tree, c.strayed); }
+    return _joshua_json_put(d, v, "strayed", strayed);
+}
+
+# Reads one of jantu's names: `Ok` with what it stands for.
+#must_use
+fn _joshua_creature_read_name(d: *JoshuaJson, v, key: cstring, read): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_str(x) == true) {
+        var text: Str = bayan_json_v_build_a(d.tree, x);
+        if (text == 0) { return _joshua_json_no_memory(d); }
+        var t, kind = fncall2(read, str_data(text), str_len(text));
+        if (t == Ok) { return Ok(kind); }
+        if (kind == JNT_ERR_OUT_OF_MEMORY) { return _joshua_json_no_memory(d); }
+    }
+    return _joshua_json_wrong(d, key, "has to be one of jantu's names for it");
+}
+
+# A whole number of a field, which may be below 0.
+#must_use
+fn _joshua_creature_read_int(d: *JoshuaJson, v, key: cstring): Result {
+    var x = _joshua_json_need(d, v, key)?;
+    if (bayan_json_v_is_int(x) == true) { return Ok(bayan_json_v_int(x)); }
+    return _joshua_json_wrong(d, key, "has to be a whole number from -9223372036854775808 to 9223372036854775807");
+}
+
+# Reads a creature into a new one without instincts. What joshua never writes is refused (D17).
+#must_use
+fn _joshua_creature_read(d: *JoshuaJson, v, c: *JoshuaCreature): Result {
+    var x: f64[1];
+    var all = _joshua_json_need_list(d, v, "instincts")?;
+    var beside = _joshua_json_need_list(d, v, "drives")?;
+    if (bayan_json_v_arr_len(all) > JNT_INSTINCT_TYPE_COUNT) {
+        return _joshua_json_wrong(d, "instincts", "has more of them than there are");
+    }
+    if (bayan_json_v_arr_len(beside) != bayan_json_v_arr_len(all)) {
+        return _joshua_json_wrong(d, "drives", "has to be as long as `instincts`");
+    }
+    var rate = _joshua_json_need_count(d, v, "tick_rate_hz")?;
+    _joshua_json_need_f64(d, v, "time_scale", &x)?;
+    if (x[0] < 0.0) { return _joshua_json_wrong(d, "time_scale", "can't be below 0"); }
+    if (rate > 0) {
+        var config: JoshuaSimulationConfig;
+        joshua_simulation_config_init(&config);
+        config.tick_rate_hz = rate;
+        config.time_scale = x[0];
+        joshua_simulation_config_validate(&config, d.err)?;
+    }
+    if (_joshua_creature_ticks(c, rate, x[0]) == 0) { return _joshua_creature_no_memory(d.err); }
+    for (var i = 0; i < bayan_json_v_arr_len(all); i += 1) {
+        _joshua_creature_read_drive(d, c, i, bayan_json_v_arr_get(all, i), bayan_json_v_arr_get(beside, i))?;
+    }
+    d.list = 0;
+    c.survival = _joshua_creature_read_name(d, v, "survival", &jnt_survival_state_from_json)?;
+    c.social_role = _joshua_creature_read_name(d, v, "social_role", &jnt_social_role_from_json)?;
+    _joshua_json_need_f64(d, v, "dominance", &x)?;
+    c.dominance = x[0];
+    _joshua_json_need_f64(d, v, "agility", &x)?;
+    c.agility = x[0];
+    _joshua_json_need_f64(d, v, "relative_size", &x)?;
+    c.relative_size = x[0];
+    if (bayan_json_v_is_null(_joshua_json_need(d, v, "goal")?) == false) {
+        c.goal = _joshua_creature_read_name(d, v, "goal", &jnt_instinct_type_from_json)?;
+        if (_joshua_creature_find(c, c.goal) < 0) {
+            return _joshua_json_wrong(d, "goal", "has to be one of its instincts");
+        }
+    }
+    c.age = _joshua_json_need_count(d, v, "age")?;
+    var known = _joshua_json_need_list(d, v, "known")?;
+    if (bayan_json_v_arr_len(known) > _JOSHUA_MOST_KNOWN) {
+        return _joshua_json_wrong(d, "known", "can't be longer than 64");
+    }
+    for (var i = 0; i < bayan_json_v_arr_len(known); i += 1) {
+        var id: JoshuaEntityId;
+        d.list = "known";
+        d.at = i;
+        _joshua_uuid_read(d, bayan_json_v_arr_get(known, i), 0, &id)?;
+        if (_joshua_creature_knows(c, &id) == 1) { return _joshua_json_wrong(d, 0, "is there twice"); }
+        _joshua_creature_look_at(c, &id);
+    }
+    d.list = 0;
+    return _joshua_creature_read_ways(d, v, c);
+}
+
+# Reads the i-th instinct, and what is beside its level. The two have to say the same level.
+#must_use
+fn _joshua_creature_read_drive(d: *JoshuaJson, c: *JoshuaCreature, i, v, w): Result {
+    var one: *JntInstinct = joshua_creature_instinct(c, i);
+    var x: *JoshuaDrive = _joshua_creature_beside(c, i);
+    var p = c;
+    d.list = "instincts";
+    d.at = i;
+    jnt_instinct_new(one, JNT_INSTINCT_TYPE_HUNGER);
+    _joshua_json_read_one(d, v, 0, &jnt_instinct_from_json, &jnt_instinct_to_json, one, JNT_ERR_OUT_OF_MEMORY)?;
+    if (_joshua_creature_find(c, one.instinct_type) >= 0) {
+        return _joshua_json_wrong(d, "instinct_type", "is there twice");
+    }
+    c.many = i + 1;
+    d.list = "drives";
+    var from: JntDriveLevel;
+    jnt_drive_level_new(&from, 0.0);
+    _joshua_json_read_theirs(d, w, "from", &jnt_drive_level_from_json, &jnt_drive_level_to_json, &from,
+      JNT_ERR_OUT_OF_MEMORY)?;
+    _joshua_drive_set(x, f32_to(from.value));
+    x.by_time = _joshua_creature_read_int(d, w, "by_time")?;
+    x.at_once = _joshua_creature_read_int(d, w, "at_once")?;
+    x.at = _joshua_drive_level(x, p + offsetof(JoshuaCreature, secs));
+    # At an end of the scale it has begun anew.
+    var ended = (x.at == 0.0 || x.at == 1.0) && (x.by_time != 0 || x.at_once != 0);
+    if (x.at == f32_to(one.drive.value) && ended == 0) { return Ok(0); }
+    return _joshua_json_wrong(d, 0, "isn't how the `drive` of the instinct has come about");
+}
+
+# Reads where it was heading, and what it has missed.
+#must_use
+fn _joshua_creature_read_ways(d: *JoshuaJson, v, c: *JoshuaCreature): Result {
+    var id: JoshuaEntityId;
+    var heading = _joshua_json_need(d, v, "heading")?;
+    if (bayan_json_v_is_str(heading) == true && str_eq_cstr(bayan_json_v_str(heading), "somewhere") == 1) {
+        c.heading = 2;
+    } elif (bayan_json_v_is_null(heading) == false) {
+        _joshua_uuid_read(d, heading, "heading", &id)?;
+        c.heading = 1;
+        c.heading_high = id.high;
+        c.heading_low = id.low;
+    }
+    var missed = _joshua_json_need_list(d, v, "missed")?;
+    if (bayan_json_v_arr_len(missed) > _JOSHUA_MOST_MISSED) {
+        return _joshua_json_wrong(d, "missed", "can't be longer than 16");
+    }
+    for (var i = 0; i < bayan_json_v_arr_len(missed); i += 1) {
+        var one = bayan_json_v_arr_get(missed, i);
+        d.list = "missed";
+        d.at = i;
+        _joshua_uuid_read(d, _joshua_json_need(d, one, "entity_id")?, "entity_id", &id)?;
+        var age = _joshua_json_need_count(d, one, "age")?;
+        if (age > c.age) { return _joshua_json_wrong(d, "age", "can't be above that of the creature"); }
+        if (_joshua_creature_missed(c, &id) == 1) { return _joshua_json_wrong(d, "entity_id", "is there twice"); }
+        _joshua_creature_miss(c, id.high, id.low, age);
+    }
+    d.list = 0;
+    if (bayan_json_v_is_null(_joshua_json_need(d, v, "strayed")?) == true) { return Ok(0); }
+    c.strayed = _joshua_json_need_count(d, v, "strayed")?;
+    if (c.strayed > c.age) { return _joshua_json_wrong(d, "strayed", "can't be above `age`"); }
+    return Ok(0);
+}

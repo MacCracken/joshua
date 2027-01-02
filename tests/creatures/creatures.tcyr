@@ -1,0 +1,389 @@
+# creatures.tcyr — creatures that live by their instincts, in a running simulation: the stories of 0.2.0's
+# tests/creatures.rs, and what is new. That the numbers are right is for the oracle to say (creature.*).
+
+# ── a creature by itself ────────────────────
+
+# rust src/creature.rs: creature_state_defaults
+# rust src/creature.rs: creature_set_get_drive
+# rust src/creature.rs: creature_dominant_instinct
+# rust tests/regressions.rs: any_drive_can_be_set
+fn test_new() {
+    test_group("a new creature");
+    var t, v = joshua_creature_new(err);
+    var c: *JoshuaCreature = joshua_creature_of(must(t, v));
+    assert(c.survival == JNT_SURVIVAL_STATE_STABLE && c.social_role == JNT_SOCIAL_ROLE_BETA, "is stable");
+    assert(c.dominance == 0.5 && c.agility == 0.7 && c.relative_size == 0.5, "rather fast, and smaller than others");
+    assert_eq(c.many, 6, "it has six instincts");
+    assert(joshua_creature_drive(c, JNT_INSTINCT_TYPE_HUNGER) == f32_from(0.5), "each at a half");
+    assert(joshua_creature_drive(c, JNT_INSTINCT_TYPE_FEAR) == f32_from(0.0), "but fear, which has no cause yet");
+    assert(joshua_creature_drive(c, JNT_INSTINCT_TYPE_AGGRESSION) == f32_from(0.0), "and no aggression");
+    assert_eq(joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_HUNGER, 0.8), 1, "a drive can be set");
+    assert(joshua_creature_drive(c, JNT_INSTINCT_TYPE_HUNGER) == f32_from(0.8), "and is that");
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_AGGRESSION, 0.9);
+    assert(c.many == 7 && joshua_creature_drive(c, JNT_INSTINCT_TYPE_AGGRESSION) == f32_from(0.9), "also a new one");
+    joshua_creature_set_drive(c, JNT_INSTINCT_TYPE_FEAR, 7.0);
+    assert(joshua_creature_drive(c, JNT_INSTINCT_TYPE_FEAR) == f32_from(1.0), "up to 1");
+    assert_eq(joshua_creature_dominant_instinct(c).instinct_type, JNT_INSTINCT_TYPE_FEAR, "fear comes first");
+    assert_eq(joshua_creature_set_drive(c, 9, 0.5) + joshua_creature_set_drive(c, -1, 0.5), 0, "there are nine");
+    joshua_creature_free(c);
+    joshua_creature_free(joshua_creature_of(0));
+    return 0;
+}
+
+# rust src/creature.rs: creature_tick_drives_increase
+# rust tests/creatures.rs: drives_grow_with_time_and_not_with_ticks
+fn test_time() {
+    test_group("drives go by time");
+    for (var k = 0; k < 3; k += 1) {
+        var hz = 10;
+        if (k == 1) { hz = 120; }
+        if (k == 2) { hz = 7; }
+        begin(hz);
+        add("deer", 0.0);
+        for (var i = 0; i < 5 * hz; i += 1) { tick(0); }
+        assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_HUNGER) == f32_from(0.3), "0.06 in a second");
+        assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_REST) == f32_from(0.15), "tired by 0.03");
+        assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_SOCIAL) == f32_from(0.1), "lonely by 0.02");
+        assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_FEAR) == f32_from(0.0), "and not afraid");
+        end();
+    }
+    begin(20);
+    add("deer", 0.0);
+    npc(0).tick_secs = 0.5;
+    var t, v = joshua_creature_tick(creature(0), npc(0), joshua_simulation_world(sim), err);
+    must(t, v);
+    assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_HUNGER) == f32_from(0.03), "alone by tick_secs");
+    tick(0);
+    assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_HUNGER) == f32_from(0.033), "in a game by its ticks");
+    npc(0).tick_secs = F64_NAN;
+    t, v = joshua_creature_tick(creature(0), npc(0), joshua_simulation_world(sim), err);
+    must(t, v);
+    assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_HUNGER) == f32_from(0.033), "no time is no hunger");
+    var one: *JntInstinct = joshua_creature_instinct(creature(0), 0);
+    jnt_drive_level_new(_joshua_instinct_drive(one), 0.25);
+    tick(0);
+    assert(joshua_creature_drive(creature(0), JNT_INSTINCT_TYPE_HUNGER) == f32_from(0.253), "what a game sets goes on");
+    return end();
+}
+
+# rust tests/regressions.rs: a_threat_does_not_calm_down
+fn test_fear() {
+    test_group("fear");
+    begin(20);
+    add("deer", 0.0);
+    var arrow: *JoshuaEntity = put("arrow", JOSHUA_ENTITY_PROJECTILE, "", 5.0, 0.0);
+    joshua_creature_set_drive(creature(0), JNT_INSTINCT_TYPE_FEAR, 0.1);
+    var t, v = joshua_creature_tick(creature(0), npc(0), joshua_simulation_world(sim), err);
+    must(t, v);
+    assert(drive(0, JNT_INSTINCT_TYPE_FEAR) == f32_to(f32_from(0.8)), "an arrow frightens");
+    assert_eq(creature(0).survival, JNT_SURVIVAL_STATE_THREATENED, "it is threatened");
+    joshua_creature_set_drive(creature(0), JNT_INSTINCT_TYPE_FEAR, 1.0);
+    t, v = joshua_creature_tick(creature(0), npc(0), joshua_simulation_world(sim), err);
+    must(t, v);
+    assert(drive(0, JNT_INSTINCT_TYPE_FEAR) == 1.0, "and doesn't calm down who was more afraid");
+    arrow.position.x = 99.0;
+    npc(0).tick_secs = 1.0;
+    t, v = joshua_creature_tick(creature(0), npc(0), joshua_simulation_world(sim), err);
+    must(t, v);
+    assert(drive(0, JNT_INSTINCT_TYPE_FEAR) == f32_to(f32_from(0.8)), "without it 0.2 go in a second");
+    return end();
+}
+
+# ── stories ────────────────────
+
+# rust tests/creatures.rs: creature_eats_and_then_drinks_until_it_has_had_enough
+fn test_eats() {
+    test_group("a hungry deer");
+    begin(20);
+    var deer = add("deer", 0.0);
+    put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 9.0, 0.0);
+    put("far berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, -30.0, 0.0);
+    put("pond", JOSHUA_ENTITY_PROP, JOSHUA_WATER, -6.0, 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.95);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_THIRST, 0.5);
+    assert_streq(live(12), "berries;pond;", "eats and then drinks, and doesn't run to and fro");
+    assert(drive(deer, JNT_INSTINCT_TYPE_HUNGER) < 0.75, "it is less hungry");
+    assert(drive(deer, JNT_INSTINCT_TYPE_THIRST) < 0.5, "and less thirsty");
+    assert_eq(begun, 2, "each began once (C39)");
+    return end();
+}
+
+# rust tests/creatures.rs: creature_searches_for_what_it_does_not_see
+fn test_searches() {
+    test_group("a deer that sees no food");
+    begin(20);
+    var deer = add("deer", 0.0);
+    npc(deer).config.perception_radius = 8.0;
+    for (var i = 0; i < 12; i += 1) {
+        var turn: f64 = f64_from(i) * 6.283185307179586 / 12.0;
+        put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, f64_cos(turn) * 20.0, f64_sin(turn) * 20.0);
+    }
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 1.0);
+    var log = live(60);
+    assert(strlen(log) >= 8 && memeq(log, "berries;", 8) == 1, "wanders until it finds some");
+    return end();
+}
+
+# rust tests/creatures.rs: creature_flees_from_threats_and_calms_down
+fn test_flees() {
+    test_group("a deer that is afraid");
+    for (var k = 0; k < 2; k += 1) {
+        begin(20);
+        var deer = add("deer", 0.0);
+        var danger: *JoshuaEntity = joshua_entity_of(0);
+        if (k == 0) { danger = put("danger", JOSHUA_ENTITY_PROJECTILE, "", 5.0, 0.0); } else {
+            danger = put("danger", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, 5.0, 0.0);
+        }
+        put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 7.0, 0.0);
+        joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 1.0);
+        live(2);
+        assert_eq(creature(deer).survival, JNT_SURVIVAL_STATE_FLEEING, "flees, however hungry it is");
+        assert(body(deer).position.x < -5.0, "away from it");
+        live(20);
+        assert(distance(deer, danger) > 50.0, "until it is out of sight");
+        var t, gone = joshua_simulation_despawn(sim, joshua_entity_id(danger), err);
+        joshua_entity_free(joshua_entity_of(must(t, gone)));
+        live(4);
+        assert_eq(creature(deer).survival, JNT_SURVIVAL_STATE_STRESSED, "then it thinks of food again");
+        assert(drive(deer, JNT_INSTINCT_TYPE_FEAR) < 0.21, "and is hardly afraid any more");
+        end();
+    }
+    return 0;
+}
+
+# rust tests/creatures.rs: creature_on_top_of_a_threat_gets_away
+fn test_trapped() {
+    test_group("a deer on top of a trap");
+    begin(20);
+    var deer = add("deer", 0.0);
+    var trap: *JoshuaEntity = put("trap", JOSHUA_ENTITY_PROP, JOSHUA_THREAT, 0.0, 0.0);
+    live(5);
+    assert(distance(deer, trap) > 10.0, "gets away in some direction");
+    return end();
+}
+
+# rust tests/creatures.rs: strong_and_aggressive_creature_fights
+fn test_fights() {
+    test_group("a bear");
+    begin(20);
+    var bear = add("bear", 0.0);
+    put("hunter", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, 10.0, 0.0);
+    joshua_creature_set_drive(creature(bear), JNT_INSTINCT_TYPE_AGGRESSION, 1.0);
+    creature(bear).relative_size = 2.0;
+    creature(bear).dominance = 1.0;
+    creature(bear).agility = 0.3;
+    assert_streq(live(5), "hunter;", "fights the hunter");
+    assert_eq(creature(bear).survival, JNT_SURVIVAL_STATE_FIGHTING, "and is at it");
+    assert_eq(begun, 1, "it has begun once");
+    assert_eq(npc(bear).last_action.kind, JOSHUA_ACTION_INTERACT, "which a game sees that wants to know");
+    return end();
+}
+
+# rust tests/creatures.rs: slow_creature_freezes
+fn test_freezes() {
+    test_group("a hedgehog");
+    begin(20);
+    var hedgehog = add("hedgehog", 0.0);
+    put("fox", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, 5.0, 0.0);
+    creature(hedgehog).agility = 0.0;
+    creature(hedgehog).relative_size = 0.0;
+    creature(hedgehog).dominance = 0.9;
+    live(3);
+    assert(body(hedgehog).position.x == 0.0, "stays where it is");
+    assert_eq(creature(hedgehog).survival, JNT_SURVIVAL_STATE_FREEZING, "and plays dead");
+    return end();
+}
+
+# rust tests/creatures.rs: creatures_seek_company_and_rest
+fn test_company() {
+    test_group("company and rest");
+    begin(20);
+    var a = add("a", 0.0);
+    var b = add("b", 10.0);
+    joshua_creature_set_drive(creature(a), JNT_INSTINCT_TYPE_SOCIAL, 0.9);
+    joshua_creature_set_drive(creature(b), JNT_INSTINCT_TYPE_REST, 0.9);
+    live(4);
+    assert(distance(a, body(b)) <= 4.0, "who is lonely goes to somebody");
+    assert(drive(a, JNT_INSTINCT_TYPE_SOCIAL) < 0.6, "and is less so there");
+    assert(body(b).position.x == 10.0, "who is tired stays");
+    assert(drive(b, JNT_INSTINCT_TYPE_REST) < 0.4, "and rests");
+    return end();
+}
+
+# rust tests/creatures.rs: curious_creature_looks_at_everything_once
+fn test_curious() {
+    test_group("a cat");
+    begin(20);
+    var cat = add("cat", 0.0);
+    put("ball", JOSHUA_ENTITY_PROP, "", 5.0, 0.0);
+    var vase: *JoshuaEntity = put("vase", JOSHUA_ENTITY_PROP, "", 12.0, 0.0);
+    put("zone", JOSHUA_ENTITY_TRIGGER, "", 1.0, 0.0);
+    joshua_creature_set_drive(creature(cat), JNT_INSTINCT_TYPE_CURIOSITY, 1.0);
+    live(5);
+    assert(distance(cat, vase) < 4.0, "looks at the ball, and walks on to the vase");
+    assert(drive(cat, JNT_INSTINCT_TYPE_CURIOSITY) < 0.4, "then it has had enough");
+    assert_eq(creature(cat).known_count, 2, "it knows both, and nobody sees a zone (C16)");
+    for (var i = 0; i < 90; i += 1) {
+        joshua_creature_set_drive(creature(cat), JNT_INSTINCT_TYPE_CURIOSITY, 1.0);
+        put("leaf", JOSHUA_ENTITY_PROP, "", body(cat).position.x, 0.0);
+        tick(0);
+    }
+    assert_eq(creature(cat).known_count, 64, "and remembers the last 64");
+    assert_eq(_joshua_creature_knows(creature(cat), joshua_entity_id(vase)), 0, "the vase is new again");
+    return end();
+}
+
+# rust tests/creatures.rs: content_creature_does_nothing
+fn test_content() {
+    test_group("a sloth");
+    begin(20);
+    var sloth = add("sloth", 0.0);
+    put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 5.0, 0.0);
+    live(1);
+    assert_eq(creature(sloth).survival, JNT_SURVIVAL_STATE_THRIVING, "is well");
+    live(5);
+    assert(body(sloth).position.x == 0.0, "and does nothing");
+    return end();
+}
+
+# The example of 0.2.0's documentation: a deer finds berries.
+# rust src/creature.rs: doc 9
+fn test_example() {
+    test_group("the example");
+    begin(60);
+    var deer = add("deer", 0.0);
+    put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 4.0, 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.9);
+    for (var k = 0; k < 180; k += 1) { tick(0); }
+    assert(drive(deer, JNT_INSTINCT_TYPE_HUNGER) < 0.3, "it has found them");
+    return end();
+}
+
+# A place that is no number is no place to go from, and no threat drives anybody to one.
+fn test_nowhere() {
+    test_group("places that are none");
+    begin(20);
+    var deer = add("deer", 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.9);
+    body(deer).position.y = F64_NAN;
+    tick(0);
+    assert_eq(npc(deer).last_action.kind, JOSHUA_ACTION_WAIT, "it waits");
+    body(deer).position.y = 0.0;
+    npc(deer).config.perception_radius = F64_INFINITY;
+    put("wolf", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, F64_INFINITY, 0.0);
+    tick(0);
+    assert_eq(creature(deer).survival, JNT_SURVIVAL_STATE_FLEEING, "a wolf without an end is seen");
+    assert(hvec3d_is_finite(joshua_entity_position(body(deer))) == 1, "and it runs somewhere");
+    put("bear", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, 1.0, 0.0);
+    live(3);
+    assert(body(deer).position.x < -1.0, "away from the one that is here");
+    return end();
+}
+
+# ── what is new ────────────────────
+
+# A fence at x = 3: nobody gets from the one side to the other.
+fn fence(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    if ((from.x < 3.0) != (to.x < 3.0)) { return 0; }
+    return joshua_route_add(route, to);
+}
+
+# What there is no way to is left out, and then counts again (C41).
+fn test_fence() {
+    test_group("berries behind a fence");
+    begin(20);
+    find = &fence;
+    var deer = add("deer", 0.0);
+    var fenced: *JoshuaEntity = put("fenced", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 5.0, 0.0);
+    put("free", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, -8.0, 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.9);
+    assert_streq(live(5), "free;", "it eats those that it gets to");
+    assert_eq(_joshua_creature_missed(creature(deer), joshua_entity_id(fenced)), 0, "and has tried long ago");
+    end();
+    begin(20);
+    find = &fence;
+    deer = add("deer", 0.0);
+    fenced = put("fenced", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 5.0, 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.9);
+    tick(0);
+    tick(0);
+    assert_eq(_joshua_creature_missed(creature(deer), joshua_entity_id(fenced)), 1, "what it couldn't get to");
+    find = 0;
+    assert_streq(live(20), "fenced;", "counts again when the fence is gone");
+    end();
+    # Nowhere to go at all.
+    begin(20);
+    find = &nowhere;
+    deer = add("deer", 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.9);
+    tries = 0;
+    for (var k = 0; k < 200; k += 1) { tick(0); }
+    assert_eq(tries, 4, "it looks for a way somewhere every 60 ticks, and not in each one");
+    return end();
+}
+var tries = 0;
+
+# There is no way.
+fn nowhere(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    tries = tries + 1;
+    return 0;
+}
+
+# Who can't have a creature (C40), and when none acts.
+fn test_refused() {
+    test_group("when no creature can act");
+    begin(20);
+    var deer = add_with("deer", 0.0, JOSHUA_REASONING_SCRIPTED);
+    var t, v = joshua_creature_act(creature(deer), npc(deer), sim, err);
+    refused(t, "NPC error: a creature can't decide for an NPC with a script or with rules: deer");
+    deer = add_with("doe", 0.0, JOSHUA_REASONING_RULE_BASED);
+    t, v = joshua_creature_act(creature(deer), npc(deer), sim, err);
+    refused(t, "NPC error: a creature can't decide for an NPC with a script or with rules: doe");
+    assert(drive(deer, JNT_INSTINCT_TYPE_HUNGER) == 0.0, "nothing has changed");
+    deer = add("fawn", 0.0);
+    t, v = joshua_simulation_pause(sim, err);
+    must(t, v);
+    t, v = joshua_creature_act(creature(deer), npc(deer), sim, err);
+    refused(t, "simulation error: creatures cannot act in state Paused");
+    t, v = joshua_simulation_resume(sim, err);
+    must(t, v);
+    t, v = joshua_simulation_despawn(sim, joshua_npc_entity_id(npc(deer)), err);
+    joshua_entity_free(joshua_entity_of(must(t, v)));
+    t, v = joshua_creature_act(creature(deer), npc(deer), sim, err);
+    assert_eq(t, Err, "nor can one whose entity is gone");
+    t, v = joshua_creature_tick(creature(deer), npc(deer), joshua_simulation_world(sim), err);
+    assert_eq(t, Err, "in any way");
+    assert(drive(deer, JNT_INSTINCT_TYPE_HUNGER) == 0.0, "and nothing has changed");
+    return end();
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var live_ = fl_live_count();
+    test_new();
+    test_time();
+    test_fear();
+    test_eats();
+    test_searches();
+    test_flees();
+    test_trapped();
+    test_fights();
+    test_freezes();
+    test_company();
+    test_curious();
+    test_content();
+    test_example();
+    test_nowhere();
+    test_fence();
+    test_refused();
+    assert_eq(fl_live_count(), live_, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

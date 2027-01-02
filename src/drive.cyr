@@ -1,0 +1,69 @@
+# drive.cyr — drives that go by time: hunger that grows by 0.06 in each second is at 0.8 after 300 ticks at 60 Hz when
+# it began at 0.5, and not at 0.7999961, as a sum of f32s is (C7).
+#
+# A drive's level is jantu's, an f32 from 0 to 1. Beside it joshua keeps what it was when something last set it, and how
+# much has come and gone since, as whole numbers: in hundredths for each second, counted in ticks, and in hundredths at
+# once. So the level is worked out anew in each tick, and is off by no more than its own rounding.
+
+# What is beside a level. `from` is an f32, and `at` the level that came of all this: when jantu's is another one,
+# somebody else has set it, and it goes on from there.
+struct JoshuaDrive { from: f64; by_time; at_once; at: f64; }
+
+# What an address of one is.
+#must_use
+#inline
+fn _joshua_drive_of(p): *JoshuaDrive { return p; }
+
+# Begins anew with a level.
+fn _joshua_drive_set(d: *JoshuaDrive, level: f64): i64 {
+    d.from = level;
+    d.by_time = 0;
+    d.at_once = 0;
+    d.at = level;
+    return 0;
+}
+
+# The level, when a tick is `secs` long: 1 and 0 are its ends.
+#must_use
+fn _joshua_drive_level(d: *JoshuaDrive, secs: *JoshuaPair): f64 {
+    if (d.by_time == 0 && d.at_once == 0) { return d.from; }
+    var sum: JoshuaPair;
+    var one: JoshuaPair;
+    sum.a = f64_from(d.by_time);
+    sum.b = 0.0;
+    _joshua_pair_times(&sum, &sum, secs);
+    one.a = f64_from(d.at_once);
+    one.b = 0.0;
+    _joshua_pair_sum(&sum, &sum, &one);
+    one.a = 100.0;
+    _joshua_pair_over(&sum, &sum, &one);
+    one.a = d.from;
+    _joshua_pair_sum(&sum, &sum, &one);
+    if (sum.a >= 1.0) { return 1.0; }
+    if (sum.a <= 0.0) { return 0.0; }
+    return f32_to(f32_from(sum.a));
+}
+
+# Changes an instinct by so many hundredths for each second of a tick, and by so many at once, and its priority with it.
+fn _joshua_drive_change(i: *JntInstinct, d: *JoshuaDrive, secs: *JoshuaPair, by_time, at_once): i64 {
+    var now: f64 = f32_to(i.drive.value);
+    if (now != d.at) { _joshua_drive_set(d, now); }
+    d.by_time = d.by_time + by_time;
+    d.at_once = d.at_once + at_once;
+    var level: f64 = _joshua_drive_level(d, secs);
+    # At an end all is counted, and so it is long before the count is no f64 any more.
+    var most = 1 << 50;
+    if (level == 0.0 || level == 1.0 || d.by_time > most || d.by_time < -most) {
+        _joshua_drive_set(d, level);
+    }
+    d.at = level;
+    jnt_drive_level_new(_joshua_instinct_drive(i), f32_from(level));
+    return jnt_instinct_update_priority(i);
+}
+
+# The level in an instinct.
+#must_use
+fn _joshua_instinct_drive(i: *JntInstinct): *JntDriveLevel {
+    var p = i;
+    return p + offsetof(JntInstinct, drive);
+}

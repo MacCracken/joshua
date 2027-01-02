@@ -49,6 +49,7 @@ The [port plan](joshua-port-plan.md) was accepted on 2027-01-01, and the port be
 ### NPC & AI
 
 - [ ] jantu integration, rest — swarm behavior, pack hunting, territory
+- [ ] Creatures in a corner — one that flees and finds no way stays where it is for 60 ticks, though other directions may be free
 - [ ] bhava personality traits — wire bhava::traits::PersonalityProfile to NPC config, trait-driven mood baselines
 - [ ] bhava reasoning — use bhava::reasoning::select_reasoning_strategy for personality-driven action selection
 - [ ] Dialogue system — conversation trees, branching dialogue, NPC-to-NPC and NPC-to-player exchanges

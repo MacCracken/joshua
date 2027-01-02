@@ -16,7 +16,7 @@
 | 4.3 | 0 of 1 | 0 of 1 |  |
 | 5.1, done | 22 of 22 | 46 of 46 | 1 of 1 |
 | 6.1, done | 12 of 12 | 11 of 11 |  |
-| 6.2 | 0 of 20 | 0 of 12 |  |
+| 6.2, done | 20 of 20 | 12 of 12 |  |
 | 6.3 | 0 of 15 | 0 of 25 |  |
 | 7.1 | 0 of 24 | 0 of 33 | 0 of 1 |
 | 7.2 | 0 of 24 | 0 of 40 |  |
@@ -27,7 +27,7 @@
 | 9.1 | 0 of 27 | 0 of 59 |  |
 | 9.2 | 0 of 7 | 0 of 24 | 0 of 1 |
 | 10.1 | 0 of 1 |  |  |
-| **All** | 188 of 347 | 271 of 542 | 15 of 18 |
+| **All** | 208 of 347 | 283 of 542 | 15 of 18 |
 
 ## Not carried
 
@@ -48,13 +48,13 @@
 | `src/audit.rs` | `loaded_unfinished_trail_cannot_be_continued` | 9.2 |  |
 | `src/audit.rs` | `doc 7` | 9.2 |  |
 | `src/blocking.rs` | `blocks_inside_and_outside_of_a_runtime` | 8.3 |  |
-| `src/creature.rs` | `creature_state_defaults` | 6.2 |  |
-| `src/creature.rs` | `creature_set_get_drive` | 6.2 |  |
-| `src/creature.rs` | `creature_dominant_instinct` | 6.2 |  |
+| `src/creature.rs` | `creature_state_defaults` | 6.2 | `tests/creatures/creatures.tcyr:6` |
+| `src/creature.rs` | `creature_set_get_drive` | 6.2 | `tests/creatures/creatures.tcyr:7` |
+| `src/creature.rs` | `creature_dominant_instinct` | 6.2 | `tests/creatures/creatures.tcyr:8` |
 | `src/creature.rs` | `creature_instinct_action` | 6.2 | not carried |
-| `src/creature.rs` | `creature_state_serde_roundtrip` | 6.2 |  |
-| `src/creature.rs` | `creature_tick_drives_increase` | 6.2 |  |
-| `src/creature.rs` | `doc 9` | 6.2 |  |
+| `src/creature.rs` | `creature_state_serde_roundtrip` | 6.2 | `tests/creatures/saved.tcyr:43` |
+| `src/creature.rs` | `creature_tick_drives_increase` | 6.2 | `tests/creatures/creatures.tcyr:33` |
+| `src/creature.rs` | `doc 9` | 6.2 | `tests/creatures/creatures.tcyr:250` |
 | `src/editor.rs` | `selection_operations` | 5.1 | `tests/editor.tcyr:44` |
 | `src/editor.rs` | `editor_state_undo_redo` | 5.1 | `tests/editor.tcyr:81` |
 | `src/editor.rs` | `editor_state_execute_clears_redo` | 5.1 | `tests/editor.tcyr:81` |
@@ -314,18 +314,18 @@
 | `src/world.rs` | `indexed_query_with_extreme_values` | 2.1 | `tests/world.tcyr:313` |
 | `src/world.rs` | `moving_to_nan_is_an_error` | 2.1 | `tests/world.tcyr:313` |
 | `src/world.rs` | `world_reads_the_format_of_0_1_0` | 2.1 | not carried |
-| `tests/creatures.rs` | `creature_eats_and_then_drinks_until_it_has_had_enough` | 6.2 |  |
-| `tests/creatures.rs` | `creature_searches_for_what_it_does_not_see` | 6.2 |  |
-| `tests/creatures.rs` | `creature_flees_from_threats_and_calms_down` | 6.2 |  |
-| `tests/creatures.rs` | `creature_on_top_of_a_threat_gets_away` | 6.2 |  |
-| `tests/creatures.rs` | `strong_and_aggressive_creature_fights` | 6.2 |  |
-| `tests/creatures.rs` | `slow_creature_freezes` | 6.2 |  |
-| `tests/creatures.rs` | `creatures_seek_company_and_rest` | 6.2 |  |
-| `tests/creatures.rs` | `curious_creature_looks_at_everything_once` | 6.2 |  |
-| `tests/creatures.rs` | `content_creature_does_nothing` | 6.2 |  |
-| `tests/creatures.rs` | `drives_grow_with_time_and_not_with_ticks` | 6.2 |  |
-| `tests/creatures.rs` | `rivals_are_threats` | 6.2 |  |
-| `tests/creatures.rs` | `life_is_reproducible_also_after_saving` | 6.2 |  |
+| `tests/creatures.rs` | `creature_eats_and_then_drinks_until_it_has_had_enough` | 6.2 | `tests/creatures/creatures.tcyr:94` |
+| `tests/creatures.rs` | `creature_searches_for_what_it_does_not_see` | 6.2 | `tests/creatures/creatures.tcyr:111` |
+| `tests/creatures.rs` | `creature_flees_from_threats_and_calms_down` | 6.2 | `tests/creatures/creatures.tcyr:127` |
+| `tests/creatures.rs` | `creature_on_top_of_a_threat_gets_away` | 6.2 | `tests/creatures/creatures.tcyr:154` |
+| `tests/creatures.rs` | `strong_and_aggressive_creature_fights` | 6.2 | `tests/creatures/creatures.tcyr:165` |
+| `tests/creatures.rs` | `slow_creature_freezes` | 6.2 | `tests/creatures/creatures.tcyr:182` |
+| `tests/creatures.rs` | `creatures_seek_company_and_rest` | 6.2 | `tests/creatures/creatures.tcyr:197` |
+| `tests/creatures.rs` | `curious_creature_looks_at_everything_once` | 6.2 | `tests/creatures/creatures.tcyr:213` |
+| `tests/creatures.rs` | `content_creature_does_nothing` | 6.2 | `tests/creatures/creatures.tcyr:236` |
+| `tests/creatures.rs` | `drives_grow_with_time_and_not_with_ticks` | 6.2 | `tests/creatures/creatures.tcyr:34` |
+| `tests/creatures.rs` | `rivals_are_threats` | 6.2 | `tests/rivals/rivals.tcyr:3` |
+| `tests/creatures.rs` | `life_is_reproducible_also_after_saving` | 6.2 | `tests/creatures/saved.tcyr:149` |
 | `tests/determinism.rs` | `two_runs_are_identical` | 4.2 | `tests/determinism.tcyr:172` |
 | `tests/determinism.rs` | `saving_and_loading_makes_no_difference` | 4.2 | `tests/determinism.tcyr:189` |
 | `tests/determinism.rs` | `recording_of_a_run_plays_back` | 4.2 | `tests/determinism.tcyr:205` |
@@ -378,8 +378,8 @@
 | `tests/regressions.rs` | `logging_can_be_initialized_twice` | 1.1 | `tests/logging/level.tcyr:54` |
 | `tests/regressions.rs` | `emotions_fade` | 6.1 | `tests/feelings/feelings.tcyr:114` |
 | `tests/regressions.rs` | `contagion_with_an_npc_that_is_gone` | 6.1 | `tests/feelings/contagion.tcyr:71` |
-| `tests/regressions.rs` | `a_threat_does_not_calm_down` | 6.2 |  |
-| `tests/regressions.rs` | `any_drive_can_be_set` | 6.2 |  |
+| `tests/regressions.rs` | `a_threat_does_not_calm_down` | 6.2 | `tests/creatures/creatures.tcyr:69` |
+| `tests/regressions.rs` | `any_drive_can_be_set` | 6.2 | `tests/creatures/creatures.tcyr:9` |
 | `tests/regressions.rs` | `positions_left_of_the_grid_are_outside` | 6.3 |  |
 | `tests/regressions.rs` | `path_ends_at_the_goal` | 6.3 |  |
 | `tests/regressions.rs` | `nan_is_not_a_position` | 6.3 |  |
@@ -419,19 +419,19 @@
 | `src/audit.rs` | `AuditTrail::is_signed_by` | 9.2 |  |  |
 | `src/audit.rs` | `AuditTrail::save` | 9.2 |  |  |
 | `src/audit.rs` | `AuditTrail::load` | 9.2 |  |  |
-| `src/creature.rs` | `FOOD` | 6.2 |  |  |
-| `src/creature.rs` | `WATER` | 6.2 |  |  |
-| `src/creature.rs` | `THREAT` | 6.2 |  |  |
-| `src/creature.rs` | `CreatureState` | 6.2 |  |  |
-| `src/creature.rs` | `CreatureState::json` | 6.2 |  |  |
-| `src/creature.rs` | `CreatureState::default` | 6.2 |  |  |
-| `src/creature.rs` | `CreatureState::new` | 6.2 |  |  |
-| `src/creature.rs` | `CreatureState::set_drive` | 6.2 | `creature.drive` |  |
-| `src/creature.rs` | `CreatureState::drive` | 6.2 | `creature.drive` |  |
-| `src/creature.rs` | `CreatureState::dominant_instinct` | 6.2 |  |  |
+| `src/creature.rs` | `FOOD` | 6.2 |  | `src/creature.cyr:17` |
+| `src/creature.rs` | `WATER` | 6.2 |  | `src/creature.cyr:20` |
+| `src/creature.rs` | `THREAT` | 6.2 |  | `src/creature.cyr:23` |
+| `src/creature.rs` | `CreatureState` | 6.2 |  | `src/creature.cyr:61` |
+| `src/creature.rs` | `CreatureState::json` | 6.2 |  | `src/creature.cyr:615` |
+| `src/creature.rs` | `CreatureState::default` | 6.2 |  | `src/creature.cyr:94` |
+| `src/creature.rs` | `CreatureState::new` | 6.2 |  | `src/creature.cyr:94` |
+| `src/creature.rs` | `CreatureState::set_drive` | 6.2 | `creature.drive` | `src/creature.cyr:161` |
+| `src/creature.rs` | `CreatureState::drive` | 6.2 | `creature.drive` | `src/creature.cyr:178` |
+| `src/creature.rs` | `CreatureState::dominant_instinct` | 6.2 |  | `src/creature.cyr:187` |
 | `src/creature.rs` | `CreatureState::instinct_action` | 6.2 |  | not carried |
-| `src/creature.rs` | `CreatureState::act` | 6.2 | `creature.drive`, `creature.wander`, `creature.flee`, `creature.keeps_going` |  |
-| `src/creature.rs` | `CreatureState::tick` | 6.2 | `creature.drive` |  |
+| `src/creature.rs` | `CreatureState::act` | 6.2 | `creature.drive`, `creature.wander`, `creature.flee`, `creature.keeps_going` | `src/creature.cyr:239` |
+| `src/creature.rs` | `CreatureState::tick` | 6.2 | `creature.drive` | `src/creature.cyr:275` |
 | `src/editor.rs` | `EditorMode` | 5.1 |  | `src/editor.cyr:8` |
 | `src/editor.rs` | `EditorMode::json` | 5.1 |  | `src/editor.cyr:524` |
 | `src/editor.rs` | `Selection` | 5.1 |  | `src/editor.cyr:66` |
@@ -606,13 +606,13 @@
 | `src/navigation.rs` | `Navigator::next_move` | 6.3 |  |  |
 | `src/navigation.rs` | `Navigator::step_path` | 6.3 | `nav.reached` |  |
 | `src/npc.rs` | `NpcId` | 1.1 |  | `src/ids.cyr:19` |
-| `src/npc.rs` | `NpcId::json` | 1.2 |  | `src/ids.cyr:80` |
+| `src/npc.rs` | `NpcId::json` | 1.2 |  | `src/ids.cyr:87` |
 | `src/npc.rs` | `NpcId::new` | 1.1 |  | `src/ids.cyr:28` |
 | `src/npc.rs` | `NpcId::from_seed` | 1.1 | `ids.npc` | `src/ids.cyr:38` |
 | `src/npc.rs` | `NpcId::default` | 1.1 |  | `src/ids.cyr:28` |
-| `src/npc.rs` | `NpcId::display` | 1.1 |  | `src/ids.cyr:67` |
+| `src/npc.rs` | `NpcId::display` | 1.1 |  | `src/ids.cyr:74` |
 | `src/npc.rs` | `NpcConfig` | 4.1 |  | `src/npc.cyr:19` |
-| `src/npc.rs` | `NpcConfig::json` | 4.1 |  | `src/npc.cyr:872` |
+| `src/npc.rs` | `NpcConfig::json` | 4.1 |  | `src/npc.cyr:886` |
 | `src/npc.rs` | `NpcConfig::new` | 4.1 |  | `src/npc.cyr:37` |
 | `src/npc.rs` | `NpcConfig::with_speed` | 4.1 |  | `src/npc.cyr:19` |
 | `src/npc.rs` | `NpcConfig::with_personality` | 4.1 |  | `src/npc.cyr:72` |
@@ -621,10 +621,10 @@
 | `src/npc.rs` | `NpcAction` | 3.1 |  | `src/action.cyr:7` |
 | `src/npc.rs` | `NpcAction::json` | 3.1 |  | `src/action.cyr:123` |
 | `src/npc.rs` | `NpcAction::move_to` | 3.1 |  | `src/action.cyr:30` |
-| `src/npc.rs` | `Perception` | 4.1 |  | `src/npc.cyr:242` |
-| `src/npc.rs` | `Perception::json` | 4.1 |  | `src/npc.cyr:898` |
-| `src/npc.rs` | `PerceivedEntity` | 4.1 |  | `src/npc.cyr:231` |
-| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  | `src/npc.cyr:891` |
+| `src/npc.rs` | `Perception` | 4.1 |  | `src/npc.cyr:247` |
+| `src/npc.rs` | `Perception::json` | 4.1 |  | `src/npc.cyr:912` |
+| `src/npc.rs` | `PerceivedEntity` | 4.1 |  | `src/npc.cyr:236` |
+| `src/npc.rs` | `PerceivedEntity::json` | 4.1 |  | `src/npc.cyr:905` |
 | `src/npc.rs` | `MemoryEntry` | 4.1 |  | `src/memory.cyr:8` |
 | `src/npc.rs` | `MemoryEntry::json` | 4.1 |  | `src/memory.cyr:228` |
 | `src/npc.rs` | `MemoryEntry::tick` | 4.1 |  | `src/memory.cyr:23` |
@@ -644,26 +644,26 @@
 | `src/npc.rs` | `NpcRule::json` | 4.1 |  | `src/strategy.cyr:248` |
 | `src/npc.rs` | `NpcRule::new` | 4.1 |  | `src/strategy.cyr:47` |
 | `src/npc.rs` | `NpcRule::with_priority` | 4.1 |  | `src/strategy.cyr:47` |
-| `src/npc.rs` | `Npc` | 4.1 |  | `src/npc.cyr:102` |
-| `src/npc.rs` | `Npc::json` | 4.1 |  | `src/npc.cyr:918` |
-| `src/npc.rs` | `Npc::new` | 4.1 |  | `src/npc.cyr:155` |
-| `src/npc.rs` | `Npc::with_tick_secs` | 4.1 |  | `src/npc.cyr:102` |
-| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` | `src/npc.cyr:258` |
-| `src/npc.rs` | `Npc::select_action` | 4.1 |  | `src/npc.cyr:434` |
-| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given | `src/npc.cyr:567` |
-| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` | `src/npc.cyr:580` |
-| `src/npc.rs` | `Npc::decide` | 4.1 |  | `src/npc.cyr:425` |
-| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths` | `src/npc.cyr:482` |
-| `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  | `src/feelings.cyr:150` |
-| `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` | `src/feelings.cyr:164` |
-| `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  | `src/feelings.cyr:175` |
-| `src/npc.rs` | `Npc::stimulate` | 6.1 |  | `src/feelings.cyr:204` |
-| `src/npc.rs` | `Npc::mood_state` | 6.1 |  | `src/feelings.cyr:265` |
-| `src/npc.rs` | `Npc::mood` | 6.1 | `feelings.grow`, `feelings.threat` | `src/feelings.cyr:273` |
-| `src/npc.rs` | `Npc::record_interaction` | 6.1 |  | `src/feelings.cyr:293` |
-| `src/npc.rs` | `Npc::relationship_to` | 6.1 |  | `src/feelings.cyr:310` |
-| `src/npc.rs` | `Npc::allies` | 6.1 |  | `src/feelings.cyr:321` |
-| `src/npc.rs` | `Npc::rivals` | 6.1 |  | `src/feelings.cyr:330` |
+| `src/npc.rs` | `Npc` | 4.1 |  | `src/npc.cyr:103` |
+| `src/npc.rs` | `Npc::json` | 4.1 |  | `src/npc.cyr:932` |
+| `src/npc.rs` | `Npc::new` | 4.1 |  | `src/npc.cyr:160` |
+| `src/npc.rs` | `Npc::with_tick_secs` | 4.1 |  | `src/npc.cyr:103` |
+| `src/npc.rs` | `Npc::perceive` | 4.1 | `world.distance` | `src/npc.cyr:263` |
+| `src/npc.rs` | `Npc::select_action` | 4.1 |  | `src/npc.cyr:448` |
+| `src/npc.rs` | `Npc::destination` | 4.1 | a point that was given | `src/npc.cyr:581` |
+| `src/npc.rs` | `Npc::walk` | 4.1 | `npc.walk` | `src/npc.cyr:594` |
+| `src/npc.rs` | `Npc::decide` | 4.1 |  | `src/npc.cyr:430` |
+| `src/npc.rs` | `Npc::tick` | 4.1 | `text.tenths` | `src/npc.cyr:496` |
+| `src/npc.rs` | `Npc::with_emotional_baseline` | 6.1 |  | `src/feelings.cyr:140` |
+| `src/npc.rs` | `Npc::with_decay_half_life` | 6.1 | `feelings.fade` | `src/feelings.cyr:154` |
+| `src/npc.rs` | `Npc::apply_mood_trigger` | 6.1 |  | `src/feelings.cyr:165` |
+| `src/npc.rs` | `Npc::stimulate` | 6.1 |  | `src/feelings.cyr:194` |
+| `src/npc.rs` | `Npc::mood_state` | 6.1 |  | `src/feelings.cyr:255` |
+| `src/npc.rs` | `Npc::mood` | 6.1 | `feelings.grow`, `feelings.threat` | `src/feelings.cyr:263` |
+| `src/npc.rs` | `Npc::record_interaction` | 6.1 |  | `src/feelings.cyr:283` |
+| `src/npc.rs` | `Npc::relationship_to` | 6.1 |  | `src/feelings.cyr:300` |
+| `src/npc.rs` | `Npc::allies` | 6.1 |  | `src/feelings.cyr:311` |
+| `src/npc.rs` | `Npc::rivals` | 6.1 |  | `src/feelings.cyr:320` |
 | `src/npc.rs` | `apply_mood_contagion` | 6.1 | `feelings.caught` | `src/contagion.cyr:41` |
 | `src/npc/ai.rs` | `AiConfig` | 8.3 |  |  |
 | `src/npc/ai.rs` | `AiConfig::json` | 8.3 |  |  |
@@ -881,8 +881,8 @@
 | `src/simulation.rs` | `Simulation::despawn` | 3.1 |  | `src/simulation.cyr:381` |
 | `src/simulation.rs` | `Simulation::emit` | 3.1 |  | `src/simulation.cyr:352` |
 | `src/simulation.rs` | `Simulation::load_scene` | 4.2 |  | `src/scene.cyr:525` |
-| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:741` |
-| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:751` |
+| `src/simulation.rs` | `Simulation::tick_npcs` | 4.1 | `world.within`, `npc.walk` | `src/npc.cyr:755` |
+| `src/simulation.rs` | `Simulation::tick_npcs_on` | 4.1 | `npc.walk` | `src/npc.cyr:765` |
 | `src/simulation.rs` | `Simulation::step_physics` | 7.1 | `body.steps` |  |
 | `src/simulation.rs` | `Simulation::reseed_rng` | 3.1 | `rng.draw` | `src/simulation.cyr:311` |
 | `src/simulation.rs` | `Simulation::rng` | 3.1 | the generator itself | `src/simulation.cyr:302` |
@@ -899,7 +899,7 @@
 | `src/simulation.rs` | `Simulation::run_to_completion` | 3.1 |  | `src/simulation.cyr:538` |
 | `src/simulation.rs` | `Simulation::metrics` | 3.1 |  | `src/simulation.cyr:284` |
 | `src/world.rs` | `EntityId` | 1.1 |  | `src/ids.cyr:15` |
-| `src/world.rs` | `EntityId::json` | 1.2 |  | `src/ids.cyr:73` |
+| `src/world.rs` | `EntityId::json` | 1.2 |  | `src/ids.cyr:80` |
 | `src/world.rs` | `EntityId::new` | 1.1 |  | `src/ids.cyr:23` |
 | `src/world.rs` | `EntityId::from_seed` | 1.1 | `ids.entity` | `src/ids.cyr:34` |
 | `src/world.rs` | `EntityId::default` | 1.1 |  | `src/ids.cyr:23` |

@@ -1,0 +1,63 @@
+# consumer_creatures.cyr — a program that takes the bundle joshua-creatures as a game does, behind the core and jantu.
+# See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/abaco.cyr"
+include "lib/tyche.cyr"
+include "lib/joshua.cyr"
+include "lib/jantu.cyr"
+include "lib/joshua-creatures.cyr"
+
+# Ends with 0 when a hungry deer finds the berries, and has had enough after a while.
+fn main(): i64 {
+    alloc_init();
+    #ifdef JOSHUA_LOGGING
+    joshua_log_init();
+    #endif
+    var err: JoshuaError;
+    var t, v = joshua_simulation_new(0, &err);
+    if (t == Err) { return 1; }
+    var sim: *JoshuaSimulation = joshua_simulation_of(v);
+    t, v = joshua_entity_new("berries", JOSHUA_ENTITY_PROP, &err);
+    if (t == Err) { return 2; }
+    var berries: *JoshuaEntity = joshua_entity_of(v);
+    hvec3d_set(joshua_entity_position(berries), 4.0, 0.0, 0.0);
+    t, v = joshua_entity_tag(berries, JOSHUA_FOOD, &err);
+    t, v = joshua_simulation_spawn(sim, berries, &err);
+    if (t == Err) { return 3; }
+    t, v = joshua_entity_new("deer", JOSHUA_ENTITY_NPC, &err);
+    if (t == Err) { return 4; }
+    var body: *JoshuaEntity = joshua_entity_of(v);
+    t, v = joshua_simulation_spawn(sim, body, &err);
+    if (t == Err) { return 5; }
+    var u, c = joshua_npc_config_new("deer", &err);
+    var k, s = joshua_reasoning_strategy_random(&err);
+    if (u == Err || k == Err) { return 6; }
+    t, v = joshua_npc_new(joshua_npc_config_of(c), joshua_entity_id(body), joshua_reasoning_strategy_of(s), &err);
+    if (t == Err) { return 7; }
+    var npc: *JoshuaNpc = joshua_npc_of(v);
+    var npcs = vec_new();
+    vec_push(npcs, npc);
+    t, v = joshua_creature_new(&err);
+    if (t == Err) { return 8; }
+    var deer: *JoshuaCreature = joshua_creature_of(v);
+    joshua_creature_set_drive(deer, JNT_INSTINCT_TYPE_HUNGER, 0.9);
+    t, v = joshua_simulation_start(sim, &err);
+    for (var i = 0; i < 180; i += 1) {
+        t, v = joshua_creature_act(deer, npc, sim, &err);
+        if (t == Ok) { t, v = joshua_simulation_tick_npcs(sim, npcs, &err); }
+        if (t == Ok) { t, v = joshua_simulation_step(sim, &err); }
+        if (t == Err) { return 9; }
+        joshua_tick_result_free(joshua_tick_result_of(v));
+    }
+    if (joshua_creature_drive(deer, JNT_INSTINCT_TYPE_HUNGER) > f32_from(0.3)) { return 10; }
+    t, v = joshua_creature_to_json(deer, default_alloc(), &err);
+    if (t == Err) { return 11; }
+    t, v = joshua_creature_from_json(v, &err);
+    if (t == Err) { return 12; }
+    println("a deer has eaten");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

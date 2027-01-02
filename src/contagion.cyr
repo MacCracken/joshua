@@ -310,7 +310,7 @@ fn _joshua_caught_exactly(m: f64, list: *f64, n, pace: *JoshuaPace, out: *f64): 
         _joshua_text_bytes(&t, &name, one.len);
     }
     _joshua_text_cstr(&t, "))*");
-    _joshua_pace_tick(&t, pace.rate, pace.scale);
+    _joshua_tick_text(&t, pace.rate, pace.scale);
     Evaluator_set_variable(_joshua_judge, "m", m);
     return _joshua_judge_ask(&b, 0, out);
 }

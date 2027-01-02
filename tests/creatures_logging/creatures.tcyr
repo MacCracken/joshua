@@ -1,0 +1,42 @@
+# creatures.tcyr — what is told when a creature feels.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write for a trace.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (level != SK_TRACE) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    begin(20);
+    var deer = add("deer", 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.9);
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what creatures tell");
+    told = 0;
+    var t, v = joshua_creature_act(creature(deer), npc(deer), sim, err);
+    must(t, v);
+    assert_streq(&line, "joshua::creature: creature feels npc=deer survival=Stable dominant=Hunger", "how it is");
+    assert_eq(told, 1, "once in a tick");
+    creature(deer).many = 0;
+    t, v = joshua_creature_act(creature(deer), npc(deer), sim, err);
+    must(t, v);
+    assert_streq(&line, "joshua::creature: creature feels npc=deer survival=Stressed", "and without any instincts");
+    end();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,137 @@
+# habitat.cyr — what the suites, the fuzzer and the benchmark of creatures share: a game, who is in it, and how they
+# live.
+
+var err = 0;                                               # a JoshuaError
+var sim = 0;                                               # a game
+var npcs = 0;                                              # a vec of its NPCs
+var creatures = 0;                                         # and of their creatures, in the same order
+var begun = 0;                                             # how often a creature has begun to use something
+var find = 0;                                              # a function that finds ways, or 0
+
+# Ends the program when something that has to work doesn't.
+fn must(t, v): i64 {
+    if (t == Err) {
+        println(joshua_error_text(err));
+        sys_exit_group(1);
+    }
+    return v;
+}
+
+# Whether the last thing was refused with these words.
+fn refused(t, why: cstring): i64 {
+    assert_eq(t, Err, "it is an error");
+    var same = assert_streq(joshua_error_text(err), why, why);
+    var u, v = joshua_fail(err, JOSHUA_ERR_SIMULATION, "so that the text above is gone");
+    return same;
+}
+
+# A new game of `rate` ticks a second that runs.
+fn begin(rate): i64 {
+    var c: JoshuaSimulationConfig;
+    joshua_simulation_config_init(&c);
+    c.tick_rate_hz = rate;
+    var t, v = joshua_simulation_new(&c, err);
+    sim = must(t, v);
+    t, v = joshua_simulation_start(sim, err);
+    must(t, v);
+    npcs = vec_with_capacity_a(fl_allocator(), 0);
+    creatures = vec_with_capacity_a(fl_allocator(), 0);
+    begun = 0;
+    find = 0;
+    return 0;
+}
+
+# The game is over.
+fn end(): i64 {
+    for (var i = 0; i < vec_len(creatures); i += 1) { joshua_creature_free(creature(i)); }
+    vec_free_a(fl_allocator(), creatures);
+    joshua_npcs_free(npcs);
+    return joshua_simulation_free(sim);
+}
+
+# The i-th NPC, its creature and its entity.
+fn npc(i): *JoshuaNpc { return joshua_npc_of(vec_get(npcs, i)); }
+# See npc.
+fn creature(i): *JoshuaCreature { return joshua_creature_of(vec_get(creatures, i)); }
+# See npc.
+fn body(i): *JoshuaEntity {
+    return joshua_world_get(joshua_simulation_world(sim), joshua_npc_entity_id(npc(i)));
+}
+
+# Puts something at (x, 0, z), with a tag or without any for "". Its ID is the same in every run.
+fn put(name: Str, kind, tag: Str, x: f64, z: f64): *JoshuaEntity {
+    var id: JoshuaEntityId;
+    joshua_simulation_next_entity_id(sim, &id);
+    var t, e = joshua_entity_new(name, kind, err);
+    joshua_entity_set_id(joshua_entity_of(must(t, e)), &id);
+    hvec3d_set(joshua_entity_position(e), x, 0.0, z);
+    if (str_len(tag) > 0) {
+        var u, v = joshua_entity_tag(e, tag, err);
+        must(u, v);
+    }
+    t, e = joshua_world_spawn(joshua_simulation_world(sim), e, err);
+    return joshua_entity_of(must(t, e));
+}
+
+# An NPC at (x, 0, 0) with a strategy of some kind, and a creature that wants nothing. Returns its place in the lists.
+fn add_with(name: Str, x: f64, kind): i64 {
+    var t, s = _joshua_reasoning_strategy_make(kind, 0, err);
+    must(t, s);
+    var c = 0;
+    t, c = joshua_npc_config_new(name, err);
+    joshua_npc_id_from_seed(must(t, c), 1983, vec_len(npcs));
+    t, c = joshua_npc_new(joshua_npc_config_of(c), joshua_entity_id(put(name, JOSHUA_ENTITY_NPC, "", x, 0.0)),
+      joshua_reasoning_strategy_of(s), err);
+    vec_push_a(fl_allocator(), npcs, must(t, c));
+    t, c = joshua_creature_new(err);
+    vec_push_a(fl_allocator(), creatures, must(t, c));
+    var i = vec_len(npcs) - 1;
+    for (var k = 0; k < creature(i).many; k += 1) {
+        joshua_creature_set_drive(creature(i), joshua_creature_instinct(creature(i), k).instinct_type, 0.0);
+    }
+    return i;
+}
+
+# The same with an NPC that listens.
+fn add(name: Str, x: f64): i64 { return add_with(name, x, JOSHUA_REASONING_RANDOM); }
+
+# How strong a drive of the i-th creature is, as an f64.
+fn drive(i, type): f64 { return f32_to(joshua_creature_drive(creature(i), type)); }
+
+# Lets all of them act, and the game go on for a tick. What they begin to use is added to `log`, which is a
+# str_builder, by its name, but not the same twice in a row.
+fn tick(log): i64 {
+    for (var i = 0; i < vec_len(npcs); i += 1) {
+        var t, v = joshua_creature_act(creature(i), npc(i), sim, err);
+        must(t, v);
+    }
+    var t, v = joshua_simulation_tick_npcs_on(sim, npcs, find, 0, err);
+    must(t, v);
+    t, v = joshua_simulation_step(sim, err);
+    var r: *JoshuaTickResult = joshua_tick_result_of(must(t, v));
+    for (var i = 0; i < joshua_tick_result_event_count(r); i += 1) {
+        var e: *JoshuaTickEvent = joshua_tick_result_event(r, i);
+        if (e.kind != JOSHUA_TICK_NPC_ACTION || e.action.kind != JOSHUA_ACTION_INTERACT) { continue; }
+        begun = begun + 1;
+        if (log == 0) { continue; }
+        var id: JoshuaEntityId;
+        var u, w = joshua_entity_id_from_text(&id, e.action.text, err);
+        must(u, w);
+        str_builder_add(log, joshua_world_get(joshua_simulation_world(sim), &id).name);
+        str_builder_add_cstr(log, ";");
+    }
+    return joshua_tick_result_free(r);
+}
+
+# Lives for some seconds. Returns what they have begun to use, one after the other.
+fn live(secs): cstring {
+    var log = str_builder_new();
+    var c: *JoshuaSimulationConfig = joshua_simulation_config(sim);
+    for (var k = 0; k < secs * c.tick_rate_hz; k += 1) { tick(log); }
+    return str_cstr(str_builder_build(log));
+}
+
+# How far the i-th one is from something.
+fn distance(i, e: *JoshuaEntity): f64 {
+    return hvec3d_distance(joshua_entity_position(body(i)), joshua_entity_position(e));
+}

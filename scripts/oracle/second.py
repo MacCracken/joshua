@@ -308,13 +308,14 @@ def _(level, rate, ticks, hz, scale):
 @second("creature.wander")
 def _(x, y, z, first, second_):
     """The point of the circle by the half angle: (1 - t²)/(1 + t²) and 2t/(1 + t²)."""
-    far = Q(4 * 2 ** 32 + 8 * second_, 2 ** 32)
-    if first == 2 ** 31:
+    first, second_ = first // 2048, second_ // 2048
+    far = Q(4 * 2 ** 53 + 8 * second_, 2 ** 53)
+    if first == 2 ** 52:
         return [x - far, y, z]
-    t = call("tan", mul(circle(), Q(first, 2 ** 32)))
+    t = call("tan", mul(circle(), Q(first, 2 ** 53)))
     square = mul(t, t)
     c, s = div(sub(1, square), add(1, square)), div(mul(2, t), add(1, square))
-    if first % 2 ** 30 == 0:
+    if first % 2 ** 51 == 0:
         c, s = M(round(float(c))), M(round(float(s)))
     return [add(x, mul(c, far)).q(), y, add(z, mul(s, far)).q()]
 

@@ -1,0 +1,154 @@
+# creatures.fcyr — creatures in games by chance, each played twice: once as it is, and once with one of them saved and
+# loaded after each tick. Nobody may notice. Each tick is held to the rules: drives stay between 0 and 1, who is
+# threatened doesn't eat, and who rests stays where it is. Saved creatures with a few bytes changed are loaded, which
+# either works or is an error.
+
+const GAMES = 80;
+const TICKS = 60;
+const MOST = 5;
+
+var r = 0;
+var al = 0;                                                # for texts
+
+# A whole number from 0 to below n.
+fn below(n): i64 { return joshua_rng_u32(r) % n; }
+
+# A number from 0 to 1, now and then a short one.
+fn part(): f32 {
+    if (below(3) == 0) { return f32_from(f64_from(below(11)) / 10.0); }
+    return joshua_rng_f32(r);
+}
+
+# A creature as JSON.
+fn text_of(c: *JoshuaCreature): Str {
+    var t, v = joshua_creature_to_json(c, al, 0);
+    if (t == Err) { return str_from("no text"); }
+    return v;
+}
+
+# A creature of a text, or 0.
+fn loaded(text: Str): *JoshuaCreature {
+    var t, v = joshua_creature_from_json(text, 0);
+    if (t == Err) { return joshua_creature_of(0); }
+    return joshua_creature_of(v);
+}
+
+# A text that is nearly right is refused, or taken and saved as the same again.
+fn nearly(text: Str): i64 {
+    var n = str_len(text);
+    var p = alloc_via(al, n);                              # in a block of its own, so that a byte too far is seen
+    memcpy(p, str_data(text), n);
+    for (var i = 1 + below(2); i > 0; i = i - 1) { store8(p + below(n), below(256)); }
+    var a: *JoshuaCreature = loaded(str_new_a(al, p, n));
+    if (a == 0) { return 1; }
+    var once: Str = text_of(a);
+    joshua_creature_free(a);
+    a = loaded(once);
+    if (a == 0) { return 0; }
+    var right = str_eq(text_of(a), once);
+    joshua_creature_free(a);
+    return right;
+}
+
+# A river at x = 6, over which nobody gets but at z = 0.
+fn river(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    if ((from.x < 6.0) != (to.x < 6.0) && from.z != 0.0) { return 0; }
+    return joshua_route_add(route, to);
+}
+
+# Something by chance at a place on a grid of halves, so that many are exactly at an edge.
+fn comes(): i64 {
+    var x: f64 = f64_from(below(60) - 30) / 2.0;
+    var z: f64 = f64_from(below(20) - 10) / 2.0;
+    match below(6) {
+        0 => { put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, x, z); }
+        1 => { put("pond", JOSHUA_ENTITY_PROP, JOSHUA_WATER, x, z); }
+        2 => { put("wolf", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, x, z); }
+        3 => { put("arrow", JOSHUA_ENTITY_PROJECTILE, "", x, z); }
+        _ => { put("leaf", JOSHUA_ENTITY_PROP, "", x, z); }
+    }
+    return 0;
+}
+
+# Whether a creature is as one can be after a tick.
+fn sound(c: *JoshuaCreature, n: *JoshuaNpc): i64 {
+    for (var i = 0; i < c.many; i += 1) {
+        var d: f32 = joshua_creature_instinct(c, i).drive.value;
+        if (d >= f32_from(0.0) && d <= f32_from(1.0)) {} else { return 0; }
+    }
+    var did = n.last_action.kind;
+    if (c.survival == JNT_SURVIVAL_STATE_FLEEING && did != JOSHUA_ACTION_MOVE) { return 0; }
+    if (c.survival == JNT_SURVIVAL_STATE_FREEZING && did != JOSHUA_ACTION_WAIT) { return 0; }
+    if (c.goal == JNT_INSTINCT_TYPE_REST && did != JOSHUA_ACTION_WAIT) { return 0; }
+    return c.missed_count <= 16 && c.known_count <= 64;
+}
+
+# One game. Returns a text of all that there is at the end, or 0 when something is wrong. With `saves` one of them is
+# saved and loaded after each tick.
+fn game(seed, saves) {
+    joshua_rng_init(r, 1983, seed);
+    begin(1 + below(100));
+    if (below(2) == 0) { find = &river; }
+    var many = 1 + below(MOST);
+    for (var i = 0; i < many; i += 1) {
+        add("deer", f64_from(below(30)) / 2.0);
+        npc(i).config.perception_radius = f64_from(below(40));
+        npc(i).config.speed = f64_from(1 + below(60)) / 4.0;
+        for (var k = 0; k < 9; k += 1) {
+            if (below(2) == 0) { joshua_creature_set_drive(creature(i), k, part()); }
+        }
+        creature(i).agility = f32_to(part());
+        creature(i).relative_size = 2.0 * f32_to(part());
+        creature(i).dominance = f32_to(part());
+    }
+    for (var i = below(8); i > 0; i = i - 1) { comes(); }
+    var right = 1;
+    for (var k = 0; k < TICKS && right == 1; k += 1) {
+        reset_via(al);
+        if (below(10) == 0) { comes(); }
+        if (below(10) == 0) { joshua_creature_set_drive(creature(below(many)), below(9), part()); }
+        tick(0);
+        for (var i = 0; i < many; i += 1) { right = right && sound(creature(i), npc(i)) == 1; }
+        var who = below(many);
+        if (saves == 0) { continue; }
+        var text: Str = text_of(creature(who));
+        joshua_creature_free(creature(who));
+        vec_set(creatures, who, loaded(text));
+        right = right && vec_get(creatures, who) != 0;
+    }
+    var sb = str_builder_new();
+    for (var i = 0; i < many && right == 1; i += 1) {
+        str_builder_add(sb, text_of(creature(i)));
+        var t, v = joshua_npc_to_json(npc(i), al, 0);
+        str_builder_add(sb, v);
+        if (saves == 1) { right = right && nearly(text_of(creature(i))) == 1; }
+    }
+    end();
+    if (right == 0) { return 0; }
+    return str_builder_build(sb);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    r = alloc(sizeof(JoshuaRng));
+    al = arena_allocator_growable(65536);
+    if (_joshua_judge_there() == 0) { return 1; }
+    var live_ = fl_live_count();
+    var right = 0;
+    for (var i = 0; i < GAMES; i += 1) {
+        var one = game(i, 0);
+        var other = game(i, 1);
+        right = right + (one != 0 && other != 0 && str_eq(one, other) == 1);
+    }
+    assert_eq(right, GAMES, "saving and loading change nothing, and all is as it should be");
+    assert_eq(fl_live_count(), live_, "and all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

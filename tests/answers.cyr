@@ -7,6 +7,10 @@ include "lib/bhava-f64.cyr"
 include "src/fade.cyr"
 include "src/feelings.cyr"
 include "src/contagion.cyr"
+include "lib/jantu.cyr"
+include "src/drive.cyr"
+include "src/flight.cyr"
+include "src/creature.cyr"
 
 const ARGS = 1000;
 
@@ -321,10 +325,69 @@ fn feelings(): i64 {
     return 0;
 }
 
+# The place in arguments k to k + 2.
+fn place(k, out: *HVec3d): i64 { return hvec3d_set(out, double(k), double(k + 1), double(k + 2)); }
+
+# Puts a place.
+fn put_place(p: *HVec3d): i64 {
+    put_f64(p.x);
+    put_f64(p.y);
+    return put_f64(p.z);
+}
+
+# What creatures want, and where they go. Returns 1 when the call was for it.
+fn creatures(): i64 {
+    var at: HVec3d;
+    var to: HVec3d;
+    var p: JoshuaPush;
+    if (asked("creature.drive") == 1) {
+        var secs: JoshuaPair;
+        var hunger: JntInstinct;
+        var beside: JoshuaDrive;
+        var level: f32 = word[0];
+        jnt_instinct_new(&hunger, JNT_INSTINCT_TYPE_HUNGER);
+        jnt_drive_level_new(_joshua_instinct_drive(&hunger), level);
+        _joshua_drive_set(&beside, f32_to(level));
+        if (_joshua_tick_secs(word[3], double(4), &secs) == 0) { return 0; }
+        for (var k = 0; k < word[2]; k += 1) { _joshua_drive_change(&hunger, &beside, &secs, word[1], 0); }
+        put_f32(hunger.drive.value);
+        return 1;
+    }
+    if (asked("creature.wander") == 1) {
+        var turn: f64 = f64_from(word[3] >> 11) / 9007199254740992.0;
+        var part: f64 = f64_from(word[4] >> 11) / 9007199254740992.0;
+        place(0, &at);
+        if (_joshua_somewhere(&at, turn, part, 4, 8, &to) == 0) { return 0; }
+        put_place(&to);
+        return 1;
+    }
+    var first = 3;
+    if (asked("creature.keeps_going") == 1) { first = 6; }
+    if (first == 3 && asked("creature.flee") == 0) { return 0; }
+    place(0, &at);
+    _joshua_push_init(&p);
+    for (var k = first; k < args; k += 3) {
+        place(k, &to);
+        _joshua_push_add(&p, &at, &to);
+    }
+    var way = _joshua_pushes(&p);
+    if (first == 6) {
+        place(3, &to);
+        if (way == 1) { way = _joshua_flight_on(&p, &at, &to); }
+        put_int(way);
+        return 1;
+    }
+    if (way == 1 && _joshua_flight_to(&p, &at, &to) == 0) { return 0; }
+    if (way == 0) { to = at; }
+    put_place(&to);
+    put_int(way);
+    return 1;
+}
+
 # Answers a call, if joshua has the function. Returns 1 then.
 fn known(): i64 {
     return foundation() == 1 || reach() == 1 || time() == 1 || walk() == 1 || tenths() == 1 || grid() == 1
-    || feelings() == 1;
+    || feelings() == 1 || creatures() == 1;
 }
 
 # A decimal such as -0.4 in hundredths.

@@ -62,7 +62,7 @@ fn test_refused() {
       "invalid parameter: `emotional_state` is missing");
     refused_with(text, "\"arousal\":0.0", "\"arousa\":0.0", "invalid parameter: `arousal` is missing");
     refused_with(text, "\"arousal\":0.0", "\"arousal\":false",
-      "invalid parameter: `arousal` is of another kind than what bhava writes");
+      "invalid parameter: `arousal` is of another kind than it should be");
     refused_with(text, "\"arousal\":0.0", "\"arousal\":0.0,\"arousal\":0.0",
       "invalid parameter: `arousal` is there twice");
     refused_with(text, "\"arousal\":0.0", "\"arousal\":7",
@@ -76,7 +76,7 @@ fn test_refused() {
     refused_with(text, "\"decay_half_life_secs\":7.5", "\"decay_half_life_secs\":7.25",
       "invalid parameter: `mood` isn't what `from` has become after `ticks`");
     refused_with(text, "\"active_causes\":[", "\"active_causes\":[7,",
-      "invalid parameter: `emotional_state` has something in a list that bhava never writes");
+      "invalid parameter: `emotional_state` has something in a list that is never written there");
     refused_with(text, "\"active_causes\":[", "\"active_cause\":[", "invalid parameter: `active_causes` is missing");
     refused_with(text, "\"active_causes\":[", "\"active_causes\":[{\"id\":\"feud\",\"emotions\":[\"Joy\"]},",
       "invalid parameter: `active_causes` has more than 64 causes, or the same one or an emotion twice");

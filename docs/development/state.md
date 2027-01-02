@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. `CLAUDE.md` is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2027-01-01, after phase 6.1: **NPCs feel, and know whom they like**
+**Last updated**: 2027-01-01, after phase 6.2: **animals live by their instincts**
 
 ## Version
 
@@ -28,10 +28,11 @@
 | **4.3** Scenes are written as TOML and CYML | waits for the pin: bayan can do it since 1.11.12 (K12), and the cyrius after 6.8.8 is to have that |
 | **5.1** The editor | **done** 2027-01-01 |
 | **6.1** Feelings, relationships, contagion | **done** 2027-01-01, on bhava 3.2.2 |
-| **6.2** Creatures | next |
-| **6.3**, and M7 to M10 | not started |
+| **6.2** Creatures | **done** 2027-01-01, on jantu 2.2.0 |
+| **6.3** Navigation | next |
+| M7 to M10 | not started |
 
-The [ledger](ledger.md) has 188 of 347 tests, 271 of 542 public items and 15 of 18 benchmarks. What is there is in `dist/joshua.cyr` and `dist/joshua-feelings.cyr`, which a program can include. Their heads say 0.2.0, as `VERSION` does.
+The [ledger](ledger.md) has 208 of 347 tests, 283 of 542 public items and 15 of 18 benchmarks. What is there is in `dist/joshua.cyr`, `dist/joshua-feelings.cyr` and `dist/joshua-creatures.cyr`, which a program can include. Their heads say 0.2.0, as `VERSION` does.
 
 | File in `src/` | What it is |
 |---|---|
@@ -43,6 +44,7 @@ The [ledger](ledger.md) has 188 of 347 tests, 271 of 542 public items and 15 of 
 | `ids.cyr` | `JoshuaEntityId` and `JoshuaNpcId` |
 | `log.cyr` | `JOSHUA_LOG`, and what joshua tells, only with `-D JOSHUA_LOGGING` |
 | `reach.cyr` | who is within a radius, exactly: hisab's distance, and abaco at the edge |
+| `pair.cyr` | numbers with some 106 bits, and how long a tick is |
 | `clock.cyr` | the time after so many ticks, to the nearest f64 |
 | `entity.cyr` | `JoshuaEntity`: its kind, place, tags and properties, and its JSON |
 | `world.cyr` | `JoshuaWorld` and `JoshuaSnapshot`: the order of spawning, searches, JSON |
@@ -62,14 +64,18 @@ The [ledger](ledger.md) has 188 of 347 tests, 271 of 542 public items and 15 of 
 | `fade.cyr` | what time does to a mood: the exact rest of it after any number of ticks, and how much it grows |
 | `feelings.cyr` | what an NPC feels and whom it knows, on bhava: what happens to it, who is in sight, JSON |
 | `contagion.cyr` | moods that spread, whose shares are added up exactly |
+| **`joshua-creatures`** | |
+| `drive.cyr` | drives that go by time, and never drift |
+| `flight.cyr` | where who flees goes, and who wanders |
+| `creature.cyr` | `JoshuaCreature`: what an animal wants and does, on jantu, and its JSON |
 
-## Checks after phase 6.1
+## Checks after phase 6.2
 
-On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0, tyche 1.2.4 and bhava 3.2.2:
+On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0, tyche 1.2.4, bhava 3.2.2 and jantu 2.2.0:
 
 - `scripts/gates.sh` passes, and nothing is skipped.
-- Twenty-seven suites with 1,731 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
-- The oracle has 32 references, and the port answers 19 of them: 9,100 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 each for the time and for the grid, up to the ends of what an f64 holds, none wrong. 6,900 more on grids, all exactly between two points or right beside that, neither.
+- Thirty-one suites with 1,884 checks. They print the same on x86_64 Linux, with checked bounds, on aarch64 (qemu) and on Windows (wine), and so do the answers to the oracle.
+- The oracle has 32 references, and the port answers 23 of them: 9,900 calls in the gate, none wrong. By hand 36,000 calls for random numbers and 12,000 each for the time and for the grid, up to the ends of what an f64 holds, none wrong. 6,900 more on grids, all exactly between two points or right beside that, neither.
 - A simulation is saved after 150 ticks of chance. The loaded one has the same 200 ticks after that, to the last byte, and so has a copy.
 - 250 simulations are played by calls in any order, and held to the rules of the states. Each is saved now and then, and saved texts with a few wrong bytes are refused, or taken and saved as the same again. This found that a clock with a
   scale such as 1/3 had no time at tick 0.
@@ -85,10 +91,13 @@ On cyrius 6.7.24, with hisab 3.6.2, abaco 2.11.0, tyche 1.2.4 and bhava 3.2.2:
 - By hand 32,000 more calls for feelings, among them 24,000 for moods that spread: every number is the nearest f64.
 - A village of eight, who like or dislike each other while arrows fly, is saved after 150 ticks. With the NPCs that were loaded the next 150 are the same, to the last bit, and on all targets.
 - 60 games by chance are played twice, the second time with the list of NPCs turned around and one of them saved and loaded after each tick: nobody feels anything else. By hand 1,000 more.
-- All memory is given back, also when any single block is refused, and nothing has changed then. For feelings a suite does that with each step.
-- Two programs in projects of their own use `dist/joshua.cyr` with hisab, abaco and tyche, and `dist/joshua-feelings.cyr` with bhava, on all three targets, and on x86_64 with logging.
-- `scripts/gates_faults.py` plants 83 faults in the gates, and `scripts/oracle/faults.py` 45 in the oracle. Each is noticed.
-- CI passed on all three targets up to `12a1a87`, which has all of phase 5.1.
+- By hand 32,000 calls for creatures, from 10⁻²⁷⁰ to 10²⁷⁰ where there are places in them: drives, where who flees and wanders goes, and whether they keep going, none wrong.
+- Five deer live in the woods for 30 seconds, with a wolf. Saved after half of it, with the simulation, the NPCs and the creatures, and loaded again, it is the same life, to the last bit, and on all targets.
+- 80 games with creatures by chance are played twice, the second time with one of them saved and loaded after each tick. After each tick they are held to the rules: who flees moves, and who rests doesn't. By hand 1,800 more.
+- All memory is given back, also when any single block is refused, and nothing has changed then. For feelings and creatures a suite does that with each step.
+- Three programs in projects of their own use `dist/joshua.cyr` with hisab, abaco and tyche, `dist/joshua-feelings.cyr` with bhava, and `dist/joshua-creatures.cyr` with jantu, on all three targets, and on x86_64 with logging.
+- `scripts/gates_faults.py` plants 94 faults in the gates, and `scripts/oracle/faults.py` 45 in the oracle. Each is noticed.
+- CI passed on all three targets up to `3617c96`, which has all of phase 6.1.
 
 Programs are built with their dead code until the pin reaches cyrius 6.8.1: 6.7.24 refuses to take it out of one with abaco (`[build] dce`).
 
@@ -145,6 +154,18 @@ Feelings (`tests/feelings/feelings.bcyr`), a hundred NPCs who each see some 28 o
 | saving and loading an NPC with feelings | 117 µs |
 
 Who knows a hundred others is looked up by the names, and bhava looks at one after the other (K20). With ten that takes 0.2 µs, and with a hundred 1.
+
+Creatures (`tests/creatures/creatures.bcyr`), a hundred of them who each see some 28 others. 0.2.0 has no benchmarks for these, either:
+
+| Benchmark | joshua |
+|---|---:|
+| a tick of 100 NPCs, without creatures | 0.25 ms |
+| and with creatures that want nothing | 0.72 ms |
+| 100 that graze; 100 that flee from five wolves | 1.2, 0.94 ms |
+| the tick in which all 100 begin to flee | 7.1 ms |
+| saving and loading a creature | 93 µs |
+
+A creature that needs a new place to go to asks abaco, which takes some 60 µs. It does so every few seconds.
 
 `tick_100_npcs` is a crowd in which many stand exactly at the edge of each other's sight. An NPC that sets off asks abaco, which takes some 20 µs; the ticks after that don't. One that something else pushes in every tick, such as physics, sets off anew each
 time: for crowds of those, steps with pairs of f64s in ganita (K8) would help.

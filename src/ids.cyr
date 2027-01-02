@@ -63,6 +63,13 @@ fn joshua_npc_id_order(a: *JoshuaNpcId, b: *JoshuaNpcId): i64 {
 # rust src/world.rs: EntityId::display
 fn joshua_entity_id_text(id: *JoshuaEntityId, out): cstring { return _joshua_uuid_text(id.high, id.low, out); }
 
+# Takes an ID from such a text, as the target of an action has it. `Err`, and `id` stays as it is, when it is none.
+#must_use
+fn joshua_entity_id_from_text(id: *JoshuaEntityId, text: Str, err: *JoshuaError): Result {
+    if (_joshua_uuid_parse(str_data(text), str_len(text), id) == 1) { return Ok(0); }
+    return joshua_fail(err, JOSHUA_ERR_INVALID_PARAMETER, "the text of an ID has to be a UUID");
+}
+
 # The same for an NPC.
 # rust src/npc.rs: NpcId::display
 fn joshua_npc_id_text(id: *JoshuaNpcId, out): cstring { return _joshua_uuid_text(id.high, id.low, out); }

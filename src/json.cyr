@@ -435,3 +435,100 @@ fn _joshua_json_build(d: *JoshuaJson, v, al): Result {
     if (text == 0) { return _joshua_json_no_memory(d); }
     return Ok(text);
 }
+
+# ── records of other libraries ────────────────────
+
+# What another library's writer says about `p`, as bayan's value. 0 when it has a number that is none, which would be a
+# null, and without memory.
+fn _joshua_json_theirs(d: *JoshuaJson, key: cstring, write, p): i64 {
+    # Such a writer takes a record of where, how much is there and how much fits. It writes that much, and says how long
+    # all of it is.
+    var sb: i64[3];
+    sb[0] = &sb;
+    sb[1] = 0;
+    sb[2] = 0;
+    var long = fncall2(write, &sb, p);
+    if (long < 0) {
+        d.odd = key;
+        d.why = "has a value that there is no name for, and can't be saved";
+        return 0;
+    }
+    sb[0] = alloc_via(d.tree, long + 1);
+    sb[2] = long;
+    if (sb[0] == 0) { return 0; }
+    fncall2(write, &sb, p);
+    var v = bayan_json_v_parse_buf_a(d.tree, sb[0], long);
+    if (v != 0 && _joshua_json_has_null(v) == 1) { return _joshua_json_no_number(d, key); }
+    return v;
+}
+
+# Whether a value has a null in it.
+#must_use
+fn _joshua_json_has_null(v): i64 {
+    for (var i = 0; bayan_json_v_is_arr(v) == true && i < bayan_json_v_arr_len(v); i += 1) {
+        if (_joshua_json_has_null(bayan_json_v_arr_get(v, i)) == 1) { return 1; }
+    }
+    for (var i = 0; bayan_json_v_is_obj(v) == true && i < bayan_json_v_obj_len(v); i += 1) {
+        if (_joshua_json_has_null(bayan_json_v_obj_val(v, i)) == 1) { return 1; }
+    }
+    return bayan_json_v_is_null(v) == true;
+}
+
+# Has another library read the field `key` into `out`, which is new, and write it again. The two have to say the same:
+# such a reader cuts a joy of 7, and passes over much else. `none` is its error for when there is no memory.
+#must_use
+fn _joshua_json_read_theirs(d: *JoshuaJson, v, key: cstring, read, write, out, none): Result {
+    return _joshua_json_read_one(d, _joshua_json_need(d, v, key)?, key, read, write, out, none);
+}
+
+# The same with the value itself, of which `key` is the name, or 0 for one in a list.
+#must_use
+fn _joshua_json_read_one(d: *JoshuaJson, x, key: cstring, read, write, out, none): Result {
+    var text: Str = bayan_json_v_build_a(d.tree, x);
+    if (text == 0) { return _joshua_json_no_memory(d); }
+    var t, bad = fncall3(read, str_data(text), str_len(text), out);
+    if (t == Err && bad == none) { return _joshua_json_no_memory(d); }
+    # What it refuses is compared with what it writes of a new one, for a field that is missing or of another kind.
+    var again = _joshua_json_theirs(d, key, write, out);
+    if (again == 0) { return _joshua_json_no_memory(d); }
+    _joshua_json_says(d, key, x, again, t == Ok)?;
+    if (t == Ok) { return Ok(0); }
+    return _joshua_json_wrong(d, key, "has something in a list that is never written there");
+}
+
+# Whether `x` says all that `y` does, or with 0 for `all`, whether it has all fields of `y` and they are of its kinds.
+# Names in `x` that `y` doesn't have are passed over, as everywhere, and one that is there twice is a mistake. `key` is
+# the field that they are of.
+#must_use
+fn _joshua_json_says(d: *JoshuaJson, key: cstring, x, y, all): Result {
+    if (bayan_json_v_is_obj(y) == true) {
+        for (var i = 0; i < bayan_json_v_obj_len(y); i += 1) {
+            var name: Str = bayan_json_v_obj_key(y, i);
+            var b = alloc_via(d.tree, str_len(name) + 1);
+            if (b == 0) { return _joshua_json_no_memory(d); }
+            memcpy(b, str_data(name), str_len(name));
+            store8(b + str_len(name), 0);
+            _joshua_json_says(d, b, _joshua_json_need(d, x, b)?, bayan_json_v_obj_val(y, i), all)?;
+        }
+        return Ok(0);
+    }
+    var kind = 0;
+    var same = 1;
+    if (bayan_json_v_is_arr(y) == true) {
+        kind = bayan_json_v_is_arr(x) == true;
+        if (all == 1 && kind == 1) { same = bayan_json_v_arr_len(x) == bayan_json_v_arr_len(y); }
+        for (var i = 0; all == 1 && kind == 1 && same == 1 && i < bayan_json_v_arr_len(y); i += 1) {
+            _joshua_json_says(d, key, bayan_json_v_arr_get(x, i), bayan_json_v_arr_get(y, i), all)?;
+        }
+    } elif (bayan_json_v_is_str(y) == true) {
+        kind = bayan_json_v_is_str(x) == true;
+        if (all == 1 && kind == 1) { same = str_eq(bayan_json_v_str(x), bayan_json_v_str(y)); }
+    } else {
+        kind = bayan_json_v_is_int(x) == true || bayan_json_v_is_uint(x) == true || bayan_json_v_is_float(x) == true;
+        if (kind == 1 && f64_is_finite(bayan_json_v_float(x)) == 0) { return _joshua_json_too_large(d, key); }
+        if (all == 1 && kind == 1) { same = bayan_json_v_float(x) == bayan_json_v_float(y); }
+    }
+    if (kind == 0) { return _joshua_json_wrong(d, key, "is of another kind than it should be"); }
+    if (same == 1) { return Ok(0); }
+    return _joshua_json_wrong(d, key, "says something that it never has");
+}

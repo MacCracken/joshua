@@ -451,6 +451,8 @@ fn test_json() {
     # What joshua never writes (D17).
     refused_with(text, "\"ticks_on_the_way\":0", "\"ticks_on_the_way\":3",
       "invalid parameter: `ticks_on_the_way` can't be above `ticks_alive`");
+    refused_with(text, "\"decision\":{\"Speak\":{\"message\":\"Shall we play a game?\"}},\"goes_on\":false",
+      "\"decision\":null,\"goes_on\":true", "invalid parameter: `goes_on` has to be false without a `decision`");
     refused_with(text, "\"tried_at\":0", "\"tried_at\":3",
       "invalid parameter: `tried_at` can't be above `ticks_alive`");
     refused_with(text, "\"tried_at\":0", "\"tried_at\":1",

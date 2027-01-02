@@ -1,0 +1,240 @@
+# saved.tcyr — creatures as JSON: what is written, what is refused, and that life goes on in the same bits after it was
+# saved.
+
+# The i-th creature as JSON.
+fn json(i): Str {
+    var t, v = joshua_creature_to_json(creature(i), default_alloc(), err);
+    return must(t, v);
+}
+
+# A deer that has lived for a while, has looked at something and couldn't get to something else.
+fn experienced(): i64 {
+    begin(20);
+    find = &fence;
+    var deer = add("deer", 0.0);
+    put("fenced", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 5.0, 0.0);
+    put("stone", JOSHUA_ENTITY_PROP, "", -1.0, 0.0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_CURIOSITY, 0.75);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_THIRST, 0.125);
+    tick(0);
+    joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.5);
+    for (var k = 0; k < 12; k += 1) { tick(0); }
+    return deer;
+}
+
+# A fence at x = 3: nobody gets from the one side to the other.
+fn fence(ctx, from: *HVec3d, to: *HVec3d, route): i64 {
+    if ((from.x < 3.0) != (to.x < 3.0)) { return 0; }
+    return joshua_route_add(route, to);
+}
+
+# A text is refused with these words when one piece of it is another.
+fn refused_with(text: Str, old: cstring, new: cstring, why: cstring): i64 {
+    var at = strstr(str_cstr(text), old);
+    if (at < 0) { return assert_streq("", old, "the text has it"); }
+    var sb = str_builder_new();
+    str_builder_add(sb, str_sub(text, 0, at));
+    str_builder_add_cstr(sb, new);
+    str_builder_add(sb, str_sub(text, at + strlen(old), str_len(text) - at - strlen(old)));
+    var t, v = joshua_creature_from_json(str_builder_build(sb), err);
+    return refused(t, why);
+}
+
+# rust src/creature.rs: creature_state_serde_roundtrip
+fn test_json() {
+    test_group("a creature as JSON");
+    var t, v = joshua_creature_new(err);
+    var c: *JoshuaCreature = joshua_creature_of(must(t, v));
+    t, v = joshua_creature_to_json(c, default_alloc(), err);
+    var text: Str = must(t, v);
+    t, v = joshua_creature_from_json(text, err);
+    var back: *JoshuaCreature = joshua_creature_of(must(t, v));
+    assert(back.many == 6 && back.survival == JNT_SURVIVAL_STATE_STABLE, "a new one is read back");
+    joshua_creature_free(c);
+    joshua_creature_free(back);
+    var deer = experienced();
+    text = json(deer);
+    str_println(text);
+    t, v = joshua_creature_from_json(text, err);
+    back = joshua_creature_of(must(t, v));
+    t, v = joshua_creature_to_json(back, default_alloc(), err);
+    assert_eq(str_eq(must(t, v), text), 1, "one that has lived is saved as the same text again");
+    joshua_creature_free(back);
+    creature(deer).agility = F64_INFINITY;
+    t, v = joshua_creature_to_json(creature(deer), default_alloc(), err);
+    refused(t, "invalid parameter: `agility` has a number that is infinite or none, and can't be saved");
+    creature(deer).agility = 1.0;
+    creature(deer).survival = 7;
+    t, v = joshua_creature_to_json(creature(deer), default_alloc(), err);
+    refused(t, "invalid parameter: `survival` has a value that there is no name for, and can't be saved");
+    return end();
+}
+
+# What joshua never writes (D17).
+fn test_refused() {
+    test_group("what is refused");
+    var deer = experienced();
+    var text: Str = json(deer);
+    end();
+    refused_with(text, "\"instincts\":", "\"instinct\":", "invalid parameter: `instincts` is missing");
+    refused_with(text, "{\"instinct_type\":\"Hunger\"", "{\"instinct_type\":\"Appetite\"",
+      "invalid parameter: instincts[0]: this has something in a list that is never written there");
+    refused_with(text, "{\"instinct_type\":\"Hunger\"", "{\"instinct_type\":\"Thirst\"",
+      "invalid parameter: instincts[1]: `instinct_type` is there twice");
+    refused_with(text, "\"from\":0.5,", "\"from\":1.5,",
+      "invalid parameter: drives[0]: `from` says something that it never has");
+    refused_with(text, "\"from\":0.5,", "\"from\":0.25,",
+      "invalid parameter: drives[0]: this isn't how the `drive` of the instinct has come about");
+    refused_with(text, "\"by_time\":", "\"by_time\":0.5,\"was\":",
+      "invalid parameter: drives[0]: `by_time` has to be a whole number from -9223372036854775808 to "
+      + "9223372036854775807");
+    refused_with(text, "\"drives\":[", "\"drives\":[{},",
+      "invalid parameter: `drives` has to be as long as `instincts`");
+    refused_with(text, "\"survival\":\"", "\"survival\":\"Very",
+      "invalid parameter: `survival` has to be one of jantu's names for it");
+    refused_with(text, "\"social_role\":\"Beta\"", "\"social_role\":2",
+      "invalid parameter: `social_role` has to be one of jantu's names for it");
+    refused_with(text, "\"goal\":\"Curiosity\"", "\"goal\":\"Nurturing\"",
+      "invalid parameter: `goal` has to be one of its instincts");
+    refused_with(text, "\"time_scale\":1.0", "\"time_scale\":-1.0",
+      "invalid parameter: `time_scale` can't be below 0");
+    refused_with(text, "\"tick_rate_hz\":20", "\"tick_rate_hz\":99999999999",
+      "invalid parameter: `tick_rate_hz` has to be from 1 to 4294967295");
+    refused_with(text, "\"known\":[", "\"known\":[1,", "invalid parameter: known[0]: this has to be a text");
+    var at = strstr(str_cstr(text), "\"known\":[\"");
+    var one: Str = str_sub(text, at + 9, 38);
+    var twice = str_builder_new();
+    str_builder_add_cstr(twice, "\"known\":[");
+    str_builder_add(twice, one);
+    str_builder_add_cstr(twice, ",");
+    refused_with(text, "\"known\":[", str_cstr(str_builder_build(twice)),
+      "invalid parameter: known[1]: this is there twice");
+    refused_with(text, "\"missed\":[{", "\"missed\":[{},{", "invalid parameter: missed[0]: `entity_id` is missing");
+    refused_with(text, "\"heading\":", "\"heading\":\"nowhere\",\"was\":",
+      "invalid parameter: `heading` has to be a UUID");
+    refused_with(text, "\"strayed\":null", "\"strayed\":99", "invalid parameter: `strayed` can't be above `age`");
+    return refused_with(text, "\"age\":12,", "\"age\":0,",
+      "invalid parameter: missed[0]: `age` can't be above that of the creature");
+}
+
+# ── life goes on ────────────────────
+
+# Five deer, berries, a pond and a wolf.
+fn woods() {
+    begin(20);
+    var names = "ABCDE";
+    for (var i = 0; i < 5; i += 1) {
+        var deer = add(str_new(names + i, 1), 7.0 * f64_from(i));
+        joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, f32_from(0.2 * f64_from(i)));
+    }
+    put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 40.0, 0.0);
+    put("pond", JOSHUA_ENTITY_PROP, JOSHUA_WATER, -40.0, 0.0);
+    put("wolf", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, 60.0, 0.0);
+    return 0;
+}
+
+# All of it as one text: the simulation, the NPCs and the creatures.
+fn all_of_it(): Str {
+    var sb = str_builder_new();
+    var t, v = joshua_simulation_to_json(sim, default_alloc(), err);
+    str_builder_add(sb, must(t, v));
+    for (var i = 0; i < vec_len(npcs); i += 1) {
+        t, v = joshua_npc_to_json(npc(i), default_alloc(), err);
+        str_builder_add(sb, must(t, v));
+        str_builder_add(sb, json(i));
+    }
+    return str_builder_build(sb);
+}
+
+# rust tests/creatures.rs: life_is_reproducible_also_after_saving
+fn test_life() {
+    test_group("a life that is saved on the way");
+    woods();
+    live(30);
+    var whole: Str = all_of_it();
+    end();
+    woods();
+    live(15);
+    # Everything is replaced by what is loaded.
+    var t, text = joshua_simulation_to_json(sim, default_alloc(), err);
+    var u, s = joshua_simulation_from_json(must(t, text), err);
+    must(u, s);
+    for (var i = 0; i < 5; i += 1) {
+        t, text = joshua_npc_to_json(npc(i), default_alloc(), err);
+        var k, n = joshua_npc_from_json(must(t, text), err);
+        must(k, n);
+        var c = 0;
+        k, c = joshua_creature_from_json(json(i), err);
+        must(k, c);
+        joshua_npc_free(npc(i));
+        joshua_creature_free(creature(i));
+        vec_set(npcs, i, n);
+        vec_set(creatures, i, c);
+    }
+    joshua_simulation_free(sim);
+    sim = s;
+    live(15);
+    assert_eq(str_eq(all_of_it(), whole), 1, "is the same life, to the last bit");
+    var h = 0xCBF29CE484222325;
+    for (var k = 0; k < str_len(whole); k += 1) { h = (h ^ load8(str_data(whole) + k)) * 0x100000001B3; }
+    fmt_int(h);
+    println(" is life in the woods");
+    return end();
+}
+
+# With less and less memory refused: what fails has changed nothing, and nothing is lost.
+fn test_no_memory() {
+    test_group("without memory");
+    for (var what = 0; what < 5; what += 1) {
+        begin(20);
+        var deer = add("deer", 0.0);
+        joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_HUNGER, 0.75);
+        if (what == 0) { put("berries", JOSHUA_ENTITY_PROP, JOSHUA_FOOD, 1.0, 0.0); }
+        if (what == 1) { put("wolf", JOSHUA_ENTITY_PLAYER, JOSHUA_THREAT, 1.0, 0.0); }
+        if (what == 2) { joshua_creature_set_drive(creature(deer), JNT_INSTINCT_TYPE_REST, 1.0); }
+        tick(0);
+        var text: Str = all_of_it();
+        var live_ = fl_live_count();
+        var whole = 1;
+        var failed = 0;
+        var worked = 0;
+        for (var left = 0; worked == 0 && whole == 1; left += 1) {
+            fl_fail_after(left);
+            var t = Ok;
+            var v = 0;
+            if (what < 4) { t, v = joshua_creature_act(creature(deer), npc(deer), sim, err); } else {
+                t, v = joshua_creature_from_json(json(deer), err);
+                if (t == Ok) { joshua_creature_free(joshua_creature_of(v)); }
+            }
+            fl_fail_after(-1);
+            worked = t == Ok;
+            if (worked == 1) { break; }
+            failed = failed + 1;
+            whole = memeq(joshua_error_text(err), "out of memory", 13) == 1 && fl_live_count() == live_
+            && str_eq(all_of_it(), text) == 1;
+        }
+        assert(whole == 1 && worked == 1, "what fails has changed nothing, and nothing is lost");
+        assert(failed > 0, "and it has failed");
+        end();
+    }
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_init();
+    err = alloc(sizeof(JoshuaError));
+    var live_ = fl_live_count();
+    test_json();
+    test_refused();
+    test_life();
+    test_no_memory();
+    assert_eq(fl_live_count(), live_, "all memory is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

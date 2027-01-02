@@ -80,18 +80,8 @@ fn joshua_feelings_start(err: *JoshuaError): Result {
     bhv64_mood_trigger_drop(&t);
     if (fine == 0) { return _joshua_feelings_no_memory(err); }
     _joshua_npc_feelings_by(&_joshua_feelings_feel, &_joshua_feelings_free, &_joshua_feelings_save,
-      &_joshua_feelings_load);
+      &_joshua_feelings_load, &_joshua_feelings_dislikes);
     return Ok(0);
-}
-
-# A setting as the sum of two numbers, by abaco, which is there. 0 without memory.
-#must_use
-fn _joshua_setting_two(x: f64, out: *JoshuaPair): i64 {
-    var b: u8[64];
-    var t: JoshuaText;
-    _joshua_text_begin(&t, &b, 64);
-    _joshua_judge_setting(&t, x);
-    return _joshua_judge_two(&b, &t, out);
 }
 
 # The feelings of an NPC, and new ones if it has none yet: no mood, a half-life of 300 s, and nobody it knows.
@@ -335,6 +325,12 @@ fn joshua_npc_rivals(n: *JoshuaNpc, out: *i64, cap): i64 {
       cap);
 }
 
+# Whether an NPC dislikes somebody with that name (see _joshua_npc_feel).
+fn _joshua_feelings_dislikes(n: *JoshuaNpc, name: Str): i64 {
+    var r: *Bhv64Relationship = joshua_npc_relationship_to(n, name);
+    return r != 0 && bhv64_relationship_is_negative(r) == 1;
+}
+
 # All relationships of an NPC, for all that bhava can do with them. They belong to the NPC. `Err` without memory.
 #must_use
 fn joshua_npc_relationships(n: *JoshuaNpc, err: *JoshuaError): Result {
@@ -471,8 +467,8 @@ fn _joshua_feelings_save(d: *JoshuaJson, v, n: *JoshuaNpc): i64 {
     var f: JoshuaFade;
     if (_joshua_feelings_until(n, s, &f, s.fade.tick) == 0) { return 0; }
     _joshua_feelings_take(s, &f);
-    var state = _joshua_bhava_value(d, "emotional_state", &bhv64_emotional_state_to_json, _joshua_feelings_state(s));
-    var others = _joshua_bhava_value(d, "relationships", &bhv64_relationship_graph_to_json,
+    var state = _joshua_json_theirs(d, "emotional_state", &bhv64_emotional_state_to_json, _joshua_feelings_state(s));
+    var others = _joshua_json_theirs(d, "relationships", &bhv64_relationship_graph_to_json,
       _joshua_feelings_relationships(s));
     v = _joshua_json_put(d, v, "emotional_state", state);
     v = _joshua_json_put(d, v, "relationships", others);
@@ -480,41 +476,11 @@ fn _joshua_feelings_save(d: *JoshuaJson, v, n: *JoshuaNpc): i64 {
     var t = bayan_json_v_obj_new_a(d.tree);
     t = _joshua_json_put(d, t, "tick", bayan_json_v_uint_new_a(d.tree, f.tick));
     t = _joshua_json_put(d, t, "ticks", bayan_json_v_uint_new_a(d.tree, f.ticks));
-    t = _joshua_json_put(d, t, "from", _joshua_bhava_value(d, "from", &bhv64_mood_vector_to_json,
+    t = _joshua_json_put(d, t, "from", _joshua_json_theirs(d, "from", &bhv64_mood_vector_to_json,
         _joshua_fade_from(&f)));
     t = _joshua_json_put(d, t, "tick_rate_hz", bayan_json_v_uint_new_a(d.tree, pace.rate));
     t = _joshua_json_put(d, t, "time_scale", _joshua_json_f64(d, "time_scale", pace.scale));
     return _joshua_json_put(d, v, "mood_time", t);
-}
-
-# What one of bhava's writers says about `p`, as bayan's value. 0 when it has a number that is none, which would be a
-# null, and without memory.
-fn _joshua_bhava_value(d: *JoshuaJson, key: cstring, write, p): i64 {
-    # bhava writes as much as there is room for, and says how much it is.
-    var sb: i64[3];
-    sb[0] = &sb;
-    sb[1] = 0;
-    sb[2] = 0;
-    var long = fncall2(write, &sb, p);
-    sb[0] = alloc_via(d.tree, long + 1);
-    sb[2] = long;
-    if (sb[0] == 0) { return 0; }
-    fncall2(write, &sb, p);
-    var v = bayan_json_v_parse_buf_a(d.tree, sb[0], long);
-    if (v != 0 && _joshua_json_has_null(v) == 1) { return _joshua_json_no_number(d, key); }
-    return v;
-}
-
-# Whether a value has a null in it.
-#must_use
-fn _joshua_json_has_null(v): i64 {
-    for (var i = 0; bayan_json_v_is_arr(v) == true && i < bayan_json_v_arr_len(v); i += 1) {
-        if (_joshua_json_has_null(bayan_json_v_arr_get(v, i)) == 1) { return 1; }
-    }
-    for (var i = 0; bayan_json_v_is_obj(v) == true && i < bayan_json_v_obj_len(v); i += 1) {
-        if (_joshua_json_has_null(bayan_json_v_obj_val(v, i)) == 1) { return 1; }
-    }
-    return bayan_json_v_is_null(v) == true;
 }
 
 # Reads what an NPC feels from bayan's value of it (see _joshua_npc_feel). bhava reads what is bhava's, and what it
@@ -525,21 +491,21 @@ fn _joshua_feelings_load(d: *JoshuaJson, v, n: *JoshuaNpc): Result {
     var state: *Bhv64EmotionalState = _joshua_feelings_state(s);
     var graph: *Bhv64RelationshipGraph = _joshua_feelings_relationships(s);
     var fade: *JoshuaFade = _joshua_feelings_fade(s);
-    _joshua_bhava_read(d, v, "emotional_state", &bhv64_emotional_state_from_json, &bhv64_emotional_state_to_json,
-      state)?;
+    _joshua_json_read_theirs(d, v, "emotional_state", &bhv64_emotional_state_from_json, &bhv64_emotional_state_to_json,
+      state, BHV_ERR_OUT_OF_MEMORY)?;
     if (state.decay_half_life_secs <= 0.0) {
         return _joshua_json_wrong(d, "decay_half_life_secs", "has to be above 0");
     }
     _joshua_feelings_causes(d, state)?;
-    _joshua_bhava_read(d, v, "relationships", &bhv64_relationship_graph_from_json, &bhv64_relationship_graph_to_json,
-      graph)?;
+    _joshua_json_read_theirs(d, v, "relationships", &bhv64_relationship_graph_from_json,
+      &bhv64_relationship_graph_to_json, graph, BHV_ERR_OUT_OF_MEMORY)?;
     _joshua_feelings_check(d, graph)?;
     var t = _joshua_json_need(d, v, "mood_time")?;
     fade.tick = _joshua_json_need_count(d, t, "tick")?;
     fade.ticks = _joshua_json_need_count(d, t, "ticks")?;
     if (fade.ticks > fade.tick) { return _joshua_json_wrong(d, "ticks", "can't be above `tick`"); }
-    _joshua_bhava_read(d, t, "from", &bhv64_mood_vector_from_json, &bhv64_mood_vector_to_json,
-      _joshua_fade_from(fade))?;
+    _joshua_json_read_theirs(d, t, "from", &bhv64_mood_vector_from_json, &bhv64_mood_vector_to_json,
+      _joshua_fade_from(fade), BHV_ERR_OUT_OF_MEMORY)?;
     var c: JoshuaSimulationConfig;
     var scale: f64[1];
     joshua_simulation_config_init(&c);
@@ -629,57 +595,4 @@ fn _joshua_relationship_order(g, a, b): i64 {
     var two: Str = Str { p.target, p.target_len };
     var last: Str = Str { q.target, q.target_len };
     return _joshua_str_order(&two, &last);
-}
-
-# Has bhava read the field `key` into `out`, which is new, and write it again. The two have to say the same.
-#must_use
-fn _joshua_bhava_read(d: *JoshuaJson, v, key: cstring, read, write, out): Result {
-    var x = _joshua_json_need(d, v, key)?;
-    var text: Str = bayan_json_v_build_a(d.tree, x);
-    if (text == 0) { return _joshua_json_no_memory(d); }
-    var t, bad = fncall3(read, str_data(text), str_len(text), out);
-    if (t == Err && bad == BHV_ERR_OUT_OF_MEMORY) { return _joshua_json_no_memory(d); }
-    # What bhava refuses is compared with what it writes of a new one, for a field that is missing or of another kind.
-    var again = _joshua_bhava_value(d, key, write, out);
-    if (again == 0) { return _joshua_json_no_memory(d); }
-    _joshua_json_says(d, key, x, again, t == Ok)?;
-    if (t == Ok) { return Ok(0); }
-    return _joshua_json_wrong(d, key, "has something in a list that bhava never writes");
-}
-
-# Whether `x` says all that `y` does, or with 0 for `all`, whether it has all fields of `y` and they are of its kinds.
-# Names in `x` that `y` doesn't have are passed over, as everywhere, and one that is there twice is a mistake. `key` is
-# the field that they are of.
-#must_use
-fn _joshua_json_says(d: *JoshuaJson, key: cstring, x, y, all): Result {
-    if (bayan_json_v_is_obj(y) == true) {
-        for (var i = 0; i < bayan_json_v_obj_len(y); i += 1) {
-            var name: Str = bayan_json_v_obj_key(y, i);
-            var b = alloc_via(d.tree, str_len(name) + 1);
-            if (b == 0) { return _joshua_json_no_memory(d); }
-            memcpy(b, str_data(name), str_len(name));
-            store8(b + str_len(name), 0);
-            _joshua_json_says(d, b, _joshua_json_need(d, x, b)?, bayan_json_v_obj_val(y, i), all)?;
-        }
-        return Ok(0);
-    }
-    var kind = 0;
-    var same = 1;
-    if (bayan_json_v_is_arr(y) == true) {
-        kind = bayan_json_v_is_arr(x) == true;
-        if (all == 1 && kind == 1) { same = bayan_json_v_arr_len(x) == bayan_json_v_arr_len(y); }
-        for (var i = 0; all == 1 && kind == 1 && same == 1 && i < bayan_json_v_arr_len(y); i += 1) {
-            _joshua_json_says(d, key, bayan_json_v_arr_get(x, i), bayan_json_v_arr_get(y, i), all)?;
-        }
-    } elif (bayan_json_v_is_str(y) == true) {
-        kind = bayan_json_v_is_str(x) == true;
-        if (all == 1 && kind == 1) { same = str_eq(bayan_json_v_str(x), bayan_json_v_str(y)); }
-    } else {
-        kind = bayan_json_v_is_int(x) == true || bayan_json_v_is_uint(x) == true || bayan_json_v_is_float(x) == true;
-        if (kind == 1 && f64_is_finite(bayan_json_v_float(x)) == 0) { return _joshua_json_too_large(d, key); }
-        if (all == 1 && kind == 1) { same = bayan_json_v_float(x) == bayan_json_v_float(y); }
-    }
-    if (kind == 0) { return _joshua_json_wrong(d, key, "is of another kind than what bhava writes"); }
-    if (same == 1) { return Ok(0); }
-    return _joshua_json_wrong(d, key, "says something that it never has");
 }

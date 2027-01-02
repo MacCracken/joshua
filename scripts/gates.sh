@@ -53,7 +53,9 @@ part_hygiene() {
     # What is compiled here gets the library's modules by [build], and the bundles by [lib] and [lib.<name>].
     [ "$(listed build)" = "$(listed lib)" ] || bad "[build] and [lib] in cyrius.cyml have other modules"
     diff <(for f in $(sed -n 's/^\[\(lib.*\)\]$/\1/p' cyrius.cyml); do listed "$f"; done | sort) <(find src -name '*.cyr' ! -name main.cyr | sort) || bad "a module of src/ is in no bundle, or in two of them"
-    named lib.feelings tests/feelings/test.cyml tests/feelings_logging/test.cyml tests/answers.cyr
+    named lib.feelings tests/feelings/test.cyml tests/feelings_logging/test.cyml
+    named lib.creatures tests/creatures/test.cyml tests/creatures_logging/test.cyml
+    named "lib.feelings lib.creatures" tests/rivals/test.cyml tests/answers.cyr
     python3 scripts/check_docs.py || bad "links"
 }
 
@@ -76,16 +78,17 @@ answers() { # answers <program> [flags...]: builds tests/answers.cyr
     ! grep 'warning:' "$out.log" || bad "warnings in the answers"
 }
 listed() { sed -n "/^\[$1\]/,/^]/s/^    \"\(src\/.*\)\",\$/\1/p" cyrius.cyml; } # the modules of a section of cyrius.cyml
-named() { # named <section> <file>...: whether each of these lists the modules of a bundle, for who compiles it here
-    local one=$1 f
+named() { # named <sections> <file>...: whether each of these lists the modules of these bundles, for who compiles them here
+    local these=$1 one f
     shift
     for f in "$@"; do
-        diff <(listed "$one") <(sed -n 's/^include "\(src\/.*\)"$/\1/p; s/^ *"..\/..\/\(src\/.*\)",$/\1/p' "$f") || bad "$f and [$one] in cyrius.cyml have other modules"
+        diff <(for one in $these; do listed "$one"; done) <(sed -n 's/^include "\(src\/.*\)"$/\1/p; s/^ *"..\/..\/\(src\/.*\)",$/\1/p' "$f") || bad "$f and [$these] in cyrius.cyml have other modules"
     done
 }
 consumers() { # the same as consumer for each program, while others are built
     beside consumer "invalid parameter: a strange game" "lib/hisab.cyr lib/abaco.cyr lib/tyche.cyr" "$@"
     beside consumer_feelings "Bea is happy, too" "lib/hisab.cyr lib/abaco.cyr lib/tyche.cyr lib/bhava-f64.cyr" "$@"
+    beside consumer_creatures "a deer has eaten" "lib/hisab.cyr lib/abaco.cyr lib/tyche.cyr lib/jantu.cyr" "$@"
 }
 consumer() { # consumer <program> <what it says> <what it lists itself, beside dist/> <name> <how to run> <more stdlib modules> [flags...]
     # Builds tests/<program>.cyr in a project of its own, and runs it.

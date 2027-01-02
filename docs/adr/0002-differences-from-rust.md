@@ -82,6 +82,12 @@ does is wrong. Whoever moves from the Rust crate needs to know each place where 
 | 65 | `apply_mood_contagion(npcs, world)` works in any state of a simulation | `joshua_simulation_apply_mood_contagion` takes the simulation, for the length of its ticks, and is an error when that isn't running | As `tick_npcs` | C36, phase 6.1 |
 | 66 | `allies` and `rivals` return lists | They put addresses into an array of the caller's, and return how many there are | As in bhava: a list would have to be given back | phase 6.1 |
 | 67 | A saved NPC has `emotional_state` and `relationships`. In 0.1.0 and earlier `last_updated` was the time of the wall | It has `mood_time` as well: the tick of the mood, and what it was when something last changed it. `last_updated` is the simulation's time, to a microsecond | So the loaded NPC goes on in the same bits | C11, phase 6.1 |
+| 68 | `CreatureState::act` works in any state of a simulation, and for any NPC | An error when the simulation isn't running, and for an NPC that doesn't listen | As `tick_npcs`; the game would think that it lives | C40, phase 6.2 |
+| 69 | `CreatureState::tick` does nothing, without a word, when the NPC's entity isn't in the world | An error | As for `act` | phase 6.2 |
+| 70 | `instincts` is a list, and `dominance`, `agility` and `relative_size` are f32 | `joshua_creature_instinct` gives one of up to nine. The three are f64, and rounded to f32 for jantu | There are nine kinds, so a creature takes no memory but its own. 0.7 is written as 0.7 | phase 6.2 |
+| 71 | A saved creature may lack `agility`, `relative_size`, `goal` and `known` | Every field has to be there, and there are more: how each drive has come about, where it was heading and what it has missed | As for NPCs (row 50). So a loaded one goes on in the same bits | C7, C41 |
+| 72 | A creature that wanders, and finds no way to a place, tries another one in every tick | It waits for 60 ticks | As an NPC does (C18). Each try is remembered, and a memory of 100 would be full after two seconds | phase 6.2 |
+| 73 | The ID in `NpcAction::Interact` is parsed by the crate `uuid` | `joshua_entity_id_from_text` | Cyrius has no such type | phase 6.2 |
 
 ## Consequences
 

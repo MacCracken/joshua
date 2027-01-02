@@ -61,7 +61,15 @@ def long_fade():
     return [near(), near(), half, ticks, hz, F64.text("1")]
 
 
+def anywhere_around():
+    """A place and up to four threats, of any size and as near to each other as any two places are."""
+    return wild(3 * random.randint(2, 5))
+
+
 RANGE = {
+    "creature.flee": anywhere_around, "creature.keeps_going": lambda: wild(3) + anywhere_around(),
+    "creature.wander": lambda: wild(3) + [word(), word()],
+    "creature.drive": lambda: [F32.nearest(Q(random.random()) ** random.choice((1, 9, 40))), random.choice("0.06 -0.5 -0.2 -0.44".split()), random.randint(0, 3000), rate(), F64.nearest(Q(random.random()) * Q(10) ** random.randint(-9, 2))],
     "feelings.fade": long_fade,
     "npc.walk": far_walk,
     "rng.range": lambda: random.choice((cancelling, lambda: sorted(wild(2), key=F64.value) + [word()]))(), "setting.written": lambda: wild(1), "sim.dt": lambda: [rate()] + positive(1),
